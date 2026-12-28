@@ -1,0 +1,6 @@
+PLO4 bomb pot, flop Th9h2c, 3 players, ante 1, 20 antes behind, bets flop {50%,100%} x2 turn {50%,100%} x2 river {50%,100%} x2, raises 100% pot
+winnings per hand by seat under the solved strategy (antes): -0.114 -0.036 +0.149 
+  seat 1 (first to act)  solved -0.114   best responder -0.098   gain +0.016 antes (0.5% of the starting pot)
+  seat 2                 solved -0.036   best responder -0.020   gain +0.015 antes (0.5% of the starting pot)
+  seat 3 (button)        solved +0.149   best responder +0.165   gain +0.015 antes (0.5% of the starting pot)
+largest gain from deviating: 0.016 antes per hand (0.5% of the starting pot)

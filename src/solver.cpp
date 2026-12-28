@@ -1,0 +1,538 @@
+#include "solver.h"
+#include <thread>
+#include <atomic>
+#include <sstream>
+#include <cstdio>
+#include <cmath>
+#include <sys/stat.h>
+
+namespace sg {
+
+static inline int bjClass(const BJState& s) {
+    int t = s.total();
+    if (t >= 20) return 0;                 // 20-21
+    if (t >= 18) return 1;                 // 18-19
+    if (s.soft() || t <= 11) return 2;     // can take a card without busting
+    return 3;                              // hard 12-17
+}
+static const char* BJ_CLASS_NAME[4] = {"bj 20-21", "bj 18-19", "bj free hit", "bj stiff 12-17"};
+
+std::string Engine::seatName(int seat) const {
+    char b[48];
+    const int n = spec.tree.players;
+    snprintf(b, sizeof b, "seat %d%s", seat + 1, seat == 0 ? " (first to act)" : seat == n - 1 ? " (button)" : "");
+    return b;
+}
+
+bool Engine::init(const SolveSpec& s, const std::string& cacheDir, const std::string& bjPath, int threads,
+                  std::string* err, bool verbose) {
+    initEval();
+    spec = s;
+    if (spec.game != PLO4 && spec.game != PLOJACK) { if (err) *err = "solver games: plo4, plojack"; return false; }
+    if (spec.tree.players < 2 || spec.tree.players > MAX_PLAYERS) { if (err) *err = "players must be 2-6"; return false; }
+    if (spec.flop[0] == spec.flop[1] || spec.flop[0] == spec.flop[2] || spec.flop[1] == spec.flop[2]) {
+        if (err) *err = "flop needs three different cards";
+        return false;
+    }
+    if (spec.game == PLOJACK && !bj.load(bjPath)) {
+        if (err) *err = "cannot load hit/stand policy '" + bjPath + "' (run `sgs bj-train` first)";
+        return false;
+    }
+    tree.build(spec.tree);
+    // Hand buckets take a second or two to build; pass a cache directory to keep them on disk (36 MB each).
+    const int opp = spec.tree.players - 1;
+    if (!cacheDir.empty()) mkdir(cacheDir.c_str(), 0755);
+    if (cacheDir.empty() || !abs.loadCache(spec.flop, opp, cacheDir)) {
+        if (verbose) { printf("building hand buckets for %s ...\n", cardsStr(spec.flop, 3).c_str()); fflush(stdout); }
+        abs.build(spec.flop, opp, threads);
+        if (!cacheDir.empty()) abs.saveCache(cacheDir);
+    }
+    nb[0] = nb[1] = Abstraction::FT_BUCKETS;
+    nb[2] = spec.game == PLOJACK ? Abstraction::RIVER_BINS * 4 : Abstraction::RIVER_BINS;
+    entries = rows = 0;
+    rowBase.assign(tree.nodes.size(), 0);
+    for (size_t i = 0; i < tree.nodes.size(); i++) {
+        Node& nd = tree.nodes[i];
+        if (nd.type != DECISION) continue;
+        nd.offset = entries;
+        rowBase[i] = rows;
+        entries += (uint64_t)nb[nd.street] * nd.nact;
+        rows += (uint64_t)nb[nd.street];
+    }
+    return true;
+}
+
+void Engine::allocate(Tables& t) const {
+    t.regret.assign(entries, 0.f);
+    t.strat.assign(entries, 0.0);
+}
+
+namespace {
+
+struct Iter {
+    const Engine* e;
+    Tables* learn;
+    const std::vector<float>* frozen;
+    int trav;
+    bool accumulate;
+    Rng* rng;
+    uint8_t bucket[3][MAX_PLAYERS];
+    uint16_t rank[MAX_PLAYERS];
+    BJState bjs[MAX_PLAYERS];
+    Card stub[32];
+    int nstub;
+    bool bjDone[64];
+    float bjShare[64][MAX_PLAYERS];
+};
+
+struct Dealer {
+    Card live[49];
+    explicit Dealer(const Card* flop) {
+        int m = 0;
+        for (int c = 0; c < 52; c++)
+            if (c != flop[0] && c != flop[1] && c != flop[2]) live[m++] = (Card)c;
+    }
+    void deal(Iter& it) {
+        const Engine& e = *it.e;
+        const int n = e.spec.tree.players;
+        const bool jack = e.spec.game == PLOJACK;
+        const int extra = jack ? std::min(49 - 4 * n - 2, 24) : 0;
+        dealFront(live, 49, 4 * n + 2 + extra, *it.rng);
+        const int turn = live[4 * n], river = live[4 * n + 1];
+        Card board[5] = {e.spec.flop[0], e.spec.flop[1], e.spec.flop[2], (Card)turn, (Card)river};
+        Triples tri;
+        makeTriples(board, 5, tri);
+        for (int p = 0; p < n; p++) {
+            const Card* h = live + 4 * p;
+            uint32_t idx = handIndex4Unsorted(h);
+            it.bucket[0][p] = e.abs.flopBucket[idx];
+            it.bucket[1][p] = e.abs.turnBucket[(size_t)turn * NUM_HANDS4 + idx];
+            if (jack) {
+                it.rank[p] = splitHand(h, tri, it.bjs[p]);
+                it.bucket[2][p] = (uint8_t)(e.abs.riverB(turn, river, it.rank[p]) * 4 + bjClass(it.bjs[p]));
+            } else {
+                it.rank[p] = omahaRank(h, 4, tri);
+                it.bucket[2][p] = (uint8_t)e.abs.riverB(turn, river, it.rank[p]);
+            }
+        }
+        it.nstub = extra;
+        if (extra) memcpy(it.stub, live + 4 * n + 2, (size_t)extra);
+        memset(it.bjDone, 0, sizeof it.bjDone);
+    }
+};
+
+// Blackjack half for the players still in at showdown (cached per set of players within one deal).
+inline void ensureBJ(Iter& it, int alive) {
+    if (it.bjDone[alive]) return;
+    it.bjDone[alive] = true;
+    const int n = it.e->spec.tree.players;
+    int order[MAX_PLAYERS], m = 0;
+    if (it.e->spec.bjButtonFirst && (alive >> (n - 1) & 1)) order[m++] = n - 1;
+    for (int p = 0; p < n; p++)
+        if ((alive >> p & 1) && !(it.e->spec.bjButtonFirst && p == n - 1)) order[m++] = p;
+    BJState st[MAX_PLAYERS];
+    double out[MAX_PLAYERS];
+    for (int i = 0; i < m; i++) st[i] = it.bjs[order[i]];
+    bjPlayOut(it.e->bj, m, st, it.stub, it.nstub, *it.rng, out);
+    for (int p = 0; p < n; p++) it.bjShare[alive][p] = 0;
+    for (int i = 0; i < m; i++) it.bjShare[alive][order[i]] = (float)out[i];
+}
+
+inline double terminalValue(Iter& it, const Node& nd, int who) {
+    if (!(nd.alive >> who & 1)) return -nd.contrib[who];
+    if (nd.type == FOLD_END) return nd.pot - nd.contrib[who];
+    const int n = it.e->spec.tree.players;
+    uint16_t best = 0;
+    int cnt = 0;
+    for (int p = 0; p < n; p++) {
+        if (!(nd.alive >> p & 1)) continue;
+        if (it.rank[p] > best) { best = it.rank[p]; cnt = 1; }
+        else if (it.rank[p] == best) cnt++;
+    }
+    double share = it.rank[who] == best ? 1.0 / cnt : 0.0;
+    if (it.e->spec.game == PLOJACK) {
+        ensureBJ(it, nd.alive);
+        share = 0.5 * share + 0.5 * it.bjShare[nd.alive][who];
+    }
+    return share * nd.pot - nd.contrib[who];
+}
+
+inline int sampleAction(const double* p, int n, Rng& rng) {
+    double u = rng.uniform(), acc = 0;
+    for (int a = 0; a < n - 1; a++) {
+        acc += p[a];
+        if (u < acc) return a;
+    }
+    return n - 1;
+}
+
+double traverse(Iter& it, int nodeId, double ownReach) {
+    const Node& nd = it.e->tree.nodes[nodeId];
+    if (nd.type == CHANCE) return traverse(it, nd.child[0], ownReach);
+    if (nd.type != DECISION) return terminalValue(it, nd, it.trav);
+    const int p = nd.player, na = nd.nact;
+    const uint64_t off = nd.offset + (uint64_t)it.bucket[nd.street][p] * na;
+    double sigma[MAX_ACTIONS];
+
+    if (p != it.trav && it.frozen) {
+        const float* fp = it.frozen->data() + off;
+        for (int a = 0; a < na; a++) sigma[a] = fp[a];
+        return traverse(it, nd.child[sampleAction(sigma, na, *it.rng)], ownReach);
+    }
+
+    float* R = it.learn->regret.data() + off;
+    double sum = 0;
+    for (int a = 0; a < na; a++) { sigma[a] = R[a] > 0 ? R[a] : 0; sum += sigma[a]; }
+    if (sum > 0) for (int a = 0; a < na; a++) sigma[a] /= sum;
+    else for (int a = 0; a < na; a++) sigma[a] = 1.0 / na;
+
+    if (p == it.trav) {
+        double v[MAX_ACTIONS], ev = 0;
+        for (int a = 0; a < na; a++) {
+            v[a] = traverse(it, nd.child[a], ownReach * sigma[a]);
+            ev += sigma[a] * v[a];
+        }
+        for (int a = 0; a < na; a++) R[a] += (float)(v[a] - ev);
+        if (it.frozen && it.accumulate) {
+            double* S = it.learn->strat.data() + off;
+            for (int a = 0; a < na; a++) S[a] += ownReach * sigma[a];
+        }
+        return ev;
+    }
+    if (it.accumulate) {
+        double* S = it.learn->strat.data() + off;
+        for (int a = 0; a < na; a++) S[a] += sigma[a];
+    }
+    return traverse(it, nd.child[sampleAction(sigma, na, *it.rng)], ownReach);
+}
+
+}  // namespace
+
+void Engine::train(Tables& t, const std::vector<float>* frozen, int devSeat, uint64_t iters, int threads, uint64_t seed,
+                   double warmup, const std::function<void(double)>& progress) const {
+    std::atomic<uint64_t> done(0);
+    auto worker = [&](int tid) {
+        Rng rng(seed * 6364136223846793005ULL + (uint64_t)tid * 1442695040888963407ULL + 99);
+        Iter it;
+        it.e = this;
+        it.learn = &t;
+        it.frozen = frozen;
+        it.rng = &rng;
+        Dealer dealer(spec.flop);
+        const uint64_t per = iters / (uint64_t)threads;
+        const uint64_t warm = (uint64_t)(warmup * (double)per);
+        const uint64_t chunk = std::max<uint64_t>(1, per / 200);
+        for (uint64_t i = 0; i < per; i++) {
+            dealer.deal(it);
+            it.accumulate = i >= warm;
+            if (devSeat >= 0) {
+                it.trav = devSeat;
+                traverse(it, 0, 1.0);
+            } else {
+                for (int p = 0; p < spec.tree.players; p++) {
+                    it.trav = p;
+                    traverse(it, 0, 1.0);
+                }
+            }
+            if ((i + 1) % chunk == 0) {
+                uint64_t d = done.fetch_add(chunk) + chunk;
+                if (tid == 0 && progress) progress((double)d / (double)(per * (uint64_t)threads));
+            }
+        }
+    };
+    std::vector<std::thread> th;
+    for (int i = 0; i < threads; i++) th.emplace_back(worker, i);
+    for (auto& x : th) x.join();
+}
+
+Strategy Engine::finish(const Tables& t, uint64_t iters) const {
+    Strategy st;
+    st.iterations = iters;
+    st.prob.assign(entries, 0.f);
+    st.rowWeight.assign(rows, 0.f);
+    for (size_t i = 0; i < tree.nodes.size(); i++) {
+        const Node& nd = tree.nodes[i];
+        if (nd.type != DECISION) continue;
+        for (int b = 0; b < nb[nd.street]; b++) {
+            const uint64_t off = nd.offset + (uint64_t)b * nd.nact;
+            double sum = 0;
+            for (int a = 0; a < nd.nact; a++) sum += t.strat[off + a];
+            st.rowWeight[rowBase[i] + b] = (float)sum;
+            for (int a = 0; a < nd.nact; a++) st.prob[off + a] = sum > 0 ? (float)(t.strat[off + a] / sum) : 1.f / nd.nact;
+        }
+    }
+    return st;
+}
+
+void Engine::simulate(const std::vector<float>* const* seatProb, const bool* purify, uint64_t iters, uint64_t seed,
+                      double* ev, int threads) const {
+    const int n = spec.tree.players;
+    if (threads < 1) threads = 1;
+    std::vector<std::vector<double>> sums((size_t)threads, std::vector<double>(MAX_PLAYERS, 0.0));
+    const uint64_t per = std::max<uint64_t>(1, iters / (uint64_t)threads);
+    auto worker = [&](int tid) {
+        Rng rng(seed + (uint64_t)tid * 0x9E3779B97F4A7C15ULL);
+        Iter it;
+        it.e = this;
+        it.learn = nullptr;
+        it.frozen = nullptr;
+        it.rng = &rng;
+        Dealer dealer(spec.flop);
+        std::vector<double>& sum = sums[(size_t)tid];
+        for (uint64_t i = 0; i < per; i++) {
+            dealer.deal(it);
+            int cur = 0;
+            for (;;) {
+                const Node& nd = tree.nodes[cur];
+                if (nd.type == CHANCE) { cur = nd.child[0]; continue; }
+                if (nd.type != DECISION) break;
+                const int p = nd.player;
+                const float* fp = seatProb[p]->data() + nd.offset + (uint64_t)it.bucket[nd.street][p] * nd.nact;
+                int a;
+                if (purify && purify[p]) {
+                    a = 0;
+                    for (int k = 1; k < nd.nact; k++) if (fp[k] > fp[a]) a = k;
+                } else {
+                    double sg[MAX_ACTIONS];
+                    for (int k = 0; k < nd.nact; k++) sg[k] = fp[k];
+                    a = sampleAction(sg, nd.nact, rng);
+                }
+                cur = nd.child[a];
+            }
+            const Node& nd = tree.nodes[cur];
+            for (int p = 0; p < n; p++) sum[p] += terminalValue(it, nd, p);
+        }
+    };
+    std::vector<std::thread> th;
+    for (int t = 0; t < threads; t++) th.emplace_back(worker, t);
+    for (auto& t : th) t.join();
+    for (int p = 0; p < n; p++) {
+        double s = 0;
+        for (int t = 0; t < threads; t++) s += sums[(size_t)t][p];
+        ev[p] = s / (double)(per * (uint64_t)threads);
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Files.
+namespace {
+struct FileHeader {
+    char magic[8];
+    int32_t game, players, bjButtonFirst;
+    int32_t nSizes[3], maxAgg[3];
+    double ante, stack, raiseSize;
+    double sizes[3][4];
+    uint8_t flop[4];
+    uint64_t iterations, entries, rows;
+};
+}  // namespace
+
+bool Engine::save(const Strategy& st, const std::string& path) const {
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f) return false;
+    FileHeader h;
+    memset(&h, 0, sizeof h);
+    memcpy(h.magic, "SGSOLV2", 7);
+    h.game = spec.game;
+    h.players = spec.tree.players;
+    h.bjButtonFirst = spec.bjButtonFirst;
+    for (int s = 0; s < 3; s++) {
+        h.nSizes[s] = (int32_t)std::min<size_t>(4, spec.tree.betSizes[s].size());
+        for (int i = 0; i < h.nSizes[s]; i++) h.sizes[s][i] = spec.tree.betSizes[s][i];
+        h.maxAgg[s] = spec.tree.maxAggression[s];
+    }
+    h.ante = spec.tree.ante;
+    h.stack = spec.tree.stack;
+    h.raiseSize = spec.tree.raiseSize;
+    for (int i = 0; i < 3; i++) h.flop[i] = spec.flop[i];
+    h.iterations = st.iterations;
+    h.entries = entries;
+    h.rows = rows;
+    fwrite(&h, sizeof h, 1, f);
+    fwrite(st.prob.data(), sizeof(float), st.prob.size(), f);
+    fwrite(st.rowWeight.data(), sizeof(float), st.rowWeight.size(), f);
+    fclose(f);
+    return true;
+}
+
+bool Engine::loadSpec(const std::string& path, SolveSpec& spec) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    FileHeader h;
+    bool ok = fread(&h, sizeof h, 1, f) == 1 && memcmp(h.magic, "SGSOLV2", 7) == 0;
+    fclose(f);
+    if (!ok) return false;
+    spec.game = (Game)h.game;
+    spec.tree.players = h.players;
+    spec.bjButtonFirst = h.bjButtonFirst != 0;
+    for (int s = 0; s < 3; s++) {
+        spec.tree.betSizes[s].assign(h.sizes[s], h.sizes[s] + h.nSizes[s]);
+        spec.tree.maxAggression[s] = h.maxAgg[s];
+    }
+    spec.tree.ante = h.ante;
+    spec.tree.stack = h.stack;
+    spec.tree.raiseSize = h.raiseSize;
+    for (int i = 0; i < 3; i++) spec.flop[i] = h.flop[i];
+    return true;
+}
+
+bool Engine::load(Strategy& st, const std::string& path) const {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    FileHeader h;
+    bool ok = fread(&h, sizeof h, 1, f) == 1 && h.entries == entries && h.rows == rows;
+    if (ok) {
+        st.iterations = h.iterations;
+        st.prob.resize(entries);
+        st.rowWeight.resize(rows);
+        ok = fread(st.prob.data(), sizeof(float), entries, f) == entries &&
+             fread(st.rowWeight.data(), sizeof(float), rows, f) == rows;
+    }
+    fclose(f);
+    return ok;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Reporting.
+std::string Engine::bucketLabel(int street, int b) const {
+    char buf[96];
+    if (street < 2) {
+        snprintf(buf, sizeof buf, "%-12s %s", Abstraction::primaryLabel(b / 2).c_str(), (b & 1) ? "draw" : "made");
+        return buf;
+    }
+    if (spec.game == PLOJACK) {
+        snprintf(buf, sizeof buf, "%-16s %s", Abstraction::riverLabel(b / 4).c_str(), BJ_CLASS_NAME[b & 3]);
+        return buf;
+    }
+    return Abstraction::riverLabel(b);
+}
+
+std::string Engine::describeNode(const Strategy& st, int node, const std::vector<Card>& hand, int turn, int river) const {
+    std::ostringstream o;
+    const Node& nd = tree.nodes[node];
+    static const char* streetName[3] = {"flop", "turn", "river"};
+    char buf[256];
+    std::string path = tree.pathOf(node);
+    o << "path: " << (path.empty() ? "(start of hand)" : path) << "\n";
+    if (nd.type != DECISION) {
+        snprintf(buf, sizeof buf, "hand over: %s, pot %.2f antes\n", nd.type == FOLD_END ? "everyone else folded" : "showdown", nd.pot);
+        o << buf;
+        return o.str();
+    }
+    double toCall = 0;
+    for (int p = 0; p < spec.tree.players; p++) toCall = std::max(toCall, (double)nd.contrib[p]);
+    toCall -= nd.contrib[nd.player];
+    snprintf(buf, sizeof buf, "%s, %s to act, pot %.2f antes", streetName[nd.street], seatName(nd.player).c_str(), nd.pot);
+    o << buf;
+    if (toCall > 1e-9) { snprintf(buf, sizeof buf, ", %.2f to call", toCall); o << buf; }
+    int aliveCnt = __builtin_popcount(nd.alive);
+    snprintf(buf, sizeof buf, ", %d players in\n", aliveCnt);
+    o << buf;
+
+    int myBucket = -1;
+    if (hand.size() == 4) {
+        uint32_t idx = handIndex4Unsorted(hand.data());
+        bool clash = false;
+        for (Card c : hand) for (int i = 0; i < 3; i++) if (c == spec.flop[i]) clash = true;
+        if (clash) o << "(that hand shares a card with the flop)\n";
+        else if (nd.street == 0) myBucket = abs.flopBucket[idx];
+        else if (nd.street == 1 && turn >= 0) myBucket = abs.turnBucket[(size_t)turn * NUM_HANDS4 + idx];
+        else if (nd.street == 2 && turn >= 0 && river >= 0) {
+            Card board[5] = {spec.flop[0], spec.flop[1], spec.flop[2], (Card)turn, (Card)river};
+            Triples tri;
+            makeTriples(board, 5, tri);
+            BJState bjs;
+            uint16_t r = spec.game == PLOJACK ? splitHand(hand.data(), tri, bjs) : omahaRank(hand.data(), 4, tri);
+            myBucket = abs.riverB(turn, river, r);
+            if (spec.game == PLOJACK) myBucket = myBucket * 4 + bjClass(bjs);
+            snprintf(buf, sizeof buf, "your hand makes: %s", rankCategory(r));
+            o << buf;
+            if (spec.game == PLOJACK) { snprintf(buf, sizeof buf, ", blackjack hand %s%d", bjs.soft() ? "soft " : "", bjs.total()); o << buf; }
+            o << "\n";
+        } else o << "(give --turn / --river to look this hand up on this street)\n";
+        if (myBucket == 255) { o << "(that hand shares a card with the board)\n"; myBucket = -1; }
+    }
+
+    snprintf(buf, sizeof buf, "\n  %-32s", "hand group");
+    o << buf;
+    for (int a = 0; a < nd.nact; a++) { snprintf(buf, sizeof buf, "%7s", nd.label[a]); o << buf; }
+    o << "   seen\n";
+    double wtot = 0;
+    for (int b = 0; b < nb[nd.street]; b++) wtot += st.rowWeight[rowBase[node] + b];
+    double mix[MAX_ACTIONS] = {0};
+    for (int b = nb[nd.street] - 1; b >= 0; b--) {
+        double w = st.rowWeight[rowBase[node] + b];
+        const float* p = st.prob.data() + nd.offset + (uint64_t)b * nd.nact;
+        for (int a = 0; a < nd.nact; a++) mix[a] += w * p[a];
+        if (wtot > 0 && w / wtot < 0.0005 && b != myBucket) continue;  // practically never here
+        snprintf(buf, sizeof buf, "%s %-32s", b == myBucket ? ">>" : "  ", bucketLabel(nd.street, b).c_str());
+        o << buf;
+        for (int a = 0; a < nd.nact; a++) { snprintf(buf, sizeof buf, "%6.0f%%", 100 * p[a]); o << buf; }
+        snprintf(buf, sizeof buf, "  %5.1f%%", wtot > 0 ? 100 * w / wtot : 0.0);
+        o << buf << "\n";
+    }
+    snprintf(buf, sizeof buf, "  %-32s", "ALL HANDS");
+    o << buf;
+    for (int a = 0; a < nd.nact; a++) { snprintf(buf, sizeof buf, "%6.0f%%", wtot > 0 ? 100 * mix[a] / wtot : 0.0); o << buf; }
+    o << "\n";
+    if (wtot <= 0) o << "  (this spot was never reached in training)\n";
+    o << "\nnext: ";
+    for (int a = 0; a < nd.nact; a++) {
+        std::string np = path.empty() ? std::string(nd.label[a]) : path + "/" + nd.label[a];
+        o << "--path " << np << (a + 1 < nd.nact ? "   " : "\n");
+    }
+    return o.str();
+}
+
+std::string Engine::exportJson(const Strategy& st, double minReach) const {
+    std::ostringstream o;
+    o.precision(3);
+    o << "{\"game\":\"" << (spec.game == PLOJACK ? "plojack" : "plo4") << "\",\"flop\":\"" << cardsStr(spec.flop, 3)
+      << "\",\"players\":" << spec.tree.players << ",\"stack\":" << spec.tree.stack << ",\"iterations\":" << st.iterations
+      << ",\n\"buckets\":[";
+    for (int s = 0; s < 3; s++) {
+        o << (s ? ",[" : "[");
+        for (int b = 0; b < nb[s]; b++) {
+            std::string lab = bucketLabel(s, b);
+            // collapse padding
+            std::string clean;
+            for (char c : lab) if (!(c == ' ' && !clean.empty() && clean.back() == ' ')) clean += c;
+            o << (b ? "," : "") << "\"" << clean << "\"";
+        }
+        o << "]";
+    }
+    o << "],\n\"nodes\":{";
+    int count = 0;
+    double wRoot = 0;
+    for (int b = 0; b < nb[0]; b++) wRoot += st.rowWeight[rowBase[0] + b];
+    for (size_t i = 0; i < tree.nodes.size(); i++) {
+        const Node& nd = tree.nodes[i];
+        if (nd.type != DECISION) continue;
+        double wtot = 0;
+        for (int b = 0; b < nb[nd.street]; b++) wtot += st.rowWeight[rowBase[i] + b];
+        if (wtot <= 0 || (wRoot > 0 && wtot / wRoot < minReach)) continue;
+        o << (count++ ? ",\n" : "\n") << "\"" << tree.pathOf((int)i) << "\":{\"s\":" << (int)nd.street << ",\"p\":" << (int)nd.player
+          << ",\"pot\":" << nd.pot << ",\"r\":" << (wRoot > 0 ? std::round(10000 * wtot / wRoot) / 10000 : 0) << ",\"a\":[";
+        for (int a = 0; a < nd.nact; a++) o << (a ? "," : "") << "\"" << nd.label[a] << "\"";
+        o << "],\"t\":[";  // 1 = this action ends the hand (fold-out or showdown)
+        for (int a = 0; a < nd.nact; a++) {
+            int c = nd.child[a];
+            while (tree.nodes[c].type == CHANCE) c = tree.nodes[c].child[0];
+            o << (a ? "," : "") << (tree.nodes[c].type == DECISION ? 0 : 1);
+        }
+        o << "],\"w\":[";
+        for (int b = 0; b < nb[nd.street]; b++) o << (b ? "," : "") << (std::round(1000 * st.rowWeight[rowBase[i] + b] / wtot) / 1000);
+        o << "],\"f\":[";
+        for (int b = 0; b < nb[nd.street]; b++) {
+            o << (b ? ",[" : "[");
+            const float* p = st.prob.data() + nd.offset + (uint64_t)b * nd.nact;
+            for (int a = 0; a < nd.nact; a++) o << (a ? "," : "") << (std::round(100 * p[a]) / 100);
+            o << "]";
+        }
+        o << "]}";
+    }
+    o << "\n}}\n";
+    return o.str();
+}
+
+}  // namespace sg

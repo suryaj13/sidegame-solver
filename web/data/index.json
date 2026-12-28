@@ -1,0 +1,5 @@
+[
+{"id":"plo4-3way","label":"PLO4, 3 players","file":"data/plo4-3way.json"},
+{"id":"plo4-4way","label":"PLO4, 4 players","file":"data/plo4-4way.json"},
+{"id":"plojack-3way","label":"PLO + blackjack, 3 players","file":"data/plojack-3way.json"}
+]

@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Side game solver</title>
+<meta name="claude:search" content="Solved strategy charts for poker home-game side games: bomb pots and a PLO / blackjack split-pot game. Pick the number of players and your seat to see when to hit or stand, or click through a bomb pot hand action by action to see how often each group of hands checks, bets, calls or folds. Looks like a printed blackjack strategy card with coloured cells and bars. Also known as a bomb pot solver or GTO chart viewer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Layout idea: a laminated strategy card. Cool card stock, ink, condensed caps; colour is reserved for actions. */
+  --bg:#ECEFEA; --surface:#FAFBF8; --ink:#141A17; --muted:#58625C; --line:#CBD2CA; --mark:#F2C230;
+  --hit:#D4402D; --stand:#22304F; --fold:#6B88A6; --call:#35936A; --bets:#DE922B; --betl:#D4402D; --allin:#8C2E6E;
+  --display:"Big Shoulders Display","Arial Narrow","Roboto Condensed",sans-serif;
+  --body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --bg:#0F1412; --surface:#171E1A; --ink:#E8EDE8; --muted:#95A29B; --line:#2B3630; --mark:#F2C230;
+  --hit:#EE5F4B; --stand:#34466F; --fold:#7C9BBB; --call:#49B182; --bets:#ECA848; --betl:#EE5F4B; --allin:#B8539A}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --bg:#0F1412; --surface:#171E1A; --ink:#E8EDE8; --muted:#95A29B; --line:#2B3630; --mark:#F2C230;
+  --hit:#EE5F4B; --stand:#34466F; --fold:#7C9BBB; --call:#49B182; --bets:#ECA848; --betl:#EE5F4B; --allin:#B8539A}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 var(--body);font-variant-numeric:tabular-nums}
+.wrap{max-width:980px;margin:0 auto;padding:0 16px 64px}
+h1,h2,h3{font-family:var(--display);text-transform:uppercase;letter-spacing:.01em;line-height:1;margin:0;text-wrap:balance}
+p{margin:0;max-width:65ch}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+.muted{color:var(--muted)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top{display:flex;flex-direction:column;gap:12px;padding:28px 0 20px;border-bottom:3px solid var(--ink)}
+.top h1{font-size:clamp(44px,9vw,84px);font-weight:800}
+.top h1 span{background:var(--mark);color:#141A17;padding:0 .12em}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;padding:16px 0 0}
+.tab{border:2px solid var(--ink);background:transparent;padding:8px 14px;font:600 20px/1 var(--display);text-transform:uppercase;letter-spacing:.03em;text-decoration:none;color:var(--ink)}
+.tab[aria-current="page"]{background:var(--ink);color:var(--bg)}
+</style>
+<header class="top">
+  <h1>Side game <span>solver</span></h1>
+  <p>Solved strategy for bomb pots and the PLO / blackjack split-pot game. Every chart here came out of self-play and was then attacked by a best responder to see how much it could win.</p>
+</header>
+<nav class="tabs" aria-label="Charts">
+  <a class="tab" href="#hit-stand" id="tab-hit-stand">Hit or stand</a>
+  <a class="tab" href="#bomb-pot" id="tab-bomb-pot">Bomb pot betting</a>
+</nav>
+
+<style>
+.view{display:flex;flex-direction:column;gap:20px;padding-top:28px}
+.view[hidden]{display:none}
+.view h2{font-size:40px;font-weight:800}
+.controls{display:flex;flex-wrap:wrap;gap:16px 28px}
+.ctl{display:flex;flex-direction:column;gap:6px}
+.ctl > span{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg button{min-width:44px;min-height:40px;padding:6px 12px;border:1.5px solid var(--line);background:var(--surface);font-weight:600}
+.seg button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.callout{border-left:6px solid var(--mark);background:var(--surface);padding:12px 16px}
+.chartbox{overflow-x:auto;background:var(--surface);border:1.5px solid var(--line)}
+table.card{border-collapse:collapse;width:100%;min-width:300px}
+table.card th,table.card td{padding:0;border:1px solid var(--bg);text-align:center;height:34px}
+table.card thead th{font-size:13px;font-weight:600;color:var(--muted);padding:8px 6px;line-height:1.2;border-bottom:1.5px solid var(--line)}
+table.card th.hand{text-align:left;padding:0 12px;font-weight:600;white-space:nowrap;width:1%}
+table.card tr.group th{text-align:left;padding:10px 12px 6px;font:600 18px/1 var(--display);text-transform:uppercase;letter-spacing:.04em;height:auto}
+td.c{font:800 20px/1 var(--display);letter-spacing:.03em;color:#fff}
+td.c.h{background:var(--hit)} td.c.s{background:var(--stand)}
+td.c.m{font-size:16px}
+td.c.r{background:transparent;color:var(--muted);font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14px;color:var(--muted)}
+.legend i{display:inline-block;width:22px;height:14px;vertical-align:-2px;margin-right:6px}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.notes div{background:var(--surface);border:1.5px solid var(--line);padding:14px 16px;display:flex;flex-direction:column;gap:4px}
+.notes b{font:800 28px/1 var(--display);text-transform:uppercase}
+.notes span{font-size:14.5px;color:var(--muted)}
+</style>
+<section class="view" id="view-hit-stand">
+  <h2>Hit or stand</h2>
+  <p>The blackjack half of the split-pot game. Your blackjack hand is the two cards that do not play in your PLO hand. Hit cards come face down and a bust is announced as a stand, so the only thing anyone sees is how many cards each player took.</p>
+  <div class="controls">
+    <div class="ctl"><span id="lbl-n">Players at showdown</span><div class="seg" id="seg-n" role="group" aria-labelledby="lbl-n"></div></div>
+    <div class="ctl"><span id="lbl-seat">Your turn to hit or stand</span><div class="seg" id="seg-seat" role="group" aria-labelledby="lbl-seat"></div></div>
+    <div class="ctl"><span id="lbl-hits">Cards you have taken</span><div class="seg" id="seg-hits" role="group" aria-labelledby="lbl-hits"></div></div>
+  </div>
+  <p class="callout" id="bj-share">Loading the solved charts.</p>
+  <div class="chartbox"><table class="card" id="bj-table"><tbody><tr><td class="c r">Loading</td></tr></tbody></table></div>
+  <div class="legend">
+    <span><i style="background:var(--hit)"></i>H: hit</span>
+    <span><i style="background:var(--stand)"></i>S: stand</span>
+    <span><i style="background:linear-gradient(90deg,var(--hit) 50%,var(--stand) 50%)"></i>H 60: hit 60% of the time, stand the rest</span>
+    <span>· : almost never comes up</span>
+  </div>
+  <div class="notes" id="bj-notes"></div>
+  <p class="muted" id="bj-method"></p>
+</section>
+
+<style>
+.flop{display:inline-flex;gap:6px;vertical-align:middle}
+.pc{display:inline-flex;align-items:center;justify-content:center;min-width:38px;height:48px;padding:0 6px;background:#FDFDFB;color:#141A17;border:1.5px solid #141A17;border-radius:5px;font:800 26px/1 var(--display)}
+.pc.red{color:#C8321F}
+.crumbs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:36px}
+.crumbs .st{font:600 16px/1 var(--display);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:0 2px 0 6px}
+.crumbs button{border:1.5px solid var(--line);background:var(--surface);padding:4px 10px;font-size:14px;font-weight:500}
+.crumbs button.go{border-color:var(--ink);font-weight:600}
+.spot{display:flex;flex-direction:column;gap:4px;border-top:3px solid var(--ink);padding-top:14px}
+.spot h3{font-size:30px;font-weight:800}
+.acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.act{display:flex;flex-direction:column;gap:2px;text-align:left;padding:12px 14px;border:0;border-top:8px solid var(--k);background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--line)}
+.act b{font:800 40px/1 var(--display)}
+.act em{font-style:normal;font-weight:600}
+.act small{font-size:13px;color:var(--muted)}
+.act:disabled{cursor:default}
+.act:not(:disabled):hover{box-shadow:inset 0 0 0 2px var(--ink)}
+.rows{display:flex;flex-direction:column;gap:3px;background:var(--surface);border:1.5px solid var(--line);padding:12px}
+.row{display:grid;grid-template-columns:minmax(120px,210px) 1fr 54px;gap:10px;align-items:center;font-size:14.5px}
+.row.head{font-size:12.5px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding-bottom:4px}
+.row .seen{text-align:right;color:var(--muted)}
+.bar{display:flex;height:24px;background:var(--bg);overflow:hidden}
+.bar span{display:flex;align-items:center;justify-content:center;background:var(--k);color:#fff;font:600 12.5px/1 var(--body);min-width:0;overflow:hidden}
+.k-fold{--k:var(--fold)} .k-call{--k:var(--call)} .k-bets{--k:var(--bets)} .k-betl{--k:var(--betl)} .k-allin{--k:var(--allin)}
+.keys{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--muted)}
+.keys i{display:inline-block;width:14px;height:14px;background:var(--k);vertical-align:-2px;margin-right:6px}
+@media (max-width:520px){.row{grid-template-columns:1fr 46px}.row .lab{grid-column:1 / -1;font-weight:600;margin-top:6px}.row.head .lab{display:none}}
+</style>
+<section class="view" id="view-bomb-pot" hidden>
+  <h2>Bomb pot betting</h2>
+  <p>Everyone antes and nobody acts before the flop. Pick a game, then click an action to follow the hand and see what each group of hands does next.</p>
+  <p><span class="muted">The flop for every hand on this page:</span> <span class="flop" id="bp-flop"></span></p>
+  <div class="controls">
+    <div class="ctl"><span id="lbl-solve">Game</span><div class="seg" id="seg-solve" role="group" aria-labelledby="lbl-solve"></div></div>
+  </div>
+  <p class="muted" id="bp-setup">Loading the solved hands.</p>
+  <div class="crumbs" id="bp-crumbs"></div>
+  <div class="spot">
+    <h3 id="bp-title">Loading</h3>
+    <p class="muted" id="bp-sub"></p>
+  </div>
+  <div class="acts" id="bp-acts"></div>
+  <div class="rows" id="bp-rows"></div>
+  <div class="keys" id="bp-keys"></div>
+  <p class="callout" id="bp-check"></p>
+  <p class="muted">Hand groups rank your four cards against everything the other players can hold on this board. "Made" hands are strong right now; "draw" hands get there on later cards. "Seen" is how much of the acting player's range each group makes up at this point of the hand.</p>
+</section>
+
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+  }
+  for (const k of kids) e.append(k);
+  return e;
+};
+const ordinal = (n) => n + (['th', 'st', 'nd', 'rd'][n % 10 > 3 || (n % 100 > 10 && n % 100 < 14) ? 0 : n % 10]);
+const state = { n: 3, seat: 1, hits: 0, solve: null, path: [] };
+
+function segment(box, items, current, onPick) {
+  box.replaceChildren(...items.map(([value, label]) =>
+    el('button', { type: 'button', 'aria-pressed': String(value === current), onclick: () => onPick(value), text: label })));
+}
+
+/* ---------- hit or stand ---------- */
+let bj = null;
+async function loadBJ() {
+  const records = await (await fetch('data/bj.json')).json();
+  bj = { meta: records[0], rows: new Map() };
+  for (const r of records.slice(1)) bj.rows.set([r.n, r.seat, r.hits, r.soft, r.total].join('|'), r.hit);
+  renderBJ();
+}
+function bjCell(p) {
+  if (p === null || p === undefined) return el('td', { class: 'c r', text: '\u00b7' });
+  if (p >= 0.95) return el('td', { class: 'c h', text: 'H' });
+  if (p <= 0.05) return el('td', { class: 'c s', text: 'S' });
+  const pct = Math.round(p * 100);
+  const td = el('td', { class: 'c m', text: 'H ' + pct });
+  td.style.background = `linear-gradient(90deg,var(--hit) ${pct}%,var(--stand) ${pct}%)`;
+  return td;
+}
+function renderBJ() {
+  if (!bj) return;
+  if (state.seat > state.n) state.seat = state.n;
+  segment($('seg-n'), [2, 3, 4, 5, 6].map((n) => [n, String(n)]), state.n, (n) => { state.n = n; renderBJ(); });
+  segment($('seg-seat'), Array.from({ length: state.n }, (_, i) => [i + 1, ordinal(i + 1)]), state.seat, (s) => { state.seat = s; renderBJ(); });
+  segment($('seg-hits'), [[0, 'None yet'], [1, 'One'], [2, 'Two']], state.hits, (h) => { state.hits = h; renderBJ(); });
+
+  const cols = state.seat;  // 0 .. seat-1 earlier players stood pat
+  const head = el('tr', {}, el('th', { class: 'hand', text: 'Your total' }));
+  for (let pat = 0; pat < cols; pat++) {
+    const text = state.seat === 1 ? 'Nobody has acted yet' : pat === 0 ? 'Everyone before you took a card' : pat + ' before you took no card';
+    head.append(el('th', { scope: 'col', text }));
+  }
+  const body = el('tbody');
+  for (const soft of [0, 1]) {
+    const rows = [];
+    for (let total = 20; total >= (soft ? 12 : 4); total--) {
+      const hit = bj.rows.get([state.n, state.seat, state.hits, soft, total].join('|'));
+      if (!hit) continue;
+      const name = soft ? `Soft ${total}` : `Hard ${total}`;
+      const tr = el('tr', {}, el('th', { class: 'hand', scope: 'row', text: name }));
+      for (let pat = 0; pat < cols; pat++) tr.append(bjCell(hit[pat]));
+      rows.push(tr);
+    }
+    if (!rows.length) continue;
+    body.append(el('tr', { class: 'group' }, el('th', { colspan: String(cols + 1), text: soft ? 'Soft totals (an ace counting as 11)' : 'Hard totals' })), ...rows);
+  }
+  $('bj-table').replaceChildren(el('thead', {}, head), body);
+
+  const shares = bj.meta.shares[state.n] || [];
+  const gain = bj.meta.gains[state.n];
+  if (shares.length) {
+    const mine = shares[state.seat - 1], fair = 100 / state.n;
+    $('bj-share').textContent = `Acting ${ordinal(state.seat)} of ${state.n}, you win ${mine.toFixed(1)}% of the blackjack half on average ` +
+      `(an even split would be ${fair.toFixed(1)}%). First to act gets ${shares[0].toFixed(1)}%, last to act gets ${shares[shares.length - 1].toFixed(1)}%.`;
+  } else $('bj-share').textContent = `${state.n} players at showdown.`;
+  $('bj-method').textContent = 'Solved by self-play over 30 million deals per table size, dealing real four-card hands and boards so the starting totals are the ones this game produces.' +
+    (gain !== undefined ? ` A best responder trained against this chart gained at most ${gain.toFixed(2)}% of the half-pot at this table size. The measurement's own sampling noise is about 0.06%.` : '');
+  renderBJNotes();
+}
+function renderBJNotes() {
+  // Each note is read straight off the solved table for the current selection.
+  const get = (soft, total) => bj.rows.get([state.n, state.seat, 0, soft, total].join('|'));
+  const cols = state.seat;
+  const standFrom = (pat) => { for (let t = 4; t <= 20; t++) { const h = get(0, t); if (h && h[pat] !== null && h[pat] < 0.5) return t; } return 21; };
+  const notes = [];
+  const loose = standFrom(0), tight = standFrom(cols - 1);
+  notes.push([`Stand on ${loose}+`, cols === 1 ? 'Hard totals with a fresh two-card hand, acting first. Below that, take a card.' : 'Hard totals when everyone before you took a card.']);
+  if (cols > 1) notes.push([`Stand on ${tight}+`, `Hard totals when ${cols - 1} before you took no card. Standing pat shows a strong total, so you need more to win.`]);
+  let softStand = 21;
+  for (let t = 12; t <= 20; t++) { const h = get(1, t); if (h && h[0] !== null && h[0] < 0.5) { softStand = t; break; } }
+  notes.push([`Soft ${softStand - 1} and under: hit`, 'A soft hand cannot bust on one card, so it keeps drawing until it is strong enough to win.']);
+  $('bj-notes').replaceChildren(...notes.map(([b, s]) => el('div', {}, el('b', { text: b }), el('span', { text: s }))));
+}
+
+/* ---------- bomb pot betting ---------- */
+const solves = new Map();
+let solveIndex = [];
+const STREETS = ['Flop', 'Turn', 'River'];
+function actionInfo(label) {
+  const fixed = { f: ['Fold', 'fold'], x: ['Check', 'call'], c: ['Call', 'call'], allin: ['All in', 'allin'] };
+  if (fixed[label]) return fixed[label];
+  const m = /^([br])(\d+)$/.exec(label);
+  if (!m) return [label, 'call'];
+  const pct = Number(m[2]);
+  const size = pct === 100 ? 'pot' : pct === 50 ? 'half pot' : pct + '% pot';
+  return [(m[1] === 'b' ? 'Bet ' : 'Raise ') + size, pct >= 75 ? 'betl' : 'bets'];
+}
+const seatName = (p, n) => p === n - 1 ? 'Button' : p === 0 ? 'Seat 1 (first to act)' : 'Seat ' + (p + 1);
+function cardNode(code) {
+  const suit = { c: '\u2663', d: '\u2666', h: '\u2665', s: '\u2660' }[code[1]];
+  return el('span', { class: 'pc' + (code[1] === 'h' || code[1] === 'd' ? ' red' : ''), text: (code[0] === 'T' ? '10' : code[0]) + suit });
+}
+async function loadSolves() {
+  solveIndex = await (await fetch('data/index.json')).json();
+  if (!solveIndex.length) { $('bp-title').textContent = 'No solved hands on this page yet'; return; }
+  await pickSolve(solveIndex[0].id);
+}
+async function pickSolve(id) {
+  state.solve = id;
+  state.path = [];
+  if (!solves.has(id)) {
+    const entry = solveIndex.find((s) => s.id === id);
+    const records = await (await fetch(entry.file)).json();
+    const nodes = new Map();
+    for (const r of records.slice(1)) nodes.set(r.path, r);
+    solves.set(id, { meta: records[0], nodes });
+  }
+  renderSolve();
+}
+function renderSolve() {
+  const solve = solves.get(state.solve);
+  if (!solve) return;
+  const { meta, nodes } = solve;
+  segment($('seg-solve'), solveIndex.map((s) => [s.id, s.label]), state.solve, (id) => pickSolve(id));
+  $('bp-flop').replaceChildren(...meta.flop.match(/../g).map(cardNode));
+  $('bp-setup').textContent = `${meta.players} players, ${meta.stack} antes behind each, bets of half pot or pot, one pot-sized raise per street. ` +
+    `Solved over ${(meta.iterations / 1e6).toFixed(0)} million deals.` +
+    (meta.game === 'plojack' ? ' Half the pot goes to the best PLO hand, half to the blackjack winner.' : '');
+
+  // Breadcrumb: one chip per action taken, grouped by street.
+  const crumbs = [];
+  let street = -1;
+  for (let i = 0; i < state.path.length; i++) {
+    const before = nodes.get(state.path.slice(0, i).join('/'));
+    if (before && before.s !== street) { street = before.s; crumbs.push(el('span', { class: 'st', text: STREETS[street] })); }
+    const who = before ? seatName(before.p, meta.players).replace(' (first to act)', '') : '';
+    crumbs.push(el('button', { type: 'button', title: 'Go back to this decision', onclick: () => { state.path = state.path.slice(0, i); renderSolve(); },
+      text: `${who}: ${actionInfo(state.path[i])[0].toLowerCase()}` }));
+  }
+  if (state.path.length) {
+    crumbs.push(el('button', { type: 'button', class: 'go', onclick: () => { state.path.pop(); renderSolve(); }, text: 'Back one step' }));
+    crumbs.push(el('button', { type: 'button', class: 'go', onclick: () => { state.path = []; renderSolve(); }, text: 'Start over' }));
+  } else crumbs.push(el('span', { class: 'muted', text: 'Start of the hand. Nobody has acted.' }));
+  $('bp-crumbs').replaceChildren(...crumbs);
+
+  const node = nodes.get(state.path.join('/'));
+  const check = meta.check;
+  $('bp-check').textContent = check
+    ? `Best-response check: with the other players frozen on this strategy, the most any single seat gained by re-learning its own play was ${check.gain.toFixed(3)} antes per hand ` +
+      `(${check.gainPct.toFixed(1)}% of the starting pot). Average result by seat, first to act through button: ${check.ev.map((v) => (v >= 0 ? '+' : '') + v.toFixed(2)).join(', ')} antes per hand.`
+    : 'No best-response check has been recorded for this solve.';
+  if (!node) {
+    $('bp-title').textContent = 'A line this rare is not on this page';
+    $('bp-sub').textContent = 'It comes up in fewer than 1 hand in 500. The command-line tool has every spot.';
+    $('bp-acts').replaceChildren();
+    $('bp-rows').replaceChildren();
+    $('bp-keys').replaceChildren();
+    return;
+  }
+  $('bp-title').textContent = `${STREETS[node.s]}: ${seatName(node.p, meta.players)} to act`;
+  $('bp-sub').textContent = `Pot is ${node.pot.toFixed(node.pot % 1 ? 1 : 0)} antes. This spot comes up in ${node.r >= 0.995 ? 'every hand' : (100 * node.r).toFixed(node.r < 0.1 ? 1 : 0) + '% of hands'}.`;
+
+  const wsum = node.w.reduce((a, b) => a + b, 0) || 1;
+  const overall = node.a.map((_, a) => node.w.reduce((acc, w, b) => acc + w * node.f[b][a], 0) / wsum);
+  $('bp-acts').replaceChildren(...node.a.map((label, a) => {
+    const [name, kind] = actionInfo(label);
+    const next = [...state.path, label];
+    const ends = node.t[a] === 1, known = nodes.has(next.join('/'));
+    const hint = ends ? 'Ends the hand' : known ? 'See what happens next' : 'Too rare to chart';
+    const b = el('button', { type: 'button', class: 'act k-' + kind, onclick: () => { state.path = next; renderSolve(); } },
+      el('b', { text: Math.round(100 * overall[a]) + '%' }), el('em', { text: name }), el('small', { text: hint }));
+    if (ends || !known) b.disabled = true;
+    return b;
+  }));
+
+  const labels = meta.buckets[node.s];
+  const rows = [el('div', { class: 'row head' }, el('span', { class: 'lab', text: 'Hand group' }), el('span', { text: 'What it does' }), el('span', { class: 'seen', text: 'Seen' }))];
+  for (let b = node.w.length - 1; b >= 0; b--) {
+    if (node.w[b] / wsum < 0.003) continue;
+    const bar = el('div', { class: 'bar', role: 'img', 'aria-label': node.a.map((l, a) => `${actionInfo(l)[0]} ${Math.round(100 * node.f[b][a])}%`).join(', ') });
+    node.a.forEach((label, a) => {
+      const p = node.f[b][a];
+      if (p < 0.005) return;
+      const seg = el('span', { class: 'k-' + actionInfo(label)[1], title: `${actionInfo(label)[0]} ${Math.round(100 * p)}%`, text: p >= 0.14 ? Math.round(100 * p) + '%' : '' });
+      seg.style.width = 100 * p + '%';
+      bar.append(seg);
+    });
+    rows.push(el('div', { class: 'row' }, el('span', { class: 'lab', text: labels[b] }), bar, el('span', { class: 'seen', text: (100 * node.w[b] / wsum).toFixed(1) + '%' })));
+  }
+  $('bp-rows').replaceChildren(...rows);
+  const kinds = new Map();
+  for (const label of node.a) kinds.set(actionInfo(label)[0], actionInfo(label)[1]);
+  $('bp-keys').replaceChildren(...[...kinds].map(([name, kind]) => el('span', {}, el('i', { class: 'k-' + kind }), name)));
+}
+
+/* ---------- views ---------- */
+function showView() {
+  const view = location.hash === '#bomb-pot' ? 'bomb-pot' : 'hit-stand';
+  for (const v of ['hit-stand', 'bomb-pot']) {
+    $('view-' + v).hidden = v !== view;
+    if (v === view) $('tab-' + v).setAttribute('aria-current', 'page'); else $('tab-' + v).removeAttribute('aria-current');
+  }
+}
+addEventListener('hashchange', showView);
+showView();
+loadBJ().catch(() => { $('bj-share').textContent = 'The chart data did not load. If you opened this file directly, serve the folder instead: python3 -m http.server'; });
+loadSolves().catch(() => { $('bp-title').textContent = 'The solved hands did not load'; $('bp-sub').textContent = 'If you opened this file directly, serve the folder instead: python3 -m http.server'; });
+</script>
+</body>
+</html>
