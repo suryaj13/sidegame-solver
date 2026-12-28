@@ -1,0 +1,176 @@
+// sgs - side-game solver for poker home-game variants.
+#include "args.h"
+#include "eval.h"
+#include "equity.h"
+#include "bj.h"
+#include <cstdio>
+#include <chrono>
+#include <fstream>
+#include <cmath>
+
+namespace sg {
+int runSelfTest();
+int cmdSolve(const Args& a);
+int cmdQuery(const Args& a);
+int cmdCheck(const Args& a);
+}
+using namespace sg;
+
+static double nowSec() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+static const char* DEFAULT_BJ = "data/bj_policy.bin";
+
+static int usage() {
+    printf(
+        "sgs - side-game solver (bomb pots, PLO/blackjack split)\n\n"
+        "  sgs equity   --game plo4|plo5|holdem|pineapple|plojack --hands AsKsQdJd,random,random\n"
+        "               [--board Th9h2c] [--board2 7s7d2h] [--dead ...] [--iters 500000]\n"
+        "  sgs bj-train [--players 2-6] [--iters 20000000] [--out data/bj_policy.bin]\n"
+        "  sgs bj-chart [--players 3] [--policy data/bj_policy.bin] [--json out.json]\n"
+        "  sgs bj-check [--players 3] [--policy ...] [--iters 4000000]   best-response check\n"
+        "  sgs solve    --flop Th9h2c [--game plo4|plojack] [--players 3] [--stack 20] [--iters 20000000]\n"
+        "               [--out out/solve.bin]            (see README for all options)\n"
+        "  sgs query    --solve out/solve.bin [--path \"\"] [--hand AsKsQdJd] [--turn 5c] [--river 2d]\n"
+        "  sgs check    --solve out/solve.bin [--iters 4000000]            best-response check\n"
+        "  sgs selftest\n\n"
+        "Every command uses all CPU cores by default; pass --threads N to change that.\n");
+    return 1;
+}
+
+static int cmdEquity(const Args& a) {
+    EquitySpec sp;
+    if (!parseGame(a.str("game", "plo4"), sp.game)) { printf("unknown game\n"); return 1; }
+    for (auto& h : splitStr(a.str("hands", "random,random"), ',')) {
+        std::vector<Card> c;
+        if (h != "random" && h != "?" && !parseCards(h, c)) { printf("bad hand: %s\n", h.c_str()); return 1; }
+        sp.hands.push_back(c);
+    }
+    std::vector<Card> b;
+    if (!parseCards(a.str("board", ""), b)) { printf("bad board\n"); return 1; }
+    sp.boards.push_back(b);
+    if (a.has("board2") || a.integer("boards", 1) == 2) {
+        if (!parseCards(a.str("board2", ""), b)) { printf("bad board2\n"); return 1; }
+        sp.boards.push_back(b);
+    }
+    if (!parseCards(a.str("dead", ""), sp.dead)) { printf("bad dead cards\n"); return 1; }
+    sp.iters = (uint64_t)a.num("iters", 500000);
+    sp.threads = threadArg(a);
+    sp.seed = (uint64_t)a.integer("seed", 1);
+    BJPolicy pol;
+    if (sp.game == PLOJACK) {
+        if (!pol.load(a.str("policy", DEFAULT_BJ))) { printf("cannot load hit/stand policy; run `sgs bj-train` first\n"); return 1; }
+        sp.bjPolicy = &pol;
+        sp.bjButtonFirst = a.str("bj-first", "button") == "button";
+    }
+    double t0 = nowSec();
+    EquityResult r = computeEquity(sp);
+    printf("%s", formatEquity(sp, r).c_str());
+    if (r.error.empty()) printf("  (%.2fs)\n", nowSec() - t0);
+    return r.error.empty() ? 0 : 1;
+}
+
+static bool parseRange(const std::string& s, int& lo, int& hi) {
+    auto p = splitStr(s, '-');
+    lo = atoi(p[0].c_str());
+    hi = p.size() > 1 ? atoi(p[1].c_str()) : lo;
+    return lo >= 2 && hi <= BJ_MAX_PLAYERS && lo <= hi;
+}
+
+static int cmdBjTrain(const Args& a) {
+    int lo, hi;
+    if (!parseRange(a.str("players", "2-6"), lo, hi)) { printf("players must be within 2-6\n"); return 1; }
+    std::string out = a.str("out", DEFAULT_BJ);
+    BJPolicy pol;
+    if (a.has("resume")) pol.load(out);
+    BJTrainOptions opt;
+    opt.iters = (uint64_t)a.num("iters", 20000000);
+    opt.threads = threadArg(a);
+    opt.seed = (uint64_t)a.integer("seed", 1);
+    for (int n = lo; n <= hi; n++) {
+        opt.players = n;
+        double t0 = nowSec();
+        bjTrain(pol, opt);
+        printf("trained %d players: %llu deals in %.1fs\n", n, (unsigned long long)opt.iters, nowSec() - t0);
+        fflush(stdout);
+    }
+    if (!pol.save(out)) { printf("cannot write %s\n", out.c_str()); return 1; }
+    printf("saved %s\n", out.c_str());
+    return 0;
+}
+
+static int cmdBjChart(const Args& a) {
+    BJPolicy pol;
+    if (!pol.load(a.str("policy", DEFAULT_BJ))) { printf("cannot load policy\n"); return 1; }
+    if (a.has("json")) {
+        std::ofstream f(a.str("json"));
+        f << bjPolicyJson(pol);
+        printf("wrote %s\n", a.str("json").c_str());
+        return 0;
+    }
+    int lo, hi;
+    if (!parseRange(a.str("players", "3"), lo, hi)) { printf("players must be within 2-6\n"); return 1; }
+    for (int n = lo; n <= hi; n++) printf("%s", bjChart(pol, n).c_str());
+    return 0;
+}
+
+// How much can one seat gain by deviating from the solved strategy?  (0 = unexploitable.)
+static int cmdBjCheck(const Args& a) {
+    BJPolicy pol;
+    // "--policy naive" checks the untrained rule of thumb (hit 14 or less, hit soft 17 or less) instead.
+    if (a.str("policy") != "naive" && !pol.load(a.str("policy", DEFAULT_BJ))) { printf("cannot load policy\n"); return 1; }
+    int lo, hi;
+    if (!parseRange(a.str("players", "3"), lo, hi)) { printf("players must be within 2-6\n"); return 1; }
+    uint64_t iters = (uint64_t)a.num("iters", 4000000);
+    const int threads = threadArg(a);
+    for (int n = lo; n <= hi; n++) {
+        const BJPolicy* base[BJ_MAX_PLAYERS];
+        for (int i = 0; i < n; i++) base[i] = &pol;
+        double share[BJ_MAX_PLAYERS];
+        bjSimulate(base, nullptr, n, iters, 999, share, threads);
+        printf("%d players - share of the blackjack half by seat (fair = %.2f%%):\n", n, 100.0 / n);
+        double worst = 0;
+        for (int seat = 0; seat < n; seat++) {
+            BJPolicy dev;
+            BJTrainOptions opt;
+            opt.players = n;
+            opt.iters = iters;
+            opt.threads = threads;
+            opt.seed = 77 + (uint64_t)seat;
+            bjTrainResponder(dev, pol, seat, opt);
+            const BJPolicy* mix[BJ_MAX_PLAYERS];
+            bool pure[BJ_MAX_PLAYERS] = {false};
+            for (int i = 0; i < n; i++) mix[i] = i == seat ? &dev : &pol;
+            double s1[BJ_MAX_PLAYERS], s2[BJ_MAX_PLAYERS];
+            bjSimulate(mix, nullptr, n, iters, 999, s1, threads);
+            pure[seat] = true;
+            bjSimulate(mix, pure, n, iters, 999, s2, threads);
+            double best = s1[seat] > s2[seat] ? s1[seat] : s2[seat];
+            double gain = best - share[seat];
+            if (gain > worst) worst = gain;
+            printf("  seat %d: solved %.3f%%   best responder %.3f%%   gain %+.3f%% of the half-pot\n", seat + 1,
+                   100 * share[seat], 100 * best, 100 * gain);
+            fflush(stdout);
+        }
+        double se = 100 * 0.5 / std::sqrt((double)iters);
+        printf("  largest gain from deviating: %.3f%% of the half-pot (sampling noise about +/-%.3f%%)\n\n", 100 * worst, 2 * se);
+    }
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc < 2) return usage();
+    std::string cmd = argv[1];
+    Args a(argc, argv, 2);
+    initEval();
+    if (cmd == "selftest") return runSelfTest();
+    if (cmd == "equity") return cmdEquity(a);
+    if (cmd == "bj-train") return cmdBjTrain(a);
+    if (cmd == "bj-chart") return cmdBjChart(a);
+    if (cmd == "bj-check") return cmdBjCheck(a);
+    if (cmd == "solve") return cmdSolve(a);
+    if (cmd == "query") return cmdQuery(a);
+    if (cmd == "check") return cmdCheck(a);
+    return usage();
+}

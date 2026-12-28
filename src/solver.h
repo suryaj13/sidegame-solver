@@ -1,0 +1,68 @@
+// Multiway bomb-pot solver: external-sampling MCCFR over the betting tree with bucketed hands.
+#pragma once
+#include "common.h"
+#include "eval.h"
+#include "tree.h"
+#include "abstraction.h"
+#include "bj.h"
+#include "equity.h"
+#include <functional>
+
+namespace sg {
+
+struct SolveSpec {
+    Game game = PLO4;  // PLO4 or PLOJACK
+    TreeConfig tree;
+    Card flop[3] = {0, 0, 0};
+    bool bjButtonFirst = true;  // PLOJACK: button hits/stands first, then seats in order
+};
+
+struct Tables {
+    std::vector<float> regret;
+    std::vector<double> strat;
+};
+
+// A finished strategy: probabilities per (node, bucket, action) and how much weight each row got.
+struct Strategy {
+    std::vector<float> prob;
+    std::vector<float> rowWeight;
+    uint64_t iterations = 0;
+};
+
+class Engine {
+public:
+    SolveSpec spec;
+    Tree tree;
+    Abstraction abs;
+    BJPolicy bj;
+    int nb[3] = {0, 0, 0};  // buckets per street
+    uint64_t entries = 0, rows = 0;
+    std::vector<uint64_t> rowBase;  // per node
+
+    // Builds the tree and the abstraction (cached on disk).  Returns false with a message on error.
+    bool init(const SolveSpec& s, const std::string& cacheDir, const std::string& bjPolicyPath, int threads,
+              std::string* err, bool verbose = true);
+
+    void allocate(Tables& t) const;
+    // Self-play when frozen == nullptr; otherwise only devSeat learns and everyone else plays `frozen`.
+    void train(Tables& t, const std::vector<float>* frozen, int devSeat, uint64_t iters, int threads, uint64_t seed,
+               double warmup, const std::function<void(double)>& progress) const;
+    Strategy finish(const Tables& t, uint64_t iters) const;
+
+    // Expected winnings (in antes) per seat when seat i plays seatProb[i].
+    void simulate(const std::vector<float>* const* seatProb, const bool* purify, uint64_t iters, uint64_t seed,
+                  double* ev, int threads = 1) const;
+
+    bool save(const Strategy& st, const std::string& path) const;
+    static bool loadSpec(const std::string& path, SolveSpec& spec);
+    bool load(Strategy& st, const std::string& path) const;
+
+    std::string bucketLabel(int street, int bucket) const;
+    // Describes one decision point.  Hand/turn/river are optional (-1 / empty).
+    std::string describeNode(const Strategy& st, int node, const std::vector<Card>& hand, int turn, int river) const;
+    // JSON for the web viewer.  Spots reached less often than minReach (0..1) are left out.
+    std::string exportJson(const Strategy& st, double minReach) const;
+    std::string seatName(int seat) const;
+};
+
+}  // namespace sg

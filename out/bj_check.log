@@ -1,0 +1,35 @@
+2 players - share of the blackjack half by seat (fair = 50.00%):
+  seat 1: solved 49.470%   best responder 49.487%   gain +0.017% of the half-pot
+  seat 2: solved 50.530%   best responder 50.511%   gain -0.019% of the half-pot
+  largest gain from deviating: 0.017% of the half-pot (sampling noise about +/-0.058%)
+
+3 players - share of the blackjack half by seat (fair = 33.33%):
+  seat 1: solved 33.015%   best responder 33.018%   gain +0.004% of the half-pot
+  seat 2: solved 33.282%   best responder 33.309%   gain +0.027% of the half-pot
+  seat 3: solved 33.704%   best responder 33.697%   gain -0.006% of the half-pot
+  largest gain from deviating: 0.027% of the half-pot (sampling noise about +/-0.058%)
+
+4 players - share of the blackjack half by seat (fair = 25.00%):
+  seat 1: solved 24.677%   best responder 24.708%   gain +0.031% of the half-pot
+  seat 2: solved 24.885%   best responder 24.944%   gain +0.058% of the half-pot
+  seat 3: solved 25.106%   best responder 25.118%   gain +0.012% of the half-pot
+  seat 4: solved 25.332%   best responder 25.314%   gain -0.018% of the half-pot
+  largest gain from deviating: 0.058% of the half-pot (sampling noise about +/-0.058%)
+
+5 players - share of the blackjack half by seat (fair = 20.00%):
+  seat 1: solved 19.812%   best responder 19.891%   gain +0.079% of the half-pot
+  seat 2: solved 19.933%   best responder 19.911%   gain -0.022% of the half-pot
+  seat 3: solved 19.980%   best responder 19.969%   gain -0.011% of the half-pot
+  seat 4: solved 20.062%   best responder 20.107%   gain +0.045% of the half-pot
+  seat 5: solved 20.214%   best responder 20.228%   gain +0.014% of the half-pot
+  largest gain from deviating: 0.079% of the half-pot (sampling noise about +/-0.058%)
+
+6 players - share of the blackjack half by seat (fair = 16.67%):
+  seat 1: solved 16.482%   best responder 16.506%   gain +0.024% of the half-pot
+  seat 2: solved 16.516%   best responder 16.531%   gain +0.014% of the half-pot
+  seat 3: solved 16.627%   best responder 16.666%   gain +0.039% of the half-pot
+  seat 4: solved 16.698%   best responder 16.703%   gain +0.005% of the half-pot
+  seat 5: solved 16.799%   best responder 16.786%   gain -0.013% of the half-pot
+  seat 6: solved 16.878%   best responder 16.847%   gain -0.031% of the half-pot
+  largest gain from deviating: 0.039% of the half-pot (sampling noise about +/-0.058%)
+
