@@ -15,20 +15,33 @@ static const int PERM24[24][4] = {
     {2, 3, 0, 1}, {2, 3, 1, 0}, {3, 0, 1, 2}, {3, 0, 2, 1}, {3, 1, 0, 2}, {3, 1, 2, 0}, {3, 2, 0, 1}, {3, 2, 1, 0}};
 
 void canonicalHand(const Card* hand, int n, Card* out) {
+    if (n > 5) n = 5;
     bool first = true;
-    Card c[5];
+    Card c[5] = {0, 0, 0, 0, 0};
     for (const int* perm : PERM24) {
-        for (int i = 0; i < n; i++) c[i] = (Card)((hand[i] & ~3) | perm[hand[i] & 3]);
-        std::sort(c, c + n);
-        if (first || std::lexicographical_compare(c, c + n, out, out + n)) std::copy(c, c + n, out);
+        // Insertion sort: at most five cards, and the bound is plain to the compiler.
+        for (int i = 0; i < n; i++) {
+            const Card x = (Card)((hand[i] & ~3) | perm[hand[i] & 3]);
+            int j = i;
+            for (; j > 0 && c[j - 1] > x; j--) c[j] = c[j - 1];
+            c[j] = x;
+        }
+        bool smaller = first;
+        for (int i = 0; i < n && !smaller; i++) {
+            if (c[i] == out[i]) continue;
+            smaller = c[i] < out[i];
+            break;
+        }
+        if (smaller) for (int i = 0; i < n; i++) out[i] = c[i];
         first = false;
     }
 }
 
 std::vector<HandClass> handClasses(int n) {
     std::map<std::vector<Card>, uint32_t> count;
-    Card h[5], canon[5];
-    int ix[5];
+    Card h[5] = {0, 0, 0, 0, 0}, canon[5] = {0, 0, 0, 0, 0};
+    int ix[5] = {0, 0, 0, 0, 0};
+    if (n < 1 || n > 5) return {};
     for (int i = 0; i < n; i++) ix[i] = i;
     for (;;) {
         for (int i = 0; i < n; i++) h[i] = (Card)ix[i];
@@ -46,17 +59,23 @@ std::vector<HandClass> handClasses(int n) {
         HandClass c;
         c.n = n;
         c.combos = kv.second;
-        std::copy(kv.first.begin(), kv.first.end(), c.cards);
+        for (int i = 0; i < n && i < 5; i++) c.cards[i] = kv.first[(size_t)i];
         out.push_back(c);
     }
     return out;
 }
 
+static inline bool sameCards(const Card* a, const Card* b, int n) {
+    for (int i = 0; i < n && i < 5; i++) if (a[i] != b[i]) return false;
+    return true;
+}
+
 const HandRankRow* HandRankTable::find(const Card* hand, int n) const {
-    Card canon[5];
+    if (n < 1 || n > 5) return nullptr;
+    Card canon[5] = {0, 0, 0, 0, 0};
     canonicalHand(hand, n, canon);
     for (const HandRankRow& r : rows)
-        if (r.cls.n == n && std::equal(canon, canon + n, r.cls.cards)) return &r;
+        if (r.cls.n == n && sameCards(canon, r.cls.cards, n)) return &r;
     return nullptr;
 }
 
@@ -99,7 +118,8 @@ void buildHandRanks(Game game, int players, uint64_t samplesPerHand, uint64_t se
     // Best first; ties broken by the canonical cards so the order is the same on every run.
     std::sort(out.rows.begin(), out.rows.end(), [](const HandRankRow& a, const HandRankRow& b) {
         if (a.equity != b.equity) return a.equity > b.equity;
-        return std::lexicographical_compare(a.cls.cards, a.cls.cards + a.cls.n, b.cls.cards, b.cls.cards + b.cls.n);
+        for (int i = 0; i < 5; i++) if (a.cls.cards[i] != b.cls.cards[i]) return a.cls.cards[i] < b.cls.cards[i];
+        return false;
     });
     double total = 0, below = 0;
     for (const HandRankRow& r : out.rows) total += r.cls.combos;
@@ -146,7 +166,7 @@ bool readHandRankTsv(const std::string& path, HandRankTable& t, std::string* err
         in >> r.beats;
         if (!in || !parseCards(hand, c) || c.size() < 2 || c.size() > 5) { if (err) *err = path + ": bad row at line " + std::to_string(lineNo); return false; }
         r.cls.n = (int)c.size();
-        std::copy(c.begin(), c.end(), r.cls.cards);
+        for (size_t i = 0; i < c.size() && i < 5; i++) r.cls.cards[i] = c[i];
         t.rows.push_back(r);
     }
     return true;
