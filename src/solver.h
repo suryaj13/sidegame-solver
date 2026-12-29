@@ -53,7 +53,10 @@ public:
     void simulate(const std::vector<float>* const* seatProb, const bool* purify, uint64_t iters, uint64_t seed,
                   double* ev, int threads = 1) const;
 
-    bool save(const Strategy& st, const std::string& path) const;
+    // compact = true writes 8-bit probabilities (each row rounded to steps of 1/255 that still sum
+    // to one) and 16-bit log-scale row weights, about a third of the size of the 32-bit format.
+    // load() reads both.
+    bool save(const Strategy& st, const std::string& path, bool compact = true) const;
     static bool loadSpec(const std::string& path, SolveSpec& spec);
     bool load(Strategy& st, const std::string& path) const;
 

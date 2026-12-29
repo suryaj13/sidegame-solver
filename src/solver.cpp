@@ -327,12 +327,45 @@ struct FileHeader {
 };
 }  // namespace
 
-bool Engine::save(const Strategy& st, const std::string& path) const {
+// Rounds one row of probabilities to bytes that sum to exactly 255 (largest remainders get the
+// leftover steps), so the row still sums to one when read back as q / 255.
+static void quantizeRow(const float* p, int n, uint8_t* q) {
+    double sum = 0;
+    for (int a = 0; a < n; a++) sum += p[a] > 0 ? p[a] : 0;
+    int total = 0;
+    double frac[MAX_ACTIONS];
+    for (int a = 0; a < n; a++) {
+        const double x = sum > 0 ? 255.0 * (p[a] > 0 ? p[a] : 0) / sum : 255.0 / n;
+        const int fl = (int)x;
+        q[a] = (uint8_t)fl;
+        frac[a] = x - fl;
+        total += fl;
+    }
+    for (; total < 255; total++) {
+        int best = 0;
+        for (int a = 1; a < n; a++) if (frac[a] > frac[best]) best = a;
+        q[best]++;
+        frac[best] = -1;
+    }
+}
+
+// Row weights span many orders of magnitude and are only used as "how often was this row seen",
+// so the compact format keeps them on a log scale: 16 bits, 512 steps per doubling (0.07% error).
+static inline uint16_t packWeight(float w) {
+    if (!(w > 0)) return 0;
+    double x = (std::log2((double)w) + 64.0) * 512.0;
+    return (uint16_t)(1 + (x < 0 ? 0 : x > 65534 ? 65534 : (int)x));
+}
+static inline float unpackWeight(uint16_t c) {
+    return c == 0 ? 0.f : (float)std::exp2(((double)(c - 1) + 0.5) / 512.0 - 64.0);
+}
+
+bool Engine::save(const Strategy& st, const std::string& path, bool compact) const {
     FILE* f = fopen(path.c_str(), "wb");
     if (!f) return false;
     FileHeader h;
     memset(&h, 0, sizeof h);
-    memcpy(h.magic, "SGSOLV2", 7);
+    memcpy(h.magic, compact ? "SGSOLV3" : "SGSOLV2", 7);
     h.game = spec.game;
     h.players = spec.tree.players;
     h.bjButtonFirst = spec.bjButtonFirst;
@@ -348,18 +381,31 @@ bool Engine::save(const Strategy& st, const std::string& path) const {
     h.iterations = st.iterations;
     h.entries = entries;
     h.rows = rows;
-    fwrite(&h, sizeof h, 1, f);
-    fwrite(st.prob.data(), sizeof(float), st.prob.size(), f);
-    fwrite(st.rowWeight.data(), sizeof(float), st.rowWeight.size(), f);
-    fclose(f);
-    return true;
+    bool ok = fwrite(&h, sizeof h, 1, f) == 1;
+    if (compact) {
+        std::vector<uint8_t> q(entries);
+        for (const Node& nd : tree.nodes) {
+            if (nd.type != DECISION) continue;
+            for (int b = 0; b < nb[nd.street]; b++) {
+                const uint64_t off = nd.offset + (uint64_t)b * nd.nact;
+                quantizeRow(st.prob.data() + off, nd.nact, q.data() + off);
+            }
+        }
+        std::vector<uint16_t> w(rows);
+        for (uint64_t i = 0; i < rows; i++) w[i] = packWeight(st.rowWeight[i]);
+        ok = ok && fwrite(q.data(), 1, q.size(), f) == q.size() && fwrite(w.data(), sizeof(uint16_t), w.size(), f) == w.size();
+    } else {
+        ok = ok && fwrite(st.prob.data(), sizeof(float), st.prob.size(), f) == st.prob.size() &&
+             fwrite(st.rowWeight.data(), sizeof(float), st.rowWeight.size(), f) == st.rowWeight.size();
+    }
+    return fclose(f) == 0 && ok;
 }
 
 bool Engine::loadSpec(const std::string& path, SolveSpec& spec) {
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) return false;
     FileHeader h;
-    bool ok = fread(&h, sizeof h, 1, f) == 1 && memcmp(h.magic, "SGSOLV2", 7) == 0;
+    bool ok = fread(&h, sizeof h, 1, f) == 1 && (memcmp(h.magic, "SGSOLV2", 7) == 0 || memcmp(h.magic, "SGSOLV3", 7) == 0);
     fclose(f);
     if (!ok) return false;
     spec.game = (Game)h.game;
@@ -385,8 +431,16 @@ bool Engine::load(Strategy& st, const std::string& path) const {
         st.iterations = h.iterations;
         st.prob.resize(entries);
         st.rowWeight.resize(rows);
-        ok = fread(st.prob.data(), sizeof(float), entries, f) == entries &&
-             fread(st.rowWeight.data(), sizeof(float), rows, f) == rows;
+        if (memcmp(h.magic, "SGSOLV3", 7) == 0) {
+            std::vector<uint8_t> q(entries);
+            std::vector<uint16_t> w(rows);
+            ok = fread(q.data(), 1, entries, f) == entries && fread(w.data(), sizeof(uint16_t), rows, f) == rows;
+            for (uint64_t i = 0; ok && i < entries; i++) st.prob[i] = (float)q[i] / 255.f;
+            for (uint64_t i = 0; ok && i < rows; i++) st.rowWeight[i] = unpackWeight(w[i]);
+        } else {
+            ok = memcmp(h.magic, "SGSOLV2", 7) == 0 && fread(st.prob.data(), sizeof(float), entries, f) == entries &&
+                 fread(st.rowWeight.data(), sizeof(float), rows, f) == rows;
+        }
     }
     fclose(f);
     return ok;

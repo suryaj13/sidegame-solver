@@ -34,8 +34,8 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] Hit/stand value tables, 2 to 6 players
 - [ ] Solved bomb pots by flop texture and table size
   - three-handed, both games, five textures in progress (rainbow dry, two-tone ace high, rainbow connected, paired, monotone)
-  - four-handed and up: a four-handed solve is 5 MB and 60M deals; needs a smaller file format first
-- [ ] Smaller solve files (8-bit probabilities would be about a quarter of the size) before the library grows past ~20 flops
+  - four-handed and up: a four-handed solve takes 60M deals; not started
+- [x] Smaller solve files: 8-bit probabilities and 16-bit log-scale row weights, about a third of the 32-bit size
 - [ ] PLO4 and pineapple equity and hand-strength tables, starting-hand rankings per game
 - [ ] Hit/stand tables by players left to act for non-random showdown ranges
 
