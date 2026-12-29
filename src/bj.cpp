@@ -228,26 +228,31 @@ void bjTrainResponder(BJPolicy& dev, const BJPolicy& frozen, int devSeat, const 
 
 // ---------------------------------------------------------------------------------------------
 // Plain simulation with fixed policies.
+
+// Plays one seat to the end under `pol`, starting from `st` with `hits` cards already taken.
+// Advances the stub cursor and the public pat / one-card counts.  Returns the final total (-1 = bust).
+static inline int playOneSeat(const BJPolicy& pol, bool pure, const Deal& d, int seat, BJState st, int hits, int& cursor,
+                              int& pat, int& one, Rng& rng) {
+    for (;;) {
+        int total = st.total();
+        if (total >= 21 || hits >= BJ_MAX_HITS || cursor >= d.nstub) break;
+        int k = BJPolicy::key(d.n, seat, pat, one, hits, st.soft(), total);
+        double ph = pol.hitProb(k, st.soft(), total);
+        bool hit = pure ? ph > 0.5 : rng.uniform() < ph;
+        if (!hit) break;
+        st.add(d.stub[cursor++]);
+        hits++;
+    }
+    pat += hits == 0;
+    one += hits == 1;
+    int total = st.total();
+    return total > 21 ? -1 : total;
+}
+
 static void simulateSeatwise(const BJPolicy* const* pols, const bool* purify, const Deal& d, Rng& rng, int* finals) {
     int cursor = 0, pat = 0, one = 0;
-    for (int seat = 0; seat < d.n; seat++) {
-        BJState st = d.start[seat];
-        int hits = 0;
-        for (;;) {
-            int total = st.total();
-            if (total >= 21 || hits >= BJ_MAX_HITS || cursor >= d.nstub) break;
-            int k = BJPolicy::key(d.n, seat, pat, one, hits, st.soft(), total);
-            double ph = pols[seat]->hitProb(k, st.soft(), total);
-            bool hit = (purify && purify[seat]) ? ph > 0.5 : rng.uniform() < ph;
-            if (!hit) break;
-            st.add(d.stub[cursor++]);
-            hits++;
-        }
-        int total = st.total();
-        finals[seat] = total > 21 ? -1 : total;
-        pat += hits == 0;
-        one += hits == 1;
-    }
+    for (int seat = 0; seat < d.n; seat++)
+        finals[seat] = playOneSeat(*pols[seat], purify && purify[seat], d, seat, d.start[seat], 0, cursor, pat, one, rng);
 }
 
 void bjSimulate(const BJPolicy* const* pols, const bool* purify, int n, uint64_t iters, uint64_t seed, double* out,
@@ -285,11 +290,166 @@ void bjPlayOut(const BJPolicy& pol, int n, const BJState* start, const Card* stu
     for (int i = 0; i < n; i++) d.start[i] = start[i];
     d.nstub = nstub > 52 ? 52 : nstub;
     memcpy(d.stub, stub, (size_t)d.nstub);
-    const BJPolicy* pols[BJ_MAX_PLAYERS];
+    const BJPolicy* pols[BJ_MAX_PLAYERS] = {nullptr};
     for (int i = 0; i < n; i++) pols[i] = &pol;
     int finals[BJ_MAX_PLAYERS];
     simulateSeatwise(pols, nullptr, d, rng, finals);
     bjShares(finals, n, shareOut);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Measured action values.
+double BJActionCell::gapSE() const {
+    if (n < 2) return 0;
+    double m = (hit - stand) / n, var = diff2 / n - m * m;
+    return var > 0 ? std::sqrt(var / n) : 0;
+}
+
+void bjActionValues(const BJPolicy& pol, int n, uint64_t iters, uint64_t seed, int threads, BJActionValues& out) {
+    if (threads < 1) threads = 1;
+    const uint64_t per = std::max<uint64_t>(1, iters / (uint64_t)threads);
+    std::vector<BJActionValues> part((size_t)threads);
+    auto worker = [&](int tid) {
+        BJActionValues& acc = part[(size_t)tid];
+        acc.cell.assign((size_t)BJActionValues::CELLS, BJActionCell());
+        Rng rng(seed * 0x2545F4914F6CDD1DULL + (uint64_t)tid * 0x9E3779B97F4A7C15ULL + 31);
+        Deal d;
+        int finals[BJ_MAX_PLAYERS], alt[BJ_MAX_PLAYERS];
+        // Share of `hero` once every seat after it has played the policy out.
+        auto finish = [&](int hero, int cursor, int pat, int one) {
+            for (int s = hero + 1; s < n; s++) alt[s] = playOneSeat(pol, false, d, s, d.start[s], 0, cursor, pat, one, rng);
+            return payoff(alt, n, hero);
+        };
+        for (uint64_t it = 0; it < per; it++) {
+            dealRandom(d, n, rng);
+            int cursor = 0, pat = 0, one = 0;
+            for (int hero = 0; hero < n; hero++) {
+                const BJState st = d.start[hero];
+                const int total = st.total();
+                memcpy(alt, finals, sizeof(int) * (size_t)hero);
+                if (total >= 21 || cursor >= d.nstub) {
+                    alt[hero] = total;
+                    acc.seatShare[hero] += finish(hero, cursor, pat + 1, one);
+                } else {
+                    alt[hero] = total;
+                    const double vStand = finish(hero, cursor, pat + 1, one);
+                    BJState nx = st;
+                    nx.add(d.stub[cursor]);
+                    int c2 = cursor + 1, p2 = pat, o2 = one;
+                    alt[hero] = playOneSeat(pol, false, d, hero, nx, 1, c2, p2, o2, rng);
+                    const double vHit = finish(hero, c2, p2, o2);
+                    const double ph = pol.hitProb(BJPolicy::key(n, hero, pat, one, 0, st.soft(), total), st.soft(), total);
+                    BJActionCell& c = acc.cell[(size_t)BJActionValues::index(hero, pat, one, st.soft(), total)];
+                    c.n += 1;
+                    c.stand += vStand;
+                    c.hit += vHit;
+                    c.diff2 += (vHit - vStand) * (vHit - vStand);
+                    c.polHit += ph;
+                    acc.seatShare[hero] += (1 - ph) * vStand + ph * vHit;
+                }
+                // The real line of play moves on with this seat following the policy.
+                finals[hero] = playOneSeat(pol, false, d, hero, st, 0, cursor, pat, one, rng);
+            }
+        }
+    };
+    std::vector<std::thread> th;
+    for (int t = 0; t < threads; t++) th.emplace_back(worker, t);
+    for (auto& t : th) t.join();
+    out = BJActionValues();
+    out.players = n;
+    out.deals = per * (uint64_t)threads;
+    out.cell.assign((size_t)BJActionValues::CELLS, BJActionCell());
+    for (const BJActionValues& p : part) {
+        for (int i = 0; i < BJActionValues::CELLS; i++) {
+            BJActionCell& c = out.cell[(size_t)i];
+            const BJActionCell& q = p.cell[(size_t)i];
+            c.n += q.n; c.stand += q.stand; c.hit += q.hit; c.diff2 += q.diff2; c.polHit += q.polHit;
+        }
+        for (int s = 0; s < n; s++) out.seatShare[s] += p.seatShare[s] / (double)out.deals;
+    }
+}
+
+BJActionCell BJActionValues::byPat(int seat, int pat, bool soft, int total) const {
+    BJActionCell c;
+    for (int one = 0; pat + one <= seat; one++) {
+        const BJActionCell& q = at(seat, pat, one, soft, total);
+        c.n += q.n; c.stand += q.stand; c.hit += q.hit; c.diff2 += q.diff2; c.polHit += q.polHit;
+    }
+    return c;
+}
+
+BJActionAudit bjAudit(const BJActionValues& v, double sigmas) {
+    BJActionAudit a;
+    char buf[200];
+    for (int seat = 0; seat < v.players; seat++)
+        for (int pat = 0; pat <= seat; pat++)
+          for (int one = 0; pat + one <= seat; one++)
+            for (int soft = 0; soft < 2; soft++)
+                for (int total = 4; total <= 20; total++) {
+                    const BJActionCell& c = v.at(seat, pat, one, soft != 0, total);
+                    if (c.n < 2) continue;
+                    const double gap = c.gap(), se = c.gapSE();
+                    if (std::fabs(gap) <= sigmas * se) { a.tooClose++; continue; }
+                    a.decided++;
+                    const double ph = c.polHit / c.n;
+                    // What the chart gives up here: it plays the worse action with this probability.
+                    const double wrong = gap > 0 ? 1 - ph : ph, loss = wrong * std::fabs(gap);
+                    a.lossPerDeal[seat] += loss * c.n / (double)v.deals;
+                    if (loss > a.worstLoss) a.worstLoss = loss;
+                    if (wrong <= 0.5) { a.agree++; continue; }
+                    a.disagree++;
+                    snprintf(buf, sizeof buf, "  seat %d, %d pat / %d one-card, %s %d: chart hits %.0f%%, but hitting is %+.2f%% (+/-%.2f) of the half\n",
+                             seat + 1, pat, one, soft ? "soft" : "hard", total, 100 * ph, 100 * gap, 100 * se);
+                    a.detail += buf;
+                }
+    return a;
+}
+
+std::string bjActionReport(const BJActionValues& v) {
+    std::ostringstream o;
+    char b[64];
+    const int n = v.players;
+    o << "Hit or stand, measured: " << n << " players at showdown, " << v.deals << " simulated deals.\n"
+      << "  Cell = what hitting a fresh two-card hand gains over standing, in % of the blackjack half.\n"
+      << "  Positive: hit.  Negative: stand.  '~' marks a gap inside 2 standard errors (too close to call),\n"
+      << "  '.' a situation seen fewer than 200 times.\n\n";
+    for (int seat = 0; seat < n; seat++) {
+        o << "Seat " << seat + 1 << " of " << n << (seat == 0 ? "  (first to act)" : seat == n - 1 ? "  (last to act)" : "") << "\n  hand     ";
+        for (int pat = 0; pat <= seat; pat++) { snprintf(b, sizeof b, "   %dpat ", pat); o << b; }
+        o << "\n";
+        for (int soft = 0; soft < 2; soft++)
+            for (int total = 20; total >= (soft ? 12 : 4); total--) {
+                snprintf(b, sizeof b, "  %s %2d  ", soft ? "soft" : "hard", total);
+                o << b;
+                for (int pat = 0; pat <= seat; pat++) {
+                    const BJActionCell c = v.byPat(seat, pat, soft != 0, total);
+                    if (c.n < 200) { o << "      . "; continue; }
+                    snprintf(b, sizeof b, " %+6.1f%c", 100 * c.gap(), std::fabs(c.gap()) < 2 * c.gapSE() ? '~' : ' ');
+                    o << b;
+                }
+                o << "\n";
+            }
+        o << "\n";
+    }
+    return o.str();
+}
+
+std::string bjActionTsv(const BJActionValues& v) {
+    std::ostringstream o;
+    char b[200];
+    o << "players\tseat\tpat\tone\tsoft\ttotal\tdeals\tev_stand\tev_hit\tgap\tgap_se\tchart_hit\n";
+    for (int seat = 0; seat < v.players; seat++)
+        for (int pat = 0; pat <= seat; pat++)
+          for (int one = 0; pat + one <= seat; one++)
+            for (int soft = 0; soft < 2; soft++)
+                for (int total = 20; total >= (soft ? 12 : 4); total--) {
+                    const BJActionCell& c = v.at(seat, pat, one, soft != 0, total);
+                    if (c.n < 1) continue;
+                    snprintf(b, sizeof b, "%d\t%d\t%d\t%d\t%d\t%d\t%.0f\t%.5f\t%.5f\t%+.5f\t%.5f\t%.3f\n", v.players, seat + 1, pat,
+                             one, soft, total, c.n, c.evStand(), c.evHit(), c.gap(), c.gapSE(), c.polHit / c.n);
+                    o << b;
+                }
+    return o.str();
 }
 
 // ---------------------------------------------------------------------------------------------

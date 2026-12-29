@@ -356,6 +356,42 @@ static void testSolverShowdown() {
            ev[2], 3 * r.equity[0] - 1, 3 * r.equity[1] - 1, 3 * r.equity[2] - 1);
 }
 
+// The measured hit/stand values are plain simulation, so they can referee the trained charts.
+static void testActionValues(const BJPolicy& pol) {
+    printf("[13] hit/stand charts vs measured action values, 3 players\n");
+    const uint64_t N = 1500000;
+    BJActionValues v, again;
+    bjActionValues(pol, 3, N, 4, 2, v);
+    bjActionValues(pol, 3, N, 4, 2, again);
+    bool sameRun = true;
+    for (int i = 0; i < BJActionValues::CELLS; i++)
+        if (v.cell[(size_t)i].hit != again.cell[(size_t)i].hit || v.cell[(size_t)i].n != again.cell[(size_t)i].n) sameRun = false;
+    RCHECK(sameRun, "same seed and threads must reproduce the table exactly");
+    // Things that are true whatever the opponents do.
+    for (int seat = 0; seat < 3; seat++)
+        for (int pat = 0; pat <= seat; pat++) {
+            BJActionCell h20 = v.byPat(seat, pat, false, 20), h11 = v.byPat(seat, pat, false, 11);
+            RCHECK(h20.n > 100 && h20.gap() < -0.2, "seat %d/%d pat: hitting hard 20 should cost a lot (%.3f)", seat + 1, pat, h20.gap());
+            RCHECK(h11.n > 100 && h11.gap() > 0.1, "seat %d/%d pat: hitting hard 11 should gain a lot (%.3f)", seat + 1, pat, h11.gap());
+        }
+    // The table's own bookkeeping must reproduce the plain simulator's share by seat.
+    const BJPolicy* pols[3] = {&pol, &pol, &pol};
+    double share[BJ_MAX_PLAYERS];
+    bjSimulate(pols, nullptr, 3, N, 8, share, 2);
+    for (int s = 0; s < 3; s++)
+        RCHECK(std::fabs(share[s] - v.seatShare[s]) < 0.004, "seat %d share: simulator %.4f vs action table %.4f", s + 1, share[s], v.seatShare[s]);
+    BJActionAudit good = bjAudit(v);
+    RCHECK(good.disagree == 0, "shipped chart plays the worse action in %d decided situations:\n%s", good.disagree, good.detail.c_str());
+    // And the referee must be able to see a bad chart: the untrained rule of thumb stands on 15 and 16.
+    BJPolicy naive;
+    BJActionValues nv;
+    bjActionValues(naive, 3, N, 4, 2, nv);
+    BJActionAudit bad = bjAudit(nv);
+    RCHECK(bad.disagree >= 3, "the rule-of-thumb chart should be caught out (only %d disagreements)", bad.disagree);
+    printf("    shipped chart: %d situations decided, %d disagreements; rule of thumb: %d disagreements\n", good.decided, good.disagree,
+           bad.disagree);
+}
+
 int runRuleTests() {
     testShares();
     testPlayOut();
@@ -365,6 +401,7 @@ int runRuleTests() {
     RCHECK(havePol, "data/bj_policy.bin is missing (run from the repo root)");
     testSymmetry(havePol ? &pol : nullptr);
     if (havePol) testSolverShowdown();
+    if (havePol) testActionValues(pol);
     return ruleFailures;
 }
 
