@@ -1,0 +1,462 @@
+// House-rule and symmetry checks, run as part of `sgs selftest`.
+//
+// Everything here is compared against something computed a second, slower way inside this file:
+// a five-card-at-a-time Omaha scorer, a from-scratch blackjack total, a brute-force runout loop.
+// None of the reference code shares tables or helpers with the fast paths beyond rank5().
+#include "eval.h"
+#include "bj.h"
+#include "equity.h"
+#include "solver.h"
+#include <cstdio>
+#include <cmath>
+#include <set>
+#include <unistd.h>
+
+namespace sg {
+
+static int ruleFailures = 0;
+#define RCHECK(cond, ...) do { if (!(cond)) { ruleFailures++; printf("  FAIL: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+// Best rank one hole pair makes with exactly three board cards, five cards at a time.
+static uint16_t pairRankSlow(Card a, Card b, const Card* board, int nb) {
+    uint16_t best = 0;
+    for (int x = 0; x < nb; x++) for (int y = x + 1; y < nb; y++) for (int z = y + 1; z < nb; z++) {
+        Card c[5] = {a, b, board[x], board[y], board[z]};
+        uint16_t r = rank5(c);
+        if (r > best) best = r;
+    }
+    return best;
+}
+
+static uint16_t omahaSlow4(const Card* h, const Card* board, int nb) {
+    uint16_t best = 0;
+    for (int i = 0; i < 4; i++) for (int j = i + 1; j < 4; j++) {
+        uint16_t r = pairRankSlow(h[i], h[j], board, nb);
+        if (r > best) best = r;
+    }
+    return best;
+}
+
+// Blackjack total written the way a player counts: aces as 11, then drop 10 per ace while over 21.
+static int bjTotalSlow(const std::vector<Card>& cards, bool* softOut = nullptr) {
+    int total = 0, aces = 0;
+    for (Card c : cards) {
+        int r = c >> 2;
+        if (r == 12) { total += 11; aces++; }
+        else total += r >= 8 ? 10 : r + 2;
+    }
+    while (total > 21 && aces > 0) { total -= 10; aces--; }
+    if (softOut) *softOut = aces > 0;
+    return total;
+}
+
+static std::vector<Card> cards(const char* s) {
+    std::vector<Card> c;
+    parseCards(s, c);
+    return c;
+}
+
+static BJState bjOf(const char* s) {
+    BJState b;
+    for (Card c : cards(s)) b.add(c);
+    return b;
+}
+
+static void testShares() {
+    printf("[8] blackjack half: who gets paid\n");
+    auto shares = [](std::vector<int> finals) {
+        std::vector<double> out(finals.size());
+        bjShares(finals.data(), (int)finals.size(), out.data());
+        return out;
+    };
+    auto same = [](const std::vector<double>& a, std::vector<double> want) {
+        for (size_t i = 0; i < a.size(); i++) if (std::fabs(a[i] - want[i]) > 1e-12) return false;
+        return a.size() == want.size();
+    };
+    RCHECK(same(shares({20, 19, 18}), {1, 0, 0}), "highest total takes the half");
+    RCHECK(same(shares({19, 20, 20}), {0, 0.5, 0.5}), "equal totals split");
+    RCHECK(same(shares({-1, 12, -1}), {0, 1, 0}), "any live total beats a bust");
+    RCHECK(same(shares({-1, -1}), {0.5, 0.5}), "everybody bust heads-up is a table split");
+    RCHECK(same(shares({-1, -1, -1, -1, -1, -1}), {1 / 6., 1 / 6., 1 / 6., 1 / 6., 1 / 6., 1 / 6.}),
+           "everybody bust six-handed is a table split");
+    // A two-card 21 and a made 21 are the same hand under the house rules.
+    int natural = bjOf("AsKd").total(), made = bjOf("7s7d7h").total(), madeSoft = bjOf("As4d6h").total();
+    RCHECK(natural == 21 && made == 21 && madeSoft == 21, "three ways to 21 (%d %d %d)", natural, made, madeSoft);
+    RCHECK(same(shares({natural, made, madeSoft, 20}), {1 / 3., 1 / 3., 1 / 3., 0}), "two-card 21 ties a made 21");
+
+    // Totals from the fast state against the slow count, over every hand of up to 4 cards from a
+    // reduced deck that still has every rank (one suit plus three more aces and tens).
+    std::vector<Card> pool;
+    for (int r = 0; r < 13; r++) pool.push_back((Card)(r * 4));
+    for (int s = 1; s < 4; s++) { pool.push_back((Card)(12 * 4 + s)); pool.push_back((Card)(8 * 4 + s)); }
+    int bad = 0, seen = 0;
+    const int np = (int)pool.size();
+    for (int mask = 1; mask < (1 << np); mask++) {
+        if (__builtin_popcount(mask) > 4) continue;
+        std::vector<Card> h;
+        BJState st;
+        for (int i = 0; i < np; i++) if (mask >> i & 1) { h.push_back(pool[i]); st.add(pool[i]); }
+        bool soft;
+        int want = bjTotalSlow(h, &soft);
+        seen++;
+        if (st.total() != want || (want <= 21 && st.soft() != soft)) bad++;
+    }
+    RCHECK(bad == 0, "%d of %d blackjack totals disagree with the slow count", bad, seen);
+
+    // Random totals: shares always sum to one and never go to a busted player unless all busted.
+    Rng rng(7);
+    for (int it = 0; it < 20000; it++) {
+        int n = 2 + (int)rng.below(5), finals[BJ_MAX_PLAYERS];
+        bool allBust = true;
+        for (int i = 0; i < n; i++) {
+            finals[i] = rng.below(3) == 0 ? -1 : 4 + (int)rng.below(18);
+            if (finals[i] >= 0) allBust = false;
+        }
+        double out[BJ_MAX_PLAYERS], sum = 0;
+        bjShares(finals, n, out);
+        for (int i = 0; i < n; i++) {
+            sum += out[i];
+            if (!allBust && finals[i] < 0 && out[i] != 0) bad++;
+        }
+        if (std::fabs(sum - 1) > 1e-12) bad++;
+    }
+    RCHECK(bad == 0, "%d random share vectors broke a rule", bad);
+}
+
+// Plays the hit/stand phase with the built-in fallback rule (hit hard 14 or less, hit soft 17 or
+// less), which is what an empty policy does, on hand-built decks so every card is known.
+static void testPlayOut() {
+    printf("[9] hit/stand phase on scripted decks\n");
+    BJPolicy rule;  // never trained: plays the fallback rule
+    Rng rng(1);
+    auto play = [&](std::vector<const char*> hands, const char* stub) {
+        BJState st[BJ_MAX_PLAYERS];
+        for (size_t i = 0; i < hands.size(); i++) st[i] = bjOf(hands[i]);
+        std::vector<Card> s = cards(stub);
+        std::vector<double> out(hands.size());
+        bjPlayOut(rule, (int)hands.size(), st, s.data(), (int)s.size(), rng, out.data());
+        return out;
+    };
+    auto same = [](const std::vector<double>& a, std::vector<double> want) {
+        for (size_t i = 0; i < a.size(); i++) if (std::fabs(a[i] - want[i]) > 1e-12) return false;
+        return a.size() == want.size();
+    };
+    RCHECK(same(play({"9s5d", "9h4c"}, "KsQs2c"), {0.5, 0.5}), "both players bust: table split");
+    RCHECK(same(play({"KsQd", "7h5c", "9h5s"}, "9cKh2c"), {0, 1, 0}), "a made 21 beats a pat 20; third player busts");
+    RCHECK(same(play({"AsKd", "7h7c"}, "7d2c"), {0.5, 0.5}), "two-card 21 splits with 7-7-7");
+    RCHECK(same(play({"9s5d", "9h7c"}, "KsQs"), {0, 1}), "first player busts silently, second stands on 16 and wins");
+    RCHECK(same(play({"As6d", "Th7c"}, "9s2c"), {0, 1}), "soft 17 hits, makes hard 16, loses to 17");
+    RCHECK(same(play({"2s2d", "Th9c"}, "3s4sTs6s"), {1, 0}), "2-2 draws 3, 4, T for 21 and beats 19");
+    RCHECK(same(play({"2h2c", "Td9d"}, "3h4h5h6h"), {0, 1}), "2-2 draws 3, 4, 5, stands on 16 and loses to 19");
+    RCHECK(same(play({"KsQd"}, ""), {1}), "a lone player takes the half");
+    // Cards come off the stub in order, one player at a time: seat 1 takes both of its cards
+    // before seat 2 sees the next one.  (Dealt one card each in turn, seat 2 would make 20 and win.)
+    RCHECK(same(play({"2s3d", "9h5c"}, "4s6sKd7c"), {1, 0}), "seat 1 draws 4 and 6 for 15, seat 2 then draws the K and busts");
+}
+
+static void testSplitHand() {
+    printf("[10] PLO / blackjack card split vs brute force, 200k random rivers\n");
+    Rng rng(2026);
+    Card d[52];
+    for (int i = 0; i < 52; i++) d[i] = (Card)i;
+    int bad = 0, choice = 0;
+    const int N = 200000;
+    for (int it = 0; it < N; it++) {
+        dealFront(d, 52, 9, rng);
+        const Card* h = d;
+        const Card* board = d + 4;
+        Triples t;
+        makeTriples(board, 5, t);
+        BJState bj;
+        int left[2] = {-1, -1};
+        uint16_t got = splitHand(h, t, bj, left);
+        uint16_t want = omahaSlow4(h, board, 5);
+        if (got != want) { bad++; continue; }
+        // Every pair that makes the best PLO hand, and the blackjack hand it would leave.
+        std::set<std::pair<int, int>> leftovers;  // (hard total, has ace)
+        bool legal = false;
+        for (int i = 0; i < 4; i++) for (int j = i + 1; j < 4; j++) {
+            if (pairRankSlow(h[i], h[j], board, 5) != want) continue;
+            int o[2], m = 0;
+            for (int k = 0; k < 4; k++) if (k != i && k != j) o[m++] = h[k];
+            BJState s;
+            s.add(o[0]);
+            s.add(o[1]);
+            leftovers.insert({s.hard, s.ace ? 1 : 0});
+            if ((o[0] == left[0] && o[1] == left[1]) || (o[0] == left[1] && o[1] == left[0])) legal = true;
+        }
+        if (!legal) bad++;  // the blackjack hand must be what is left after locking a best PLO pair
+        bool soft;
+        int total = bjTotalSlow({(Card)left[0], (Card)left[1]}, &soft);
+        if (bj.total() != total || bj.soft() != soft) bad++;
+        if (leftovers.size() > 1) choice++;
+    }
+    RCHECK(bad == 0, "%d of %d splits are wrong", bad, N);
+    // How often the "which tied PLO pair do I lock" assumption matters at all.
+    printf("    %d of %d river hands (%.2f%%) have tied best PLO pairs that leave different blackjack hands\n",
+           choice, N, 100.0 * choice / N);
+    // A known choice hand: on a rainbow broadway board A-K-T-x makes the nut straight three ways.
+    std::vector<Card> h = cards("AsKdTh5c"), b = cards("AdKsQhJcTd");
+    Triples t;
+    makeTriples(b.data(), 5, t);
+    BJState bj;
+    int left[2];
+    uint16_t r = splitHand(h.data(), t, bj, left);
+    RCHECK(std::string(rankCategory(r)) == "straight", "broadway");
+    RCHECK(bj.total() == 16 && bj.soft(), "keeps A-5 (soft 16) over K-5 or T-5 (got %s%d)", bj.soft() ? "soft " : "", bj.total());
+}
+
+// Exact PLO4 equity by a plain double loop over turn and river.
+static std::vector<double> ploEquitySlow(const std::vector<std::vector<Card>>& hands, const std::vector<Card>& flop) {
+    uint64_t used = 0;
+    for (auto& h : hands) for (Card c : h) used |= 1ULL << c;
+    for (Card c : flop) used |= 1ULL << c;
+    std::vector<double> eq(hands.size(), 0.0);
+    long n = 0;
+    for (int t = 0; t < 52; t++) {
+        if (used >> t & 1) continue;
+        for (int r = t + 1; r < 52; r++) {
+            if (used >> r & 1) continue;
+            Card board[5] = {flop[0], flop[1], flop[2], (Card)t, (Card)r};
+            uint16_t best = 0;
+            int cnt = 0;
+            std::vector<uint16_t> rk(hands.size());
+            for (size_t p = 0; p < hands.size(); p++) {
+                rk[p] = omahaSlow4(hands[p].data(), board, 5);
+                if (rk[p] > best) { best = rk[p]; cnt = 1; }
+                else if (rk[p] == best) cnt++;
+            }
+            for (size_t p = 0; p < hands.size(); p++) if (rk[p] == best) eq[p] += 1.0 / cnt;
+            n++;
+        }
+    }
+    for (double& x : eq) x /= (double)n;
+    return eq;
+}
+
+static void testSymmetry(const BJPolicy* bjPol) {
+    printf("[11] equity: brute force, suit relabelling, seat order, sampling vs exact\n");
+    Rng rng(99);
+    Card d[52];
+    for (int i = 0; i < 52; i++) d[i] = (Card)i;
+    static const Game games[4] = {PLO4, PLO5, HOLDEM, PINEAPPLE};
+    int bad = 0;
+    double worst = 0;
+    for (int it = 0; it < 40; it++) {
+        dealFront(d, 52, 23, rng);
+        const Game g = games[it % 4];
+        const int hc = holeCards(g), np = 2 + it % 3;
+        EquitySpec sp;
+        sp.game = g;
+        for (int p = 0; p < np; p++) sp.hands.push_back(std::vector<Card>(d + p * hc, d + (p + 1) * hc));
+        sp.boards.push_back(std::vector<Card>(d + 20, d + 23));
+        EquityResult base = computeEquity(sp);
+        if (!base.exact) { bad++; continue; }
+        if (g == PLO4) {
+            std::vector<double> slow = ploEquitySlow(sp.hands, sp.boards[0]);
+            for (int p = 0; p < np; p++) worst = std::max(worst, std::fabs(slow[p] - base.equity[p]));
+        }
+        // Relabel the suits: nothing about the answer may change.
+        int perm[4] = {0, 1, 2, 3};
+        for (int i = 3; i > 0; i--) std::swap(perm[i], perm[rng.below((uint32_t)i + 1)]);
+        auto relabel = [&](std::vector<Card> v) { for (Card& c : v) c = (Card)((c & ~3) | perm[c & 3]); return v; };
+        EquitySpec sw = sp;
+        for (auto& h : sw.hands) h = relabel(h);
+        sw.boards[0] = relabel(sw.boards[0]);
+        EquityResult a = computeEquity(sw);
+        for (int p = 0; p < np; p++) if (std::fabs(a.equity[p] - base.equity[p]) > 1e-12) bad++;
+        // Reverse the seats: each hand keeps its own equity.
+        EquitySpec rv = sp;
+        std::reverse(rv.hands.begin(), rv.hands.end());
+        EquityResult b = computeEquity(rv);
+        for (int p = 0; p < np; p++) if (std::fabs(b.equity[np - 1 - p] - base.equity[p]) > 1e-12) bad++;
+        double sum = 0;
+        for (double x : base.equity) sum += x;
+        if (std::fabs(sum - 1) > 1e-9) bad++;
+    }
+    RCHECK(bad == 0, "%d symmetry violations", bad);
+    RCHECK(worst < 1e-12, "PLO4 exact equity differs from the brute-force loop by %.3g", worst);
+
+    // Sampling against exact on one PLO4 flop spot, 3 players.
+    EquitySpec sp;
+    sp.game = PLO4;
+    sp.hands = {cards("AsKsQdJd"), cards("TsTd8c7c"), cards("AhKh7d2d")};
+    sp.boards = {cards("Th9h2c")};
+    EquityResult ex = computeEquity(sp);
+    sp.forceSampling = true;
+    sp.iters = 400000;
+    EquityResult mc = computeEquity(sp);
+    RCHECK(ex.error.empty() && mc.error.empty() && ex.exact && !mc.exact, "exact and sampled paths (%s)", ex.error.c_str());
+    if (!ex.error.empty() || !mc.error.empty()) return;
+    for (int p = 0; p < 3; p++)
+        RCHECK(std::fabs(ex.equity[p] - mc.equity[p]) < 0.004, "seat %d exact %.4f vs sampled %.4f", p, ex.equity[p], mc.equity[p]);
+    printf("    wrap vs set vs nut flush draw on Th9h2c: %.4f / %.4f / %.4f (exact)\n", ex.equity[0], ex.equity[1], ex.equity[2]);
+
+    // The split game: its PLO half must be the PLO4 equity, both halves sum to one, and with
+    // identical random hands every seat gets a third of the PLO half.
+    if (bjPol) {
+        EquitySpec pj;
+        pj.game = PLOJACK;
+        pj.hands = sp.hands;
+        pj.boards = sp.boards;
+        pj.iters = 400000;
+        pj.bjPolicy = bjPol;
+        EquityResult r = computeEquity(pj);
+        RCHECK(r.error.empty(), "split-game equity: %s", r.error.c_str());
+        if (!r.error.empty()) return;
+        double s0 = 0, s1 = 0, se = 0;
+        for (int p = 0; p < 3; p++) {
+            s0 += r.part[0][p];
+            s1 += r.part[1][p];
+            se += r.equity[p];
+            RCHECK(std::fabs(r.part[0][p] - ex.equity[p]) < 0.004, "split-game PLO half %.4f vs PLO4 %.4f", r.part[0][p], ex.equity[p]);
+            RCHECK(std::fabs(r.equity[p] - 0.5 * (r.part[0][p] + r.part[1][p])) < 1e-9, "pot share is the mean of the halves");
+        }
+        RCHECK(std::fabs(s0 - 1) < 1e-9 && std::fabs(s1 - 1) < 1e-9 && std::fabs(se - 1) < 1e-9, "halves sum to one (%.9f %.9f)", s0, s1);
+    }
+}
+
+// The betting solver's showdown must pay the same as the equity calculator when nobody bets:
+// two separate implementations of "half to the best PLO hand, half to the best blackjack hand".
+static void testSolverShowdown() {
+    printf("[12] betting solver showdown vs equity calculator, 3-way split game, everyone checks\n");
+    SolveSpec spec;
+    spec.game = PLOJACK;
+    std::vector<Card> f = cards("Th9h2c");
+    for (int i = 0; i < 3; i++) spec.flop[i] = f[i];
+    spec.tree.players = 3;
+    spec.tree.stack = 5;
+    Engine e;
+    std::string err;
+    if (!e.init(spec, "", "data/bj_policy.bin", 2, &err, false)) { RCHECK(false, "engine init: %s", err.c_str()); return; }
+    std::vector<float> prob(e.entries, 0.f);
+    for (const Node& nd : e.tree.nodes) {
+        if (nd.type != DECISION) continue;
+        int check = -1;
+        for (int a = 0; a < nd.nact; a++) if (std::string(nd.label[a]) == "x") check = a;
+        for (int b = 0; b < e.nb[nd.street]; b++)
+            for (int a = 0; a < nd.nact; a++)
+                prob[nd.offset + (uint64_t)b * nd.nact + a] = check < 0 ? 1.f / nd.nact : (a == check ? 1.f : 0.f);
+    }
+    // Solve files: the 32-bit format must round-trip exactly, the 8-bit format to within one step,
+    // and every row must still be a probability distribution after reading it back.
+    {
+        Rng rng(3);
+        Strategy st;
+        st.iterations = 123;
+        st.prob.assign(e.entries, 0.f);
+        st.rowWeight.assign(e.rows, 0.f);
+        for (float& w : st.rowWeight) w = rng.below(4) == 0 ? 0.f : (float)std::exp(30 * rng.uniform() - 8);  // 3e-4 .. 3e9
+        for (const Node& nd : e.tree.nodes) {
+            if (nd.type != DECISION) continue;
+            for (int b = 0; b < e.nb[nd.street]; b++) {
+                float* p = st.prob.data() + nd.offset + (uint64_t)b * nd.nact;
+                double sum = 0;
+                for (int a = 0; a < nd.nact; a++) { p[a] = rng.below(3) == 0 ? 0.f : (float)rng.uniform(); sum += p[a]; }
+                for (int a = 0; a < nd.nact; a++) p[a] = sum > 0 ? (float)(p[a] / sum) : 1.f / nd.nact;
+            }
+        }
+        const std::string base = "/tmp/sgs-selftest-" + std::to_string((long)getpid());
+        Strategy f32, u8;
+        RCHECK(e.save(st, base + ".f32", false) && e.load(f32, base + ".f32"), "32-bit solve file round trip");
+        RCHECK(e.save(st, base + ".u8", true) && e.load(u8, base + ".u8"), "8-bit solve file round trip");
+        RCHECK(!e.save(st, "/nonexistent-folder/x.bin"), "saving to a missing folder must fail");
+        double worst8 = 0, worstSum = 0;
+        bool exact = f32.prob == st.prob && f32.rowWeight == st.rowWeight && f32.iterations == 123 && u8.iterations == 123;
+        double worstW = 0;
+        for (size_t i = 0; i < st.rowWeight.size() && i < u8.rowWeight.size(); i++) {
+            if (st.rowWeight[i] == 0) { if (u8.rowWeight[i] != 0) exact = false; }  // "never seen" must survive
+            else worstW = std::max(worstW, std::fabs((double)u8.rowWeight[i] / st.rowWeight[i] - 1));
+        }
+        RCHECK(u8.rowWeight.size() == st.rowWeight.size() && worstW < 1e-3, "8-bit file: row weights off by %.4f%%", 100 * worstW);
+        if (u8.prob.size() == st.prob.size())
+            for (const Node& nd : e.tree.nodes) {
+                if (nd.type != DECISION) continue;
+                for (int b = 0; b < e.nb[nd.street]; b++) {
+                    const uint64_t off = nd.offset + (uint64_t)b * nd.nact;
+                    double sum = 0;
+                    for (int a = 0; a < nd.nact; a++) {
+                        sum += u8.prob[off + a];
+                        worst8 = std::max(worst8, (double)std::fabs(u8.prob[off + a] - st.prob[off + a]));
+                        if (st.prob[off + a] == 0 && u8.prob[off + a] != 0) exact = false;  // never invent an action
+                    }
+                    worstSum = std::max(worstSum, std::fabs(sum - 1));
+                }
+            }
+        RCHECK(exact, "32-bit file must be exact and zeros must stay zero");
+        RCHECK(u8.prob.size() == st.prob.size() && worst8 <= 1.0 / 255 + 1e-6 && worstSum < 1e-5,
+               "8-bit file: worst error %.5f (limit %.5f), worst row sum error %.2g", worst8, 1.0 / 255, worstSum);
+        SolveSpec back;
+        RCHECK(Engine::loadSpec(base + ".u8", back) && back.game == PLOJACK && back.tree.players == 3 && back.tree.stack == 5, "8-bit header");
+        unlink((base + ".f32").c_str());
+        unlink((base + ".u8").c_str());
+    }
+    const std::vector<float>* seats[3] = {&prob, &prob, &prob};
+    double ev[3];
+    const uint64_t N = 1000000;
+    e.simulate(seats, nullptr, N, 5, ev, 2);
+    RCHECK(std::fabs(ev[0] + ev[1] + ev[2]) < 1e-6, "payoffs sum to zero (%.9f)", ev[0] + ev[1] + ev[2]);
+    EquitySpec pj;
+    pj.game = PLOJACK;
+    pj.hands = {{}, {}, {}};
+    pj.boards = {f};
+    pj.iters = N;
+    pj.bjPolicy = &e.bj;
+    EquityResult r = computeEquity(pj);
+    for (int p = 0; p < 3; p++)
+        RCHECK(std::fabs(ev[p] - (3 * r.equity[p] - 1)) < 0.01, "seat %d: solver %.4f antes vs equity calculator %.4f", p + 1, ev[p],
+               3 * r.equity[p] - 1);
+    printf("    checked-down result by seat (antes): solver %+.4f %+.4f %+.4f, equity calculator %+.4f %+.4f %+.4f\n", ev[0], ev[1],
+           ev[2], 3 * r.equity[0] - 1, 3 * r.equity[1] - 1, 3 * r.equity[2] - 1);
+}
+
+// The measured hit/stand values are plain simulation, so they can referee the trained charts.
+static void testActionValues(const BJPolicy& pol) {
+    printf("[13] hit/stand charts vs measured action values, 3 players\n");
+    const uint64_t N = 1500000;
+    BJActionValues v, again;
+    bjActionValues(pol, 3, N, 4, 2, v);
+    bjActionValues(pol, 3, N, 4, 2, again);
+    bool sameRun = true;
+    for (int i = 0; i < BJActionValues::CELLS; i++)
+        if (v.cell[(size_t)i].hit != again.cell[(size_t)i].hit || v.cell[(size_t)i].n != again.cell[(size_t)i].n) sameRun = false;
+    RCHECK(sameRun, "same seed and threads must reproduce the table exactly");
+    // Things that are true whatever the opponents do.
+    for (int seat = 0; seat < 3; seat++)
+        for (int pat = 0; pat <= seat; pat++) {
+            BJActionCell h20 = v.byPat(seat, pat, false, 20), h11 = v.byPat(seat, pat, false, 11);
+            RCHECK(h20.n > 100 && h20.gap() < -0.2, "seat %d/%d pat: hitting hard 20 should cost a lot (%.3f)", seat + 1, pat, h20.gap());
+            RCHECK(h11.n > 100 && h11.gap() > 0.1, "seat %d/%d pat: hitting hard 11 should gain a lot (%.3f)", seat + 1, pat, h11.gap());
+        }
+    // The table's own bookkeeping must reproduce the plain simulator's share by seat.
+    const BJPolicy* pols[3] = {&pol, &pol, &pol};
+    double share[BJ_MAX_PLAYERS];
+    bjSimulate(pols, nullptr, 3, N, 8, share, 2);
+    for (int s = 0; s < 3; s++)
+        RCHECK(std::fabs(share[s] - v.seatShare[s]) < 0.004, "seat %d share: simulator %.4f vs action table %.4f", s + 1, share[s], v.seatShare[s]);
+    BJActionAudit good = bjAudit(v);
+    RCHECK(good.disagree == 0, "shipped chart plays the worse action in %d decided situations:\n%s", good.disagree, good.detail.c_str());
+    // And the referee must be able to see a bad chart: the untrained rule of thumb stands on 15 and 16.
+    BJPolicy naive;
+    BJActionValues nv;
+    bjActionValues(naive, 3, N, 4, 2, nv);
+    BJActionAudit bad = bjAudit(nv);
+    RCHECK(bad.disagree >= 3, "the rule-of-thumb chart should be caught out (only %d disagreements)", bad.disagree);
+    printf("    shipped chart: %d situations decided, %d disagreements; rule of thumb: %d disagreements\n", good.decided, good.disagree,
+           bad.disagree);
+}
+
+int runRuleTests() {
+    testShares();
+    testPlayOut();
+    testSplitHand();
+    BJPolicy pol;
+    bool havePol = pol.load("data/bj_policy.bin");
+    RCHECK(havePol, "data/bj_policy.bin is missing (run from the repo root)");
+    testSymmetry(havePol ? &pol : nullptr);
+    if (havePol) testSolverShowdown();
+    if (havePol) testActionValues(pol);
+    return ruleFailures;
+}
+
+}  // namespace sg

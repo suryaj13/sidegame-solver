@@ -1,0 +1,285 @@
+// Reference-library checks, run as part of `sgs selftest`: the manifest reader, staleness rules,
+// suit relabelling, and the shipped library itself (every entry must be usable, and a sample of
+// its numbers must match a fresh computation).
+#include "library.h"
+#include "handrank.h"
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <set>
+#include <unistd.h>
+
+namespace sg {
+
+static int libFailures = 0;
+#define LCHECK(cond, ...) do { if (!(cond)) { libFailures++; printf("  FAIL: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static void writeFile(const std::string& path, const std::string& text) {
+    std::ofstream f(path, std::ios::binary);
+    f << text;
+}
+
+static std::string manifestFor(const std::string& rules, const std::string& algo, const std::string& hash, const std::string& depHash) {
+    return "{\"format\": 1, \"entries\": [{\"id\": \"t1\", \"kind\": \"bj-ev\", \"file\": \"t1.tsv\", \"rules_version\": \"" + rules +
+           "\", \"algo_version\": \"" + algo + "\", \"hash\": \"" + hash + "\", \"date\": \"2026-01-01\", \"code_commit\": \"abc\",\n"
+           " \"generated_by\": \"a \\\"quoted\\\" command\", \"params\": {\"players\": 3, \"deals\": 1000},\n"
+           " \"accuracy\": {\"x\": 0.25}, \"depends\": {\"dep.bin\": \"" + depHash + "\"}}]}";
+}
+
+static void testJsonAndManifest() {
+    printf("[14] library manifest: reading, hashes, staleness\n");
+    JVal v;
+    std::string err;
+    LCHECK(parseJson("{\"a\": [1, 2.5, -3e2], \"b\": {\"c\": \"x\\ny\\u0041\"}, \"d\": true, \"e\": null}", v, &err), "valid JSON: %s", err.c_str());
+    LCHECK(v.get("a") && v.get("a")->arr.size() == 3 && v.get("a")->arr[2].num == -300, "array of numbers");
+    LCHECK(v.get("b") && v.get("b")->text("c") == "x\nyA", "string escapes");
+    LCHECK(v.text("d") == "true" && v.text("missing", "dflt") == "dflt" && v.number("missing", 7) == 7, "defaults");
+    for (const char* bad : {"{\"a\" 1}", "{\"a\": 1,}", "[1, 2", "{\"a\": \"x}", "{} extra", "", "{\"a\": tru}"})
+        LCHECK(!parseJson(bad, v, &err) && !err.empty(), "malformed JSON accepted: %s", bad);
+
+    char tmpl[] = "/tmp/sgs-libtest-XXXXXX";
+    const char* made = mkdtemp(tmpl);
+    LCHECK(made != nullptr, "cannot create a temporary folder");
+    if (!made) return;
+    const std::string dir = made;
+    writeFile(dir + "/empty", "");
+    writeFile(dir + "/a", "a");
+    std::string h;
+    // Published FNV-1a 64 test vectors.
+    LCHECK(fileHash(dir + "/empty", h) && h == "fnv1a64:cbf29ce484222325", "hash of nothing: %s", h.c_str());
+    LCHECK(fileHash(dir + "/a", h) && h == "fnv1a64:af63dc4c8601ec8c", "hash of \"a\": %s", h.c_str());
+    LCHECK(!fileHash(dir + "/nope", h), "a missing file has no hash");
+
+    writeFile(dir + "/t1.tsv", "table\n");
+    writeFile(dir + "/dep.bin", "policy v1");
+    std::string fh, dh;
+    fileHash(dir + "/t1.tsv", fh);
+    fileHash(dir + "/dep.bin", dh);
+    Library lib;
+    LCHECK(!lib.open(dir, &err) && err.find("no manifest") != std::string::npos, "missing manifest must fail (%s)", err.c_str());
+    writeFile(dir + "/manifest.json", "{\"format\": 2, \"entries\": []}");
+    LCHECK(!lib.open(dir, &err) && err.find("format") != std::string::npos, "unknown format must fail (%s)", err.c_str());
+    writeFile(dir + "/manifest.json", "{\"format\": 1, \"entries\": [");
+    LCHECK(!lib.open(dir, &err) && err.find("line") != std::string::npos, "broken manifest must fail with a line number (%s)", err.c_str());
+
+    auto reason = [&](const std::string& rules, const std::string& algo, const std::string& hash, const std::string& dep) {
+        writeFile(dir + "/manifest.json", manifestFor(rules, algo, hash, dep));
+        Library l;
+        std::string e;
+        if (!l.open(dir, &e) || l.entries.size() != 1) return "open failed: " + e;
+        return l.problem(l.entries[0]);
+    };
+    LCHECK(reason(RULES_VERSION, ALGO_BJ_EV, fh, dh).empty(), "a current entry is usable: %s", reason(RULES_VERSION, ALGO_BJ_EV, fh, dh).c_str());
+    LCHECK(reason("house-0", ALGO_BJ_EV, fh, dh).find("rules") != std::string::npos, "old rules version must be stale");
+    LCHECK(reason(RULES_VERSION, "bj-ev-0", fh, dh).find("algorithm") != std::string::npos, "old algorithm version must be stale");
+    LCHECK(reason(RULES_VERSION, ALGO_BJ_EV, "fnv1a64:0000000000000000", dh).find("hash") != std::string::npos, "a changed file must be stale");
+    writeFile(dir + "/dep.bin", "policy v2");
+    LCHECK(reason(RULES_VERSION, ALGO_BJ_EV, fh, dh).find("changed since") != std::string::npos, "a changed dependency must be stale");
+    unlink((dir + "/dep.bin").c_str());
+    LCHECK(reason(RULES_VERSION, ALGO_BJ_EV, fh, dh).find("missing") != std::string::npos, "a missing dependency must be stale");
+    writeFile(dir + "/dep.bin", "policy v1");
+
+    writeFile(dir + "/manifest.json", manifestFor(RULES_VERSION, ALGO_BJ_EV, fh, dh));
+    LCHECK(lib.open(dir, &err), "open: %s", err.c_str());
+    std::string skipped;
+    LCHECK(lib.find("bj-ev", {{"players", "3"}}, &skipped) != nullptr, "find by parameter");
+    LCHECK(lib.find("bj-ev", {{"players", "4"}}, &skipped) == nullptr && lib.find("solve", {}, &skipped) == nullptr, "no match for other parameters or kinds");
+    LCHECK(lib.entries[0].generatedBy == "a \"quoted\" command" && lib.entries[0].accuracy.number("x", 0) == 0.25, "fields survive the round trip");
+    writeFile(dir + "/t1.tsv", "tampered\n");
+    skipped.clear();
+    LCHECK(lib.find("bj-ev", {{"players", "3"}}, &skipped) == nullptr && skipped.find("t1") != std::string::npos, "a stale match is skipped and reported");
+    for (const char* f : {"/empty", "/a", "/t1.tsv", "/dep.bin", "/manifest.json"}) unlink((dir + f).c_str());
+    rmdir(dir.c_str());
+}
+
+static void testSuitMaps() {
+    printf("[15] suit relabelling of flops\n");
+    std::set<uint32_t> classes;
+    int bad = 0;
+    Rng rng(5);
+    for (int a = 0; a < 52; a++) for (int b = a + 1; b < 52; b++) for (int c = b + 1; c < 52; c++) {
+        Card f[3] = {(Card)a, (Card)b, (Card)c}, canon[3], again[3];
+        canonicalFlop(f, canon);
+        classes.insert((uint32_t)canon[0] << 16 | (uint32_t)canon[1] << 8 | canon[2]);
+        canonicalFlop(canon, again);
+        if (again[0] != canon[0] || again[1] != canon[1] || again[2] != canon[2]) bad++;
+        // The map to the canonical flop must really carry one onto the other.
+        int perm[4];
+        if (!suitMapBetween(f, canon, perm)) { bad++; continue; }
+        std::set<int> img = {mapSuit(f[0], perm), mapSuit(f[1], perm), mapSuit(f[2], perm)};
+        if (img != std::set<int>{canon[0], canon[1], canon[2]}) bad++;
+        std::set<int> suits = {perm[0], perm[1], perm[2], perm[3]};
+        if (suits.size() != 4) bad++;
+    }
+    LCHECK(bad == 0, "%d flops broke a relabelling rule", bad);
+    // 1,755 is the textbook number of distinct flops once suits are interchangeable.
+    LCHECK(classes.size() == 1755, "%zu distinct flops up to suits, want 1755", classes.size());
+    auto flop = [](const char* s) { std::vector<Card> c; parseCards(s, c); return c; };
+    int perm[4];
+    LCHECK(suitMapBetween(flop("Ts9s2d").data(), flop("Th9h2c").data(), perm) && perm[3] == 2 && perm[1] == 0, "Ts9s2d -> Th9h2c maps spades to hearts and diamonds to clubs");
+    LCHECK(!suitMapBetween(flop("Ts9s2s").data(), flop("Th9h2c").data(), perm), "a monotone flop is not a two-tone flop");
+    LCHECK(!suitMapBetween(flop("Ts9d2d").data(), flop("Th9h2c").data(), perm), "which ranks share the suit matters");
+    LCHECK(!suitMapBetween(flop("Js9s2d").data(), flop("Th9h2c").data(), perm), "ranks must match");
+}
+
+// The library that ships in the repo: nothing stale, lookups work, and its hit/stand numbers agree
+// with a fresh, smaller measurement made right now with a different seed.
+static void testShippedLibrary() {
+    printf("[16] shipped reference library\n");
+    Library lib;
+    std::string err;
+    if (!lib.open("library", &err)) { LCHECK(false, "%s (run from the repo root)", err.c_str()); return; }
+    int stale = 0;
+    for (const LibEntry& e : lib.entries) {
+        std::string why = lib.problem(e);
+        if (!why.empty()) { stale++; printf("    stale: %s: %s\n", e.id.c_str(), why.c_str()); }
+    }
+    LCHECK(stale == 0, "%d of %zu library entries are stale: rebuild with tools/build_library.py", stale, lib.entries.size());
+
+    SolveSpec want;
+    std::vector<Card> f;
+    parseCards("Ts9s2d", f);
+    for (int i = 0; i < 3; i++) want.flop[i] = f[i];
+    int perm[4];
+    const LibEntry* e = lib.findSolve(want, perm);
+    LCHECK(e && e->id == "plo4-3p-Th9h2c", "Ts9s2d three-handed should find the Th9h2c solve (got %s)", e ? e->id.c_str() : "nothing");
+    SolveSpec other = want;
+    other.tree.stack = 33;
+    LCHECK(lib.findSolve(other, perm) == nullptr, "a different stack depth must not match");
+    other = want;
+    other.tree.betSizes[0] = {0.33};
+    LCHECK(lib.findSolve(other, perm) == nullptr, "different bet sizes must not match");
+    other = want;
+    other.game = PLOJACK;
+    e = lib.findSolve(other, perm);
+    LCHECK(e && e->id == "plojack-3p-Th9h2c", "the split game finds its own solve (got %s)", e ? e->id.c_str() : "nothing");
+
+    const LibEntry* ev = lib.find("bj-ev", {{"players", "3"}});
+    LCHECK(ev != nullptr, "no usable 3-player hit/stand table");
+    BJPolicy pol;
+    if (!ev || !pol.load("data/bj_policy.bin")) return;
+    std::vector<BJActionValues> stored;
+    LCHECK(readBjEvTsv(lib.path(*ev), stored, &err), "%s", err.c_str());
+    if (stored.size() <= 3 || stored[3].cell.empty()) return;
+    BJActionValues live;
+    bjActionValues(pol, 3, 1500000, 12345, 2, live);
+    int compared = 0, off = 0;
+    double worst = 0;
+    for (int i = 0; i < BJActionValues::CELLS; i++) {
+        const BJActionCell& a = stored[3].cell[(size_t)i];
+        const BJActionCell& b = live.cell[(size_t)i];
+        if (a.n < 2000 || b.n < 2000) continue;
+        compared++;
+        const double z = std::fabs(a.gap() - b.gap()) / std::sqrt(a.gapSE() * a.gapSE() + b.gapSE() * b.gapSE() + 1e-12);
+        worst = std::max(worst, z);
+        if (z > 5) off++;
+        if (std::fabs(a.polHit / a.n - b.polHit / b.n) > 1e-3) off++;  // the chart column is not sampled at all
+    }
+    LCHECK(compared > 100 && off == 0, "%d of %d stored hit/stand values disagree with a fresh measurement", off, compared);
+    printf("    %zu entries usable; %d stored hit/stand situations re-measured, largest difference %.1f standard errors\n", lib.entries.size(),
+           compared, worst);
+}
+
+// The suit-relabelled lookup rests on this: hand groups for Ts9s2d are exactly the groups for
+// Th9h2c with the suits renamed, on every street.
+static void testBucketSymmetry() {
+    printf("[18] hand groups under suit relabelling: Ts9s2d against Th9h2c\n");
+    std::vector<Card> a, b;
+    parseCards("Th9h2c", a);
+    parseCards("Ts9s2d", b);
+    Abstraction A, B;
+    A.build(a.data(), 2, 2);
+    B.build(b.data(), 2, 2);
+    int perm[4];
+    if (!suitMapBetween(b.data(), a.data(), perm)) { LCHECK(false, "no suit map"); return; }
+    Rng rng(1);
+    Card d[52];
+    for (int i = 0; i < 52; i++) d[i] = (Card)i;
+    long bad[3] = {0, 0, 0}, n = 0;
+    for (int it = 0; it < 150000; it++) {
+        dealFront(d, 52, 6, rng);
+        bool clash = false;
+        for (int i = 0; i < 6; i++) for (int j = 0; j < 3; j++) if (d[i] == b[j]) clash = true;
+        if (clash) continue;
+        Card h[4], hm[4];
+        for (int i = 0; i < 4; i++) { h[i] = d[i]; hm[i] = mapSuit(d[i], perm); }
+        const int t = d[4], r = d[5], tm = mapSuit(d[4], perm), rm = mapSuit(d[5], perm);
+        const uint32_t i1 = handIndex4Unsorted(h), i2 = handIndex4Unsorted(hm);
+        Card board[5] = {b[0], b[1], b[2], (Card)t, (Card)r};
+        Triples tri;
+        makeTriples(board, 5, tri);
+        const uint16_t rank = omahaRank(h, 4, tri);  // a hand's rank does not change when suits are renamed
+        n++;
+        if (B.flopB(i1) != A.flopB(i2)) bad[0]++;
+        if (B.turnB(t, i1) != A.turnB(tm, i2)) bad[1]++;
+        if (B.riverB(t, r, rank) != A.riverB(tm, rm, rank)) bad[2]++;
+    }
+    LCHECK(n > 100000 && bad[0] + bad[1] + bad[2] == 0, "of %ld hands, %ld flop, %ld turn and %ld river groups differ", n, bad[0], bad[1], bad[2]);
+    printf("    %ld random hand / turn / river combinations, no differences\n", n);
+}
+
+static void testHandRanks() {
+    printf("[17] starting-hand classes and rankings\n");
+    // Textbook counts of distinct starting hands once suits are interchangeable.
+    const int wantClasses[3] = {169, 1755, 16432}, wantCombos[3] = {1326, 22100, 270725};
+    for (int n = 2; n <= 4; n++) {
+        std::vector<HandClass> cls = handClasses(n);
+        long combos = 0;
+        for (const HandClass& c : cls) combos += c.combos;
+        LCHECK((int)cls.size() == wantClasses[n - 2] && combos == wantCombos[n - 2], "%d-card hands: %zu classes covering %ld hands", n, cls.size(), combos);
+    }
+    Rng rng(11);
+    Card d[52];
+    for (int i = 0; i < 52; i++) d[i] = (Card)i;
+    int bad = 0;
+    for (int it = 0; it < 2000; it++) {
+        dealFront(d, 52, 4, rng);
+        int perm[4] = {0, 1, 2, 3};
+        for (int i = 3; i > 0; i--) std::swap(perm[i], perm[rng.below((uint32_t)i + 1)]);
+        Card moved[4], a[4], b[4];
+        for (int i = 0; i < 4; i++) moved[i] = mapSuit(d[3 - i], perm);  // relabelled and reordered
+        canonicalHand(d, 4, a);
+        canonicalHand(moved, 4, b);
+        if (!std::equal(a, a + 4, b)) bad++;
+    }
+    LCHECK(bad == 0, "%d hands changed class when their suits were renamed", bad);
+
+    HandRankTable t1, t2;
+    buildHandRanks(HOLDEM, 2, 4000, 1, 1, nullptr, t1);
+    buildHandRanks(HOLDEM, 2, 4000, 1, 2, nullptr, t2);
+    LCHECK(handRankTsv(t1) == handRankTsv(t2), "the table must not depend on the thread count");
+    LCHECK(t1.rows.size() == 169, "169 hold'em hands");
+    if (t1.rows.size() != 169) return;
+    auto hand = [](const char* s) { std::vector<Card> c; parseCards(s, c); return c; };
+    const HandRankRow* aa = t1.find(hand("AsAh").data(), 2);
+    const HandRankRow* low = t1.find(hand("7h2c").data(), 2);
+    LCHECK(aa && aa == &t1.rows[0] && std::fabs(aa->equity - 0.852) < 0.02, "aces are the best hold'em hand at about 85%% (%.3f)", aa ? aa->equity : -1);
+    LCHECK(aa && aa->cls.combos == 6 && std::fabs(aa->beats - (1 - 6.0 / 1326)) < 1e-9, "aces beat every other hand");
+    LCHECK(low && low->cls.combos == 12 && std::fabs(low->equity - 0.346) < 0.025, "7-2 offsuit is about 35%% (%.3f)", low ? low->equity : -1);
+    bool ordered = true;
+    for (size_t i = 1; i < t1.rows.size(); i++)
+        if (t1.rows[i].equity > t1.rows[i - 1].equity || t1.rows[i].beats > t1.rows[i - 1].beats) ordered = false;
+    LCHECK(ordered && t1.rows.back().beats == 0, "rows are sorted best first");
+    const std::string path = "/tmp/sgs-ranktest-" + std::to_string((long)getpid()) + ".tsv";
+    writeFile(path, handRankTsv(t1));
+    HandRankTable back;
+    std::string err;
+    LCHECK(readHandRankTsv(path, back, &err) && back.rows.size() == 169, "ranking table round trip: %s", err.c_str());
+    const HandRankRow* aa2 = back.find(hand("AdAc").data(), 2);
+    LCHECK(aa2 && aa && std::fabs(aa2->equity - aa->equity) < 1e-4, "lookup after reading back");
+    writeFile(path, "hand\tcombos\tequity\tse\tbeats\nAcAd\tsix\n");
+    LCHECK(!readHandRankTsv(path, back, &err) && err.find("line 2") != std::string::npos, "a broken row must be reported (%s)", err.c_str());
+    unlink(path.c_str());
+}
+
+int runLibraryTests() {
+    testJsonAndManifest();
+    testSuitMaps();
+    testHandRanks();
+    testShippedLibrary();
+    testBucketSymmetry();
+    return libFailures;
+}
+
+}  // namespace sg

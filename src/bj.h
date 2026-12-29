@@ -87,6 +87,62 @@ void bjSimulate(const BJPolicy* const* seatPolicy, const bool* purify, int n, ui
 void bjPlayOut(const BJPolicy& pol, int n, const BJState* start, const Card* stub, int nstub, Rng& rng,
                double* shareOut);
 
+// Splits the blackjack half between `n` players given their final totals (-1 = bust).
+// Best total wins, equal totals split, and if everybody busted every player gets 1/n.
+// A two-card 21 and a 21 made by hitting are the same total, so they tie.  shareOut sums to 1.
+void bjShares(const int* finals, int n, double* shareOut);
+
+// ---- Measured value of standing and of hitting -------------------------------------------------
+// For a fresh two-card hand in each public situation (seat, what the earlier players did):
+// the share of the blackjack half won by standing, and by taking one card and then following the
+// policy, with everyone else on the policy.  Plain simulation: no regrets, no learning, so it is
+// a check on the trained charts that does not share their machinery.
+struct BJActionCell {
+    double n = 0;      // deals on which the situation came up
+    double stand = 0;  // sum of shares when standing
+    double hit = 0;    // sum of shares when hitting
+    double diff2 = 0;  // sum of (hit - stand)^2
+    double polHit = 0; // sum of the policy's hit probability (so polHit / n is what the chart does)
+    inline double evStand() const { return n > 0 ? stand / n : 0; }
+    inline double evHit() const { return n > 0 ? hit / n : 0; }
+    inline double gap() const { return evHit() - evStand(); }  // > 0 means hitting is better
+    double gapSE() const;                                       // standard error of gap()
+};
+struct BJActionValues {
+    int players = 0;
+    uint64_t deals = 0;
+    std::vector<BJActionCell> cell;  // see index()
+    double seatShare[BJ_MAX_PLAYERS] = {0};  // share by seat when the measured seat follows the policy
+    // Situations are keyed the way the policy sees them: seat, earlier players who took no card
+    // (`pat`), earlier players who took exactly one (`one`), soft flag, total 4..20.  Two-card 21s
+    // have no decision and are not tabulated.
+    static inline int index(int seat, int pat, int one, bool soft, int total) {
+        return (((seat * BJ_MAX_PLAYERS + pat) * BJ_MAX_PLAYERS + one) * 2 + (soft ? 1 : 0)) * 17 + (total - 4);
+    }
+    static const int CELLS = BJ_MAX_PLAYERS * BJ_MAX_PLAYERS * BJ_MAX_PLAYERS * 2 * 17;
+    const BJActionCell& at(int seat, int pat, int one, bool soft, int total) const {
+        return cell[(size_t)index(seat, pat, one, soft, total)];
+    }
+    // The same situation with the one-card count summed out (what the printed charts show).
+    BJActionCell byPat(int seat, int pat, bool soft, int total) const;
+};
+// Deterministic for a given (iters, seed, threads).
+void bjActionValues(const BJPolicy& pol, int n, uint64_t iters, uint64_t seed, int threads, BJActionValues& out);
+
+// How the chart compares with the measured values: a situation is "decided" when the gap is more
+// than `sigmas` standard errors from zero, and the chart "disagrees" when it then plays the worse
+// action more than half the time.
+struct BJActionAudit {
+    int decided = 0, agree = 0, disagree = 0, tooClose = 0;
+    double worstLoss = 0;  // largest gap the chart gives up in a decided situation, share of the half
+    double lossPerDeal[BJ_MAX_PLAYERS] = {0};  // by seat: share given up per deal across decided situations
+    std::string detail;    // one line per disagreement
+};
+BJActionAudit bjAudit(const BJActionValues& v, double sigmas = 3.0);
+
+std::string bjActionReport(const BJActionValues& v);  // tables for people
+std::string bjActionTsv(const BJActionValues& v);     // one row per situation, for the library
+
 // Human-readable chart for one table size.
 std::string bjChart(const BJPolicy& pol, int n);
 std::string bjPolicyJson(const BJPolicy& pol);

@@ -22,24 +22,32 @@ static bool parseSizes(const std::string& s, std::vector<double>& out) {
     return !out.empty() && out.size() <= 3;
 }
 
-int cmdSolve(const Args& a) {
-    SolveSpec spec;
-    if (!parseGame(a.str("game", "plo4"), spec.game)) { printf("unknown game\n"); return 1; }
+// Reads the spot (game, flop, players, stacks, bet sizes) from the command line.
+bool solveSpecFromArgs(const Args& a, SolveSpec& spec, std::string* err) {
+    if (!parseGame(a.str("game", "plo4"), spec.game)) { *err = "unknown game (use plo4 or plojack)"; return false; }
     std::vector<Card> flop;
-    if (!parseCards(a.str("flop", ""), flop) || flop.size() != 3) { printf("give a flop, e.g. --flop Th9h2c\n"); return 1; }
+    if (!parseCards(a.str("flop", ""), flop) || flop.size() != 3) { *err = "give a flop of three different cards, e.g. --flop Th9h2c"; return false; }
     for (int i = 0; i < 3; i++) spec.flop[i] = flop[i];
     spec.tree.players = (int)a.integer("players", 3);
     spec.tree.stack = a.num("stack", 20);
+    if (spec.tree.stack <= 0) { *err = "--stack must be positive (antes behind)"; return false; }
     spec.bjButtonFirst = a.str("bj-first", "button") == "button";
     if (a.has("bets")) {
         std::vector<double> sz;
-        if (!parseSizes(a.str("bets"), sz)) { printf("bad --bets (e.g. 50,100)\n"); return 1; }
+        if (!parseSizes(a.str("bets"), sz)) { *err = "bad --bets (e.g. 50,100)"; return false; }
         for (int s = 0; s < 3; s++) spec.tree.betSizes[s] = sz;
     }
     static const char* names[3] = {"flop-bets", "turn-bets", "river-bets"};
     for (int s = 0; s < 3; s++)
-        if (a.has(names[s]) && !parseSizes(a.str(names[s]), spec.tree.betSizes[s])) { printf("bad --%s\n", names[s]); return 1; }
+        if (a.has(names[s]) && !parseSizes(a.str(names[s]), spec.tree.betSizes[s])) { *err = std::string("bad --") + names[s]; return false; }
     if (a.has("raises")) for (int s = 0; s < 3; s++) spec.tree.maxAggression[s] = 1 + (int)a.integer("raises", 1);
+    return true;
+}
+
+int cmdSolve(const Args& a) {
+    SolveSpec spec;
+    std::string specErr;
+    if (!solveSpecFromArgs(a, spec, &specErr)) { printf("%s\n", specErr.c_str()); return 1; }
     const uint64_t iters = (uint64_t)a.num("iters", 20000000);
     const int threads = threadArg(a);
     const std::string out = a.str("out", "out/solve.bin");
@@ -58,9 +66,10 @@ int cmdSolve(const Args& a) {
         double now = nowSec();
         if (now - last > 10) { last = now; printf("  %3.0f%%  (%.0fs)\n", 100 * frac, now - t0); fflush(stdout); }
     });
-    printf("solved %llu deals in %.1fs\n", (unsigned long long)iters, nowSec() - t0);
+    printf("solved %llu deals in %.2fs\n", (unsigned long long)iters, nowSec() - t0);
     Strategy st = e.finish(t, iters);
-    if (!e.save(st, out)) { printf("cannot write %s\n", out.c_str()); return 1; }
+    // --float keeps the old 32-bit file; the default 8-bit file is about a third of the size.
+    if (!e.save(st, out, !a.has("float"))) { printf("cannot write %s\n", out.c_str()); return 1; }
     printf("saved %s\n\n", out.c_str());
     printf("%s", e.describeNode(st, 0, {}, -1, -1).c_str());
     if (a.has("json")) {
