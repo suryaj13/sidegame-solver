@@ -19,7 +19,9 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 
 - [x] Reproducible benchmark (`tools/bench.py`) and history (`BENCHMARKS.md`)
 - [ ] Betting solver hot path: `traverse` is 57% of a 3-way solve and `deal` 15% (gprof, 2M deals, 1 thread). Packing the hot part of a tree node into one cache line was tried and gave nothing measurable (see `BENCHMARKS.md`); the regret tables (13.3 million numbers six-handed) are the next suspect
-- [ ] More than 2 cores has not been measured
+  - done: packed training nodes, no recursion at other seats' nodes, prefetching: 5 to 7% faster three-handed, 14 to 22% six-handed, identical output (see `BENCHMARKS.md`)
+  - tried and dropped: branch-free sampling (slower); the next step needs a real profiler (`perf` is not in the build container), cachegrind's branch model was misleading
+- [ ] More than 2 cores has not been measured (and 2 threads gave only 1.3 to 1.7 times one thread in the 2026-12-29 timings)
 
 ## Solution quality and honesty
 

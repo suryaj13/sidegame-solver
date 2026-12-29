@@ -31,6 +31,16 @@ struct ToyGame {
     std::vector<ToyDeal> deals;
 };
 
+// What training reads at a node, packed into one cache line, with street-change nodes skipped
+// (`child` points straight at the next decision or terminal node).
+struct HotNode {
+    uint64_t offset;
+    int32_t child[MAX_ACTIONS];
+    uint8_t type, player, street, nact, alive;
+    float pot;
+    float contrib[MAX_PLAYERS];
+};
+
 struct Tables {
     std::vector<float> regret;
     std::vector<double> strat;
@@ -52,6 +62,7 @@ public:
     int nb[3] = {0, 0, 0};  // buckets per street
     uint64_t entries = 0, rows = 0;
     std::vector<uint64_t> rowBase;  // per node
+    std::vector<HotNode> hot;       // per node, for training
 
     // Builds the tree and the abstraction (cached on disk).  Returns false with a message on error.
     bool init(const SolveSpec& s, const std::string& cacheDir, const std::string& bjPolicyPath, int threads,
@@ -64,6 +75,11 @@ public:
     std::vector<double> toyCdf;
 
     void allocate(Tables& t) const;
+
+private:
+    void indexTree();  // strategy offsets, row numbers and the packed training nodes
+
+public:
     // Self-play when frozen == nullptr; otherwise only devSeat learns and everyone else plays `frozen`.
     void train(Tables& t, const std::vector<float>* frozen, int devSeat, uint64_t iters, int threads, uint64_t seed,
                double warmup, const std::function<void(double)>& progress) const;
