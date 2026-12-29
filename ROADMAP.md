@@ -18,7 +18,7 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 ## Speed
 
 - [x] Reproducible benchmark (`tools/bench.py`) and history (`BENCHMARKS.md`)
-- [ ] Betting solver hot path: `traverse` is 57% of a 3-way solve and `deal` 15% (gprof, 2M deals, 1 thread). Six-handed the tree is 784,029 nodes at 104 bytes; splitting labels out of the hot node is the first thing to try
+- [ ] Betting solver hot path: `traverse` is 57% of a 3-way solve and `deal` 15% (gprof, 2M deals, 1 thread). Packing the hot part of a tree node into one cache line was tried and gave nothing measurable (see `BENCHMARKS.md`); the regret tables (13.3 million numbers six-handed) are the next suspect
 - [ ] More than 2 cores has not been measured
 
 ## Solution quality and honesty
@@ -34,7 +34,7 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] Hit/stand value tables, 2 to 6 players
 - [ ] Solved bomb pots by flop texture and table size
   - done: three-handed, both games, six flops (Th9h2c plus rainbow dry, two-tone ace high, rainbow connected, paired, monotone)
-  - not done: more flops per texture (1,755 distinct flops exist; at about 2 minutes to solve and 2 to check, all of them three-handed in one game is about 5 days on 2 cores), five- and six-handed tables, which is what a full bomb pot actually is
+  - not done: more flops per texture (1,755 distinct flops exist; one three-handed PLO4 solve took 115 s on one core, before its check), five- and six-handed tables, which is what a full bomb pot actually is
   - four-handed and up: a four-handed solve takes 60M deals; not started
 - [x] Smaller solve files: 8-bit probabilities and 16-bit log-scale row weights, about a third of the 32-bit size
 - [ ] PLO4 and pineapple equity and hand-strength tables, starting-hand rankings per game
