@@ -260,8 +260,22 @@ def measure_after_hit(chart, n, deals, seed):
     return cells
 
 
+def after_hit_rows(path):
+    rows = {}
+    with open(path) as f:
+        header = f.readline().rstrip("\n").split("\t")
+        for line in f:
+            r = dict(zip(header, line.rstrip("\n").split("\t")))
+            rows[(int(r["seat"]) - 1, int(r["pat"]), int(r["one"]), int(r["drawn"]), r["soft"] == "1", int(r["total"]))] = r
+    return rows
+
+
 def read_after_hit(n, deals):
-    """Runs `sgs bj-ev --after-hit` for one table size and returns its rows keyed like measure_after_hit."""
+    """After-a-card rows for one table size, keyed like measure_after_hit: the library table if it
+    is there, otherwise a fresh `sgs bj-ev --after-hit` run."""
+    stored = os.path.join(ROOT, "library", "bj_ev_hit_%dp.tsv" % n)
+    if os.path.exists(stored):
+        return after_hit_rows(stored)
     sgs = os.path.join(ROOT, "sgs")
     if not os.path.exists(sgs):
         sys.exit("build ./sgs first (make)")
@@ -271,13 +285,7 @@ def read_after_hit(n, deals):
                            cwd=ROOT, capture_output=True, text=True)
         if p.returncode != 0 or not os.path.exists(path):
             sys.exit("sgs bj-ev --after-hit failed:\n" + p.stdout[-2000:] + p.stderr[-2000:])
-        rows = {}
-        with open(path) as f:
-            header = f.readline().rstrip("\n").split("\t")
-            for line in f:
-                r = dict(zip(header, line.rstrip("\n").split("\t")))
-                rows[(int(r["seat"]) - 1, int(r["pat"]), int(r["one"]), int(r["drawn"]), r["soft"] == "1", int(r["total"]))] = r
-    return rows
+        return after_hit_rows(path)
 
 
 def compare(cells, rows, min_count, label):
@@ -382,7 +390,7 @@ def main():
     ap.add_argument("--min-count", type=int, default=3000, help="compare situations seen at least this often here")
     ap.add_argument("--ranks", default="plojack:3,plo4:3", help="starting-hand tables to spot-check, game:players,... ('' for none)")
     ap.add_argument("--after-hit-deals", type=int, default=8000000,
-                    help="solver deals for the after-a-card comparison (0 to skip it)")
+                    help="solver deals for the after-a-card comparison when the library has no table (0 to skip the comparison)")
     ap.add_argument("--rank-deals", type=int, default=20000, help="Python deals per re-sampled starting hand")
     args = ap.parse_args()
     chart = Chart(os.path.join(ROOT, "data", "bj_policy.bin"))
@@ -415,8 +423,7 @@ def main():
         if bad or compared == 0:
             failed = True
     if args.after_hit_deals > 0:
-        # Decisions after the first card are not stored in the library; `sgs advise --drawn` measures
-        # them live with the function behind `sgs bj-ev --after-hit`, which is what is checked here.
+        # Decisions after the first card: the library table when present, else a fresh solver run.
         for n in [int(x) for x in args.players.split(",")]:
             cells = measure_after_hit(chart, n, args.deals, args.seed + 100 + n)
             rows = read_after_hit(n, args.after_hit_deals)

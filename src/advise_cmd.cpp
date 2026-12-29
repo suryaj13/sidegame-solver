@@ -92,8 +92,18 @@ static int adviseBj(const Args& a, const Library* lib) {
     std::string skipped, source;
     BJActionValues v;
     BJAfterHitValues w;
-    const LibEntry* e = lib && drawn == 0 ? lib->find("bj-ev", {{"players", std::to_string(n)}}, &skipped) : nullptr;
-    if (e) {
+    const LibEntry* e = lib ? lib->find(drawn ? "bj-ev-hit" : "bj-ev", {{"players", std::to_string(n)}}, &skipped) : nullptr;
+    if (e && drawn) {
+        std::vector<BJAfterHitValues> all;
+        std::string err;
+        if (readBjAfterHitTsv(lib->path(*e), all, &err) && !all[(size_t)n].cell.empty()) {
+            w = all[(size_t)n];
+            source = "library entry " + e->id + " (" + e->params.text("deals") + " deals, built " + e->date + " at " + e->commit + ")";
+        } else {
+            skipped += "  skipped library entry " + e->id + ": " + err + "\n";
+            e = nullptr;
+        }
+    } else if (e) {
         std::vector<BJActionValues> all;
         std::string err;
         if (readBjEvTsv(lib->path(*e), all, &err) && !all[(size_t)n].cell.empty()) {
@@ -111,7 +121,7 @@ static int adviseBj(const Args& a, const Library* lib) {
         if (iters < 1000) { printf("--live-iters must be at least 1000\n"); return 1; }
         if (drawn) {
             bjAfterHitValues(pol, n, iters, 1, threadArg(a), w);
-            source = "measured live just now (" + std::to_string(w.deals) + " deals); the library holds fresh two-card hands only";
+            source = "measured live just now (" + std::to_string(w.deals) + " deals); not in the library";
         } else {
             bjActionValues(pol, n, iters, 1, threadArg(a), v);
             source = "measured live just now (" + std::to_string(v.deals) + " deals); not in the library";
@@ -127,8 +137,8 @@ static int adviseBj(const Args& a, const Library* lib) {
     if (drawn) printf(".  You have taken %d card%s and hold %s %d.\n", drawn, drawn == 1 ? "" : "s", soft ? "soft" : "hard", total);
     else printf(".  You hold %s %d.\n", soft ? "soft" : "hard", total);
     if (c.n < 50) {
-        if (drawn) printf("  This situation came up only %.0f times in %llu deals, too few to measure.  Raise --live-iters, or check the inputs.\n", c.n,
-                          (unsigned long long)w.deals);
+        if (drawn) printf("  This situation came up only %.0f times in the data, too few to measure.  Check the inputs: can you hold that total after %d card%s?\n",
+                          c.n, drawn, drawn == 1 ? "" : "s");
         else printf("  This situation came up only %.0f times in the data, too few to measure.  Use `sgs bj-chart --players %d`.\n", c.n, n);
         printf("  source: %s\n", source.c_str());
         return 0;

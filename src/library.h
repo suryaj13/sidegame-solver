@@ -24,6 +24,7 @@ static const char* const RULES_VERSION = "house-1";
 static const char* const ALGO_SOLVE = "mccfr-buckets-1";  // betting solves (SGSOLV2/3/4 files; all three still load)
 static const char* const ALGO_BJ_EV = "bj-ev-1";          // measured hit/stand values (TSV)
 static const char* const ALGO_HAND_RANK = "hand-rank-1";  // starting-hand rankings (TSV)
+static const char* const ALGO_BJ_EV_HIT = "bj-ev-hit-1";  // hit/stand values after taking a card (TSV)
 // Current algorithm version for an entry kind, or "" if this build does not know the kind.
 const char* algoVersion(const std::string& kind);
 
@@ -67,5 +68,7 @@ public:
 
 // Reads a `sgs bj-ev --tsv` file back into one table per player count (index = players).
 bool readBjEvTsv(const std::string& path, std::vector<BJActionValues>& byPlayers, std::string* err);
+// The same for a `sgs bj-ev --after-hit --tsv` file (decisions after taking a card).
+bool readBjAfterHitTsv(const std::string& path, std::vector<BJAfterHitValues>& byPlayers, std::string* err);
 
 }  // namespace sg
