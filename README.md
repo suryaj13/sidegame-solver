@@ -11,6 +11,7 @@ What it does today:
 | Hit/stand solver | Full strategy for the blackjack half, 2 to 6 players, every seat | Done, passes a best-response check |
 | Bomb pot betting solver | Flop-to-river strategy for one flop, 2 to 6 players, PLO4 or the blackjack split game | Done for 3 and 4 players; 5 and 6 run but need long solves |
 | Web viewer | Hit/stand charts and a click-through explorer for solved hands | Done |
+| Reference library | Precomputed answers with a manifest; `sgs advise` looks there first and solves live otherwise | Hit/stand values for 2 to 6 players and three-handed solves; see below |
 
 ## Quick start
 
@@ -20,6 +21,8 @@ make test       # runs the built-in checks, about 18 seconds on 2 cores
 ```
 
 ```
+./sgs advise --flop Ts9s2d --hand AsKsQdJd --path x/x          # what do I do here?
+./sgs advise --bj --players 4 --seat 2 --pat 1 --total 16     # hit or stand?
 ./sgs equity --game plo4 --hands AsKsQdJd,random,random --board Th9h2c
 ./sgs bj-chart --players 4
 ./sgs query --solve out/plo4_3way.bin
@@ -113,6 +116,7 @@ Each check compares the fast code with something computed a second, slower way.
 | Hit/stand phase | Scripted decks: silent busts, one player at a time, cards in stub order |
 | PLO / blackjack card split | Brute force on 200,000 random rivers: the locked pair makes the best PLO hand and the blackjack hand is the other two cards |
 | Hit/stand charts | Measured stand and hit values at 3 players: no decided situation where the chart plays the worse action, and the same referee catches the rule of thumb |
+| Reference library | Manifest reader on good and broken input; every staleness rule; all 22,100 flops reduce to the 1,755 distinct ones under suit renaming; every shipped entry is usable; stored hit/stand values match a fresh measurement |
 | Betting tree | Chips conserved, folded players never act |
 | Betting solver | Learns a heads-up pot; the best-response checker separates solved play from random play; a checked-down 3-way split-game pot pays what the equity calculator says |
 
@@ -120,6 +124,47 @@ Tied PLO pairs that leave different blackjack hands (assumption 3 above) came up
 river hands, 0.50%.
 
 ## Commands
+
+### `sgs advise`
+
+The "what do I do here" command. It looks the spot up in the reference library, computes it live if the
+library has nothing usable, and always says which it did and how approximate the answer is.
+
+```
+./sgs advise --flop Ts9s2d --hand AsKsQdJd --path x/x
+./sgs advise --game plojack --flop Tc9c2h --hand AcKcQsJs --path x/x/x/x/x/x --turn 5d --river 3c
+./sgs advise --bj --players 4 --seat 2 --pat 1 --total 16
+```
+
+Betting spots take the same options as `sgs solve` (`--game`, `--players`, `--stack`, `--bets`) plus `--hand`,
+`--path`, `--turn` and `--river`. Defaults match the home game: PLO4, 3 players, 20 antes behind, half-pot and
+pot bets. Suits are interchangeable: T♠ 9♠ 2♦ is answered from the stored T♥ 9♥ 2♣ solve with your cards
+renamed to match. The answer ends with a line for your hand and the source:
+
+```
+=> your hand: x 0%, b50 100%, b100 0%   (most often: b50)
+
+source: library entry plo4-3p-Th9h2c: 20000000 deals, built 2026-12-28 at 04c5a2d
+  checked: the most any seat gains by deviating is 0.016 antes per hand (inside the solver's simplified game)
+  your flop Ts9s2d is the stored Th9h2c with the suits renamed; the strategy is identical
+```
+
+A flop that is not in the library is solved on the spot (`--live-iters`, default 2,000,000 deals, a few
+seconds three-handed) and labelled as an unchecked rough guide.
+
+Hit or stand (`--bj`): `--players` is how many reached showdown, `--seat` is your place in the hit/stand
+order (1 is the button), `--pat` is how many of the players before you took no card, `--total` is your
+two-card total, `--soft` if it includes an ace counted as 11.
+
+```
+Blackjack half, 4 players at showdown.  You act 2nd, 1 of the 1 before you stood pat.  You hold hard 16.
+  HIT.  Hitting wins 12.5% of the half, standing 0.0%: +12.5% for hitting (+/- 0.1).
+  The solved chart hits 100% of the time here.
+  source: library entry bj-ev-4p (20000000 deals, built 2026-12-29 at a6a2d75)
+```
+
+When the right play turns on whether a player who drew took one card or more, it says so and lists both
+cases (add `--one N`).
 
 ### `sgs equity`
 
@@ -217,6 +262,37 @@ Add `--hand` (and `--turn`, `--river` as needed) to mark the row your hand falls
 ./sgs check --solve out/plo4_3way.bin --iters 40000000
 ```
 
+## Reference library
+
+`library/` holds precomputed answers and a `manifest.json` that records, for every entry: what it is, the
+rules version, the algorithm version, the exact command that built it, its parameters, how accurate it is,
+the date and the code commit.
+
+```
+./sgs library --verbose              # list entries, their accuracy and anything stale
+python3 tools/build_library.py       # build whatever is missing or stale
+python3 tools/verify_library.py      # independent check of the hit/stand tables (about two minutes)
+```
+
+| Entries | What | How it was checked |
+|---|---|---|
+| `bj-ev-2p` to `bj-ev-6p` | Value of standing and of hitting for every fresh two-card hand, every seat and situation, 20 million deals per table size | A second implementation of the game in Python (`tools/verify_library.py`: own evaluator, own card split, own dealing and payouts) agrees on all 131 situations it sampled enough to compare at 2 and 3 players, largest difference 2.07 standard errors. `make test` re-measures 205 three-player situations with another seed: largest difference 3.3 standard errors. |
+| `plo4-3p-Th9h2c`, `plo4-4p-Th9h2c`, `plojack-3p-Th9h2c` | The three solves in `out/` | Best-response check, 40 million deals per seat (the logs in `out/`) |
+
+An entry is used only if all of these hold; otherwise it is reported as stale and the answer is computed live:
+
+- its rules version equals `RULES_VERSION` in `src/library.h` (bump it when a house rule changes),
+- its algorithm version equals the current one for its kind (`ALGO_SOLVE`, `ALGO_BJ_EV`),
+- its file has the recorded hash,
+- every file it was built from (the hit/stand policy, for the split game) still has the hash it had then.
+
+`make test` fails if any shipped entry is stale, so a rules or policy change cannot quietly leave old answers
+in place. Builds are repeatable: every entry comes from one command with a fixed seed and thread count, and
+betting solves are trained on one thread (two threads share tables without locks and do not repeat exactly).
+The three older solves in `out/` were trained on two threads and are marked `"reproducible": false`.
+
+Solve files are plain 32-bit numbers, 0.9 MB (PLO4) to 2.7 MB (split game) three-handed and 5 MB four-handed.
+
 ## How it works
 
 1. **Evaluator.** A lookup table over the five ranks plus a flush table gives any five-card hand in one
@@ -236,7 +312,8 @@ Add `--hand` (and `--turn`, `--river` as needed) to mark the row your hand falls
 
 - **Multiway solutions carry no guarantee.** With three or more players CFR is not proven to reach an
   equilibrium. The best-response check is how this project measures what it actually got.
-- **One flop per solve.** There is no library of flops yet and no preflop (bomb pots have none).
+- **One flop per solve.** The library covers a handful of flops; any other flop is solved live and unchecked.
+  There is no preflop (bomb pots have none).
 - **Bucketed hands.** 24 groups on the flop and turn and 15 on the river. Blockers are invisible to the
   strategy, and two hands in the same group always play the same.
 - **Blackjack and betting are solved separately.** Players at a real showdown are not random, since they
@@ -256,9 +333,15 @@ src/abstraction.*   hand buckets for one flop
 src/tree.*          pot-limit betting tree
 src/solver.*        MCCFR, simulation, files, reports
 src/solve_cmd.cpp   solve / query / check commands
+src/library.*       reference library: manifest, staleness, suit-relabelled lookup
+src/advise_cmd.cpp  advise / library commands
+src/json.*          small JSON reader for the manifest
 src/selftest*.cpp   built-in checks
 tools/build_web.py  turns solver output into viewer data
 tools/bench.py      fixed speed benchmark; history in BENCHMARKS.md
+tools/build_library.py   builds library/ and its manifest
+tools/verify_library.py  independent Python check of the hit/stand tables
+library/            reference library
 web/                viewer
 data/, out/         trained hit/stand strategy and example solves
 ```
