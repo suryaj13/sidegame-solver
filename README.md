@@ -11,13 +11,13 @@ What it does today:
 | Hit/stand solver | Full strategy for the blackjack half, 2 to 6 players, every seat | Done, passes a best-response check |
 | Bomb pot betting solver | Flop-to-river strategy for one flop, 2 to 6 players, PLO4 or the blackjack split game | Done for 3 and 4 players; 5 and 6 run but need long solves |
 | Web viewer | Hit/stand charts and a click-through explorer for solved hands | Done |
-| Reference library | Precomputed answers with a manifest; `sgs advise` looks there first and solves live otherwise | Hit/stand values for 2 to 6 players and three-handed solves; see below |
+| Reference library | Precomputed answers with a manifest; `sgs advise` looks there first and solves live otherwise | 22 entries: hit/stand values for 2 to 6 players, 13 solves on six flops, starting-hand rankings; see below |
 
 ## Quick start
 
 ```
 make            # builds ./sgs  (needs g++ with C++17)
-make test       # runs the built-in checks, about 18 seconds on 2 cores
+make test       # runs the built-in checks, about 20 seconds on 2 cores
 ```
 
 ```
@@ -304,6 +304,17 @@ python3 tools/verify_library.py      # independent check of the hit/stand tables
 |---|---|---|
 | `bj-ev-2p` to `bj-ev-6p` | Value of standing and of hitting for every fresh two-card hand, every seat and situation, 20 million deals per table size | A second implementation of the game in Python (`tools/verify_library.py`: own evaluator, own card split, own dealing and payouts) agrees on all 131 situations it sampled enough to compare at 2 and 3 players, largest difference 2.07 standard errors. `make test` re-measures 205 three-player situations with another seed: largest difference 3.3 standard errors. |
 | `plo4-3p-Th9h2c`, `plo4-4p-Th9h2c`, `plojack-3p-Th9h2c` | The three solves in `out/` | Best-response check, 40 million deals per seat (the logs in `out/`) |
+| `plo4-3p-<flop>`, `plojack-3p-<flop>` for K♠8♦3♣ (rainbow, dry), A♠7♦4♦ (two-tone, ace high), 9♠8♦6♣ (rainbow, connected), Q♥7♥7♣ (paired), J♥8♥4♥ (monotone) | Three-handed betting strategy, 20 million deals each, one thread, seed 1 | Best-response check, 20 million deals per seat: the most a seat gains by deviating is 0.019 to 0.028 antes per hand in PLO4 and 0.005 to 0.014 in the split game. Re-running the K♠8♦3♣ PLO4 command gave the same file byte for byte. |
+| `rank-plo4-3p`, `rank-plo4-6p`, `rank-plojack-3p`, `rank-plojack-6p` | All 16,432 distinct starting hands ranked by pot share against random hands, 20,000 samples per hand | The Python implementation re-sampled 6 hands per table (best, quartiles, worst, one at random), 20,000 deals each: all 24 within 1.98 standard errors |
+
+The split-game checks find less than the PLO4 checks partly because that game has four times the river groups
+and the responder learns more slowly in the same 20 million deals; every "most a seat gains" figure is a lower
+bound on what a perfect opponent could gain.
+
+What the starting-hand tables say about the split game: the best hands hold a pair of kings or queens for
+PLO next to an ace and a ten-card for blackjack. Three-handed, J♣K♣K♦A♦ wins 65.8% of the pot (51.5% of the
+PLO half, 80.1% of the blackjack half); six-handed, T♣K♣K♦A♦ wins 43.3%. Four sevens are the worst hand at
+both table sizes (12.8% and 3.8%).
 
 An entry is used only if all of these hold; otherwise it is reported as stale and the answer is computed live:
 
@@ -337,7 +348,8 @@ The three older solves in `out/` were trained on two threads and are marked `"re
 
 - **Multiway solutions carry no guarantee.** With three or more players CFR is not proven to reach an
   equilibrium. The best-response check is how this project measures what it actually got.
-- **One flop per solve.** The library covers a handful of flops; any other flop is solved live and unchecked.
+- **One flop per solve.** The library covers six flops (and every suit-renamed version of them), three-handed
+  apart from one four-handed solve; any other spot is solved live and unchecked.
   There is no preflop (bomb pots have none).
 - **Bucketed hands.** 24 groups on the flop and turn and 15 on the river. Blockers are invisible to the
   strategy, and two hands in the same group always play the same.

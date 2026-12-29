@@ -33,7 +33,8 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] Versioned on-disk format with a manifest, staleness rules, deterministic build script, lookup with live fall-back
 - [x] Hit/stand value tables, 2 to 6 players
 - [ ] Solved bomb pots by flop texture and table size
-  - three-handed, both games, five textures in progress (rainbow dry, two-tone ace high, rainbow connected, paired, monotone)
+  - done: three-handed, both games, six flops (Th9h2c plus rainbow dry, two-tone ace high, rainbow connected, paired, monotone)
+  - not done: more flops per texture (1,755 distinct flops exist; at about 2 minutes to solve and 2 to check, all of them three-handed in one game is about 5 days on 2 cores), five- and six-handed tables, which is what a full bomb pot actually is
   - four-handed and up: a four-handed solve takes 60M deals; not started
 - [x] Smaller solve files: 8-bit probabilities and 16-bit log-scale row weights, about a third of the 32-bit size
 - [ ] PLO4 and pineapple equity and hand-strength tables, starting-hand rankings per game
