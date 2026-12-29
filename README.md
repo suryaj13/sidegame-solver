@@ -234,6 +234,12 @@ error.
 | `--iters` | 20000000 | deals to train on |
 | `--cache` | off | folder to keep hand buckets in (36 MB per flop and table size) |
 | `--threads` | all cores | worker threads (every `sgs` command takes this) |
+| `--float` | off | write the older 32-bit file instead of the compact one |
+
+Solve files store each probability in 8 bits (rows are rounded to steps of 1/255 and still sum to one) and
+each row's "how often seen" weight in 16 bits on a log scale. A three-handed PLO4 solve is 300,143 bytes
+instead of 919,208. The same 4M-deal solve of K♠ 8♦ 3♣ stored both ways and simulated for 40 million deals
+gave seat results within 0.003 antes of each other. Older 32-bit files still load.
 
 Speed on a 2-core machine: about 220,000 deals per second 3-handed, 160,000 4-handed, 100,000 6-handed.
 Training, the best-response check and the equity calculator all run on every core by default. Going from
@@ -291,7 +297,6 @@ in place. Builds are repeatable: every entry comes from one command with a fixed
 betting solves are trained on one thread (two threads share tables without locks and do not repeat exactly).
 The three older solves in `out/` were trained on two threads and are marked `"reproducible": false`.
 
-Solve files are plain 32-bit numbers, 0.9 MB (PLO4) to 2.7 MB (split game) three-handed and 5 MB four-handed.
 
 ## How it works
 

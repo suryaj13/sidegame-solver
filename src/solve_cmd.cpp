@@ -68,7 +68,8 @@ int cmdSolve(const Args& a) {
     });
     printf("solved %llu deals in %.2fs\n", (unsigned long long)iters, nowSec() - t0);
     Strategy st = e.finish(t, iters);
-    if (!e.save(st, out)) { printf("cannot write %s\n", out.c_str()); return 1; }
+    // --float keeps the old 32-bit file; the default 8-bit file is about a third of the size.
+    if (!e.save(st, out, !a.has("float"))) { printf("cannot write %s\n", out.c_str()); return 1; }
     printf("saved %s\n\n", out.c_str());
     printf("%s", e.describeNode(st, 0, {}, -1, -1).c_str());
     if (a.has("json")) {

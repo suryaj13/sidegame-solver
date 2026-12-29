@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cmath>
 #include <set>
+#include <unistd.h>
 
 namespace sg {
 
@@ -336,6 +337,59 @@ static void testSolverShowdown() {
         for (int b = 0; b < e.nb[nd.street]; b++)
             for (int a = 0; a < nd.nact; a++)
                 prob[nd.offset + (uint64_t)b * nd.nact + a] = check < 0 ? 1.f / nd.nact : (a == check ? 1.f : 0.f);
+    }
+    // Solve files: the 32-bit format must round-trip exactly, the 8-bit format to within one step,
+    // and every row must still be a probability distribution after reading it back.
+    {
+        Rng rng(3);
+        Strategy st;
+        st.iterations = 123;
+        st.prob.assign(e.entries, 0.f);
+        st.rowWeight.assign(e.rows, 0.f);
+        for (float& w : st.rowWeight) w = rng.below(4) == 0 ? 0.f : (float)std::exp(30 * rng.uniform() - 8);  // 3e-4 .. 3e9
+        for (const Node& nd : e.tree.nodes) {
+            if (nd.type != DECISION) continue;
+            for (int b = 0; b < e.nb[nd.street]; b++) {
+                float* p = st.prob.data() + nd.offset + (uint64_t)b * nd.nact;
+                double sum = 0;
+                for (int a = 0; a < nd.nact; a++) { p[a] = rng.below(3) == 0 ? 0.f : (float)rng.uniform(); sum += p[a]; }
+                for (int a = 0; a < nd.nact; a++) p[a] = sum > 0 ? (float)(p[a] / sum) : 1.f / nd.nact;
+            }
+        }
+        const std::string base = "/tmp/sgs-selftest-" + std::to_string((long)getpid());
+        Strategy f32, u8;
+        RCHECK(e.save(st, base + ".f32", false) && e.load(f32, base + ".f32"), "32-bit solve file round trip");
+        RCHECK(e.save(st, base + ".u8", true) && e.load(u8, base + ".u8"), "8-bit solve file round trip");
+        RCHECK(!e.save(st, "/nonexistent-folder/x.bin"), "saving to a missing folder must fail");
+        double worst8 = 0, worstSum = 0;
+        bool exact = f32.prob == st.prob && f32.rowWeight == st.rowWeight && f32.iterations == 123 && u8.iterations == 123;
+        double worstW = 0;
+        for (size_t i = 0; i < st.rowWeight.size() && i < u8.rowWeight.size(); i++) {
+            if (st.rowWeight[i] == 0) { if (u8.rowWeight[i] != 0) exact = false; }  // "never seen" must survive
+            else worstW = std::max(worstW, std::fabs((double)u8.rowWeight[i] / st.rowWeight[i] - 1));
+        }
+        RCHECK(u8.rowWeight.size() == st.rowWeight.size() && worstW < 1e-3, "8-bit file: row weights off by %.4f%%", 100 * worstW);
+        if (u8.prob.size() == st.prob.size())
+            for (const Node& nd : e.tree.nodes) {
+                if (nd.type != DECISION) continue;
+                for (int b = 0; b < e.nb[nd.street]; b++) {
+                    const uint64_t off = nd.offset + (uint64_t)b * nd.nact;
+                    double sum = 0;
+                    for (int a = 0; a < nd.nact; a++) {
+                        sum += u8.prob[off + a];
+                        worst8 = std::max(worst8, (double)std::fabs(u8.prob[off + a] - st.prob[off + a]));
+                        if (st.prob[off + a] == 0 && u8.prob[off + a] != 0) exact = false;  // never invent an action
+                    }
+                    worstSum = std::max(worstSum, std::fabs(sum - 1));
+                }
+            }
+        RCHECK(exact, "32-bit file must be exact and zeros must stay zero");
+        RCHECK(u8.prob.size() == st.prob.size() && worst8 <= 1.0 / 255 + 1e-6 && worstSum < 1e-5,
+               "8-bit file: worst error %.5f (limit %.5f), worst row sum error %.2g", worst8, 1.0 / 255, worstSum);
+        SolveSpec back;
+        RCHECK(Engine::loadSpec(base + ".u8", back) && back.game == PLOJACK && back.tree.players == 3 && back.tree.stack == 5, "8-bit header");
+        unlink((base + ".f32").c_str());
+        unlink((base + ".u8").c_str());
     }
     const std::vector<float>* seats[3] = {&prob, &prob, &prob};
     double ev[3];
