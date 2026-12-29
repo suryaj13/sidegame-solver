@@ -43,6 +43,12 @@ int cmdLibrary(const Args& a) {
 static int adviseBj(const Args& a, const Library* lib) {
     const int n = (int)a.integer("players", 3), seat = (int)a.integer("seat", 1), pat = (int)a.integer("pat", 0);
     const int one = a.has("one") ? (int)a.integer("one", 0) : -1;
+    const int drawn = (int)a.integer("drawn", 0);  // cards you have already taken
+    if (drawn < 0 || drawn >= BJ_MAX_HITS) { printf("--drawn is how many cards you have already taken: 0 to %d\n", BJ_MAX_HITS - 1); return 1; }
+    if (drawn > 0 && (a.has("hand") || a.has("board"))) {
+        printf("with --drawn, give your current --total (and --soft if an ace still counts as 11)\n");
+        return 1;
+    }
     int total = (int)a.integer("total", 0);
     bool soft = a.has("soft");
     // With your four cards and the board the split is worked out for you.
@@ -80,12 +86,13 @@ static int adviseBj(const Args& a, const Library* lib) {
         return 1;
     }
     if (total < (soft ? 12 : 4) || total > 20) {
-        printf("--total is your two-card blackjack total: 4 to 20, or 12 to 20 with --soft.  (On 21 you just stand.)\n");
+        printf("--total is your blackjack total: 4 to 20, or 12 to 20 with --soft.  (On 21 you just stand; over 21 you are bust and say \"stand\".)\n");
         return 1;
     }
     std::string skipped, source;
     BJActionValues v;
-    const LibEntry* e = lib ? lib->find("bj-ev", {{"players", std::to_string(n)}}, &skipped) : nullptr;
+    BJAfterHitValues w;
+    const LibEntry* e = lib && drawn == 0 ? lib->find("bj-ev", {{"players", std::to_string(n)}}, &skipped) : nullptr;
     if (e) {
         std::vector<BJActionValues> all;
         std::string err;
@@ -100,18 +107,29 @@ static int adviseBj(const Args& a, const Library* lib) {
     if (!e) {
         BJPolicy pol;
         if (!pol.load(a.str("policy", "data/bj_policy.bin"))) { printf("cannot load hit/stand policy; run `sgs bj-train` first\n"); return 1; }
-        const uint64_t iters = (uint64_t)a.num("live-iters", 2000000);
-        bjActionValues(pol, n, iters, 1, threadArg(a), v);
-        source = "measured live just now (" + std::to_string(v.deals) + " deals); not in the library";
+        const uint64_t iters = (uint64_t)a.num("live-iters", drawn ? 8000000 : 2000000);
+        if (iters < 1000) { printf("--live-iters must be at least 1000\n"); return 1; }
+        if (drawn) {
+            bjAfterHitValues(pol, n, iters, 1, threadArg(a), w);
+            source = "measured live just now (" + std::to_string(w.deals) + " deals); the library holds fresh two-card hands only";
+        } else {
+            bjActionValues(pol, n, iters, 1, threadArg(a), v);
+            source = "measured live just now (" + std::to_string(v.deals) + " deals); not in the library";
+        }
     }
     printf("%s%s", skipped.c_str(), splitLines.c_str());
-    BJActionCell c = one >= 0 ? v.at(seat - 1, pat, one, soft, total) : v.byPat(seat - 1, pat, soft, total);
+    // One lookup for both tables: fresh hands (drawn == 0) and hands that already took cards.
+    auto cellAt = [&](int o) { return drawn ? w.at(seat - 1, pat, o, drawn, soft, total) : v.at(seat - 1, pat, o, soft, total); };
+    BJActionCell c = one >= 0 ? cellAt(one) : drawn ? w.byPat(seat - 1, pat, drawn, soft, total) : v.byPat(seat - 1, pat, soft, total);
     printf("Blackjack half, %d players at showdown.  You act %d%s, %d of the %d before you stood pat", n, seat,
            seat == 1 ? "st" : seat == 2 ? "nd" : seat == 3 ? "rd" : "th", pat, seat - 1);
     if (one >= 0) printf(", %d took exactly one card", one);
-    printf(".  You hold %s %d.\n", soft ? "soft" : "hard", total);
+    if (drawn) printf(".  You have taken %d card%s and hold %s %d.\n", drawn, drawn == 1 ? "" : "s", soft ? "soft" : "hard", total);
+    else printf(".  You hold %s %d.\n", soft ? "soft" : "hard", total);
     if (c.n < 50) {
-        printf("  This situation came up only %.0f times in the data, too few to measure.  Use `sgs bj-chart --players %d`.\n", c.n, n);
+        if (drawn) printf("  This situation came up only %.0f times in %llu deals, too few to measure.  Raise --live-iters, or check the inputs.\n", c.n,
+                          (unsigned long long)w.deals);
+        else printf("  This situation came up only %.0f times in the data, too few to measure.  Use `sgs bj-chart --players %d`.\n", c.n, n);
         printf("  source: %s\n", source.c_str());
         return 0;
     }
@@ -119,7 +137,7 @@ static int adviseBj(const Args& a, const Library* lib) {
     std::string lines;
     bool anyHit = false, anyStand = false;
     for (int o = 0; one < 0 && pat + o <= seat - 1; o++) {
-        const BJActionCell& q = v.at(seat - 1, pat, o, soft, total);
+        const BJActionCell q = cellAt(o);
         if (q.n < 50) continue;
         const bool close = std::fabs(q.gap()) < 2 * q.gapSE();
         if (!close) (q.gap() > 0 ? anyHit : anyStand) = true;
@@ -130,7 +148,8 @@ static int adviseBj(const Args& a, const Library* lib) {
     }
     const double gap = c.gap(), se = c.gapSE();
     const char* verdict = anyHit && anyStand ? "IT DEPENDS (see below)" : std::fabs(gap) < 2 * se ? "TOO CLOSE TO CALL" : gap > 0 ? "HIT" : "STAND";
-    printf("  %s.  Hitting wins %.1f%% of the half, standing %.1f%%: %+.1f%% for hitting (+/- %.1f).\n", verdict, 100 * c.evHit(),
+    printf("  %s.  %s wins %.1f%% of the half, standing %.1f%%: %+.1f%% for hitting (+/- %.1f).\n", verdict,
+           drawn ? "Taking another card" : "Hitting", 100 * c.evHit(),
            100 * c.evStand(), 100 * gap, 100 * 2 * se);
     printf("  The solved chart hits %.0f%% of the time here.\n", 100 * c.polHit / c.n);
     if (anyHit && anyStand) printf("  It turns on how many cards the players who drew took (add --one N):\n%s", lines.c_str());
@@ -332,6 +351,7 @@ int cmdAdvise(const Args& a) {
                "                           [--path x/b50] [--turn 5d] [--river 3h] [--stack 20] [--bets 50,100]\n"
                "  hit or stand: sgs advise --bj --players 4 --seat 2 --pat 1 --total 16 [--soft] [--one 0]\n"
                "                sgs advise --bj --players 4 --seat 2 --pat 1 --hand 5s6d9hKc --board 6h7c8s9dQs\n"
+               "                sgs advise --bj --players 4 --seat 2 --pat 1 --drawn 1 --total 15   (after taking a card)\n"
                "  starting hand: sgs advise --hand AhKhTsTd [--game plojack] [--players 4]\n\n"
                "Looks in the reference library first (library/), computes live otherwise, and says which it did.\n");
         return 1;

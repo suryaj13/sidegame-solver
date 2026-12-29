@@ -547,6 +547,54 @@ static void testActionValues(const BJPolicy& pol) {
            bad.disagree);
 }
 
+// Decisions after the first card: stand, or take another.  The chart is refereed the same way as
+// for fresh hands, by plain simulation of both actions.
+static void testAfterHit(const BJPolicy& pol) {
+    printf("[25] hit/stand charts after taking a card vs measured action values, 3 players\n");
+    const uint64_t N = 2000000;
+    BJAfterHitValues v, again;
+    bjAfterHitValues(pol, 3, N, 4, 2, v);
+    bjAfterHitValues(pol, 3, N, 4, 2, again);
+    bool sameRun = true;
+    double deals = 0;
+    for (int i = 0; i < BJAfterHitValues::CELLS; i++) {
+        if (v.cell[(size_t)i].hit != again.cell[(size_t)i].hit || v.cell[(size_t)i].n != again.cell[(size_t)i].n) sameRun = false;
+        const BJActionCell& c = v.cell[(size_t)i];
+        deals += c.n;
+        RCHECK(c.stand >= 0 && c.stand <= c.n + 1e-9 && c.hit >= 0 && c.hit <= c.n + 1e-9, "cell %d: shares must lie between 0 and 1", i);
+    }
+    RCHECK(sameRun, "same seed and threads must reproduce the table exactly");
+    RCHECK(deals > 0.5 * (double)N, "decisions after a card should be common (%.0f in %llu deals)", deals, (unsigned long long)N);
+    // True whatever the opponents do: a total that cannot bust gains from a card, and 20 loses.
+    int cannotBust = 0;
+    for (int seat = 0; seat < 3; seat++)
+        for (int pat = 0; pat <= seat; pat++)
+            for (int drawn = 1; drawn <= 2; drawn++) {
+                for (int total = 6; total <= 11; total++) {
+                    const BJActionCell c = v.byPat(seat, pat, drawn, false, total);
+                    if (c.n < 2000) continue;
+                    cannotBust++;
+                    RCHECK(c.gap() > 0, "seat %d, %d pat, after %d card(s), hard %d cannot bust but hitting measures %+.3f", seat + 1, pat, drawn,
+                           total, c.gap());
+                }
+                const BJActionCell h20 = v.byPat(seat, pat, drawn, false, 20);
+                if (h20.n > 2000) RCHECK(h20.gap() < -0.15, "seat %d, %d pat, after %d card(s): hitting hard 20 should cost a lot (%+.3f)", seat + 1, pat, drawn, h20.gap());
+            }
+    RCHECK(cannotBust >= 10, "too few cannot-bust situations to check (%d)", cannotBust);
+    // Unreachable combinations must stay empty: nobody holds hard 4 after taking a card.
+    RCHECK(v.byPat(0, 0, 1, false, 4).n == 0 && v.byPat(2, 1, 2, false, 5).n == 0, "impossible totals after a hit must not appear");
+    BJActionAudit good = bjAfterHitAudit(v);
+    RCHECK(good.decided >= 250 && good.disagree == 0, "shipped chart, after a card: %d decided, plays the worse action in %d:\n%s", good.decided,
+           good.disagree, good.detail.c_str());
+    BJPolicy naive;
+    BJAfterHitValues nv;
+    bjAfterHitValues(naive, 3, N, 4, 2, nv);
+    BJActionAudit bad = bjAfterHitAudit(nv);
+    RCHECK(bad.disagree >= 10, "the rule-of-thumb chart should be caught out after a card too (only %d disagreements)", bad.disagree);
+    printf("    shipped chart: %d situations decided, %d disagreements; rule of thumb: %d disagreements\n", good.decided, good.disagree,
+           bad.disagree);
+}
+
 int runRuleTests() {
     testShares();
     testPlayOut();
@@ -558,6 +606,7 @@ int runRuleTests() {
     testSymmetry(havePol ? &pol : nullptr);
     if (havePol) testSolverShowdown();
     if (havePol) testActionValues(pol);
+    if (havePol) testAfterHit(pol);
     return ruleFailures;
 }
 
