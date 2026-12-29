@@ -1,0 +1,71 @@
+// The reference library: precomputed answers the solver checks before computing anything live.
+//
+// On disk it is a folder with a manifest.json and the files it lists.  Every entry records what it
+// is, which rules and algorithm version produced it, the exact command, its parameters, how
+// accurate it is, when and from which commit.  An entry is only used when
+//   * its rules version is the one this build plays (RULES_VERSION),
+//   * its algorithm version is the current one for its kind,
+//   * its file is present and has the recorded hash, and
+//   * every file it was computed from (for example the hit/stand policy) still has the hash it
+//     had at build time.
+// Anything else is reported as stale and the caller computes the answer live instead.
+#pragma once
+#include "common.h"
+#include "json.h"
+#include "solver.h"
+#include <string>
+#include <vector>
+
+namespace sg {
+
+// Bump when a house rule changes (card split, hit/stand order, payouts): every entry goes stale.
+static const char* const RULES_VERSION = "house-1";
+// Bump the one whose algorithm, abstraction or file format changes.
+static const char* const ALGO_SOLVE = "mccfr-buckets-1";  // betting solves (SGSOLV2 files)
+static const char* const ALGO_BJ_EV = "bj-ev-1";          // measured hit/stand values (TSV)
+static const char* const ALGO_HAND_RANK = "hand-rank-1";  // starting-hand rankings (TSV)
+// Current algorithm version for an entry kind, or "" if this build does not know the kind.
+const char* algoVersion(const std::string& kind);
+
+// "fnv1a64:<16 hex digits>" of a file's bytes.  Returns false if it cannot be read.
+bool fileHash(const std::string& path, std::string& out);
+
+// ---- Suit relabelling: a solve for Th9h2c also answers Ts9s2d ----
+// The smallest sorted flop among the 24 suit relabellings.  Two flops are the same spot exactly
+// when their canonical forms are equal.
+void canonicalFlop(const Card* flop, Card* out);
+// Finds a relabelling `perm` (old suit -> new suit) that turns `from` into `to` as a set of cards.
+bool suitMapBetween(const Card* from, const Card* to, int perm[4]);
+inline Card mapSuit(Card c, const int* perm) { return (Card)((c & ~3) | perm[c & 3]); }
+
+struct LibEntry {
+    std::string id, kind, file, rules, algo, date, commit, generatedBy, hash;
+    JVal params, accuracy;
+    std::vector<std::pair<std::string, std::string>> depends;  // path (relative to the library) -> hash
+};
+
+class Library {
+public:
+    std::string dir;
+    int format = 0;
+    std::vector<LibEntry> entries;
+
+    // Reads <dir>/manifest.json.  Returns false with a message if it is missing or malformed.
+    bool open(const std::string& dir, std::string* err);
+    std::string path(const LibEntry& e) const { return dir + "/" + e.file; }
+    // "" if the entry may be used, otherwise why not.
+    std::string problem(const LibEntry& e) const;
+
+    // First usable entry of a kind whose params contain every (key, value) in `want`.
+    // Stale candidates are described in *skipped.
+    const LibEntry* find(const std::string& kind, const std::vector<std::pair<std::string, std::string>>& want,
+                         std::string* skipped = nullptr) const;
+    // A stored solve for the same game, table size, stacks and bet sizes on the same flop up to a
+    // suit relabelling.  perm maps the caller's suits to the stored solve's suits.
+    const LibEntry* findSolve(const SolveSpec& want, int perm[4], std::string* skipped = nullptr) const;
+};
+
+// Reads a `sgs bj-ev --tsv` file back into one table per player count (index = players).
+bool readBjEvTsv(const std::string& path, std::vector<BJActionValues>& byPlayers, std::string* err);
+
+}  // namespace sg

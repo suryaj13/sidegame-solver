@@ -53,10 +53,16 @@ public:
     void simulate(const std::vector<float>* const* seatProb, const bool* purify, uint64_t iters, uint64_t seed,
                   double* ev, int threads = 1) const;
 
-    bool save(const Strategy& st, const std::string& path) const;
+    // compact = true writes 8-bit probabilities (each row rounded to steps of 1/255 that still sum
+    // to one) and 16-bit log-scale row weights, about a third of the size of the 32-bit format.
+    // load() reads both.
+    bool save(const Strategy& st, const std::string& path, bool compact = true) const;
     static bool loadSpec(const std::string& path, SolveSpec& spec);
     bool load(Strategy& st, const std::string& path) const;
 
+    // The hand group a four-card hand falls in on a street (0 flop, 1 turn, 2 river), or -1 if the
+    // hand shares a card with the board or the turn / river needed for that street is not given.
+    int handBucket(int street, const std::vector<Card>& hand, int turn, int river) const;
     std::string bucketLabel(int street, int bucket) const;
     // Describes one decision point.  Hand/turn/river are optional (-1 / empty).
     std::string describeNode(const Strategy& st, int node, const std::vector<Card>& hand, int turn, int river) const;
