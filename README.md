@@ -117,6 +117,8 @@ Each check compares the fast code with something computed a second, slower way.
 | PLO / blackjack card split | Brute force on 200,000 random rivers: the locked pair makes the best PLO hand and the blackjack hand is the other two cards |
 | Hit/stand charts | Measured stand and hit values at 3 players: no decided situation where the chart plays the worse action, and the same referee catches the rule of thumb |
 | Reference library | Manifest reader on good and broken input; every staleness rule; all 22,100 flops reduce to the 1,755 distinct ones under suit renaming; every shipped entry is usable; stored hit/stand values match a fresh measurement |
+| Starting hands | 169 / 1,755 / 16,432 distinct two-, three- and four-card hands; aces rank first in hold'em at the known 85%; the table is identical on 1 and 2 threads |
+| Hand groups | Groups for T♠ 9♠ 2♦ are exactly the groups for T♥ 9♥ 2♣ with suits renamed, on flop, turn and river |
 | Betting tree | Chips conserved, folded players never act |
 | Betting solver | Learns a heads-up pot; the best-response checker separates solved play from random play; a checked-down 3-way split-game pot pays what the equity calculator says |
 
@@ -195,6 +197,10 @@ hand, and the betting solver does not cover pineapple yet.
 ./sgs bj-check --players 2-6                       # best-response check
 ```
 
+Under each seat's chart, `bj-chart` lists the mixed cells that are really a rule about the players who drew.
+Example, last to act of three with hard 18 after one player stood pat and one drew: stand if the drawer took
+two or more cards, hit if they took exactly one.
+
 ### `sgs bj-ev`
 
 ```
@@ -215,6 +221,20 @@ standing and by taking a card, for every fresh two-card hand in every seat and s
 The printed tables sum over one detail the strategy does use: whether an earlier player who drew took exactly
 one card or more. `--tsv file` writes every situation with that detail, the two values and their standard
 error.
+
+### `sgs rank-hands`
+
+```
+./sgs rank-hands --game plojack --players 6 --samples 20000 --out library/rank_plojack_6p.tsv
+./sgs advise --hand AhKhTsTd --game plojack --players 6
+```
+
+Ranks every distinct starting hand of a game (16,432 for four cards once suits are interchangeable) by its
+share of the pot against random hands with all five board cards to come; the split game also reports the PLO
+half and the blackjack half. The table does not depend on the thread count. `sgs advise --hand ...` without a
+flop reads the library table for that game and table size, or samples the one hand live if there is none.
+
+Nobody folds in these numbers, so they say how a hand does when the pot is checked down, not how it plays.
 
 ### `sgs solve`
 
@@ -338,6 +358,7 @@ src/abstraction.*   hand buckets for one flop
 src/tree.*          pot-limit betting tree
 src/solver.*        MCCFR, simulation, files, reports
 src/solve_cmd.cpp   solve / query / check commands
+src/handrank.*      starting-hand classes and rankings
 src/library.*       reference library: manifest, staleness, suit-relabelled lookup
 src/advise_cmd.cpp  advise / library commands
 src/json.*          small JSON reader for the manifest

@@ -11,7 +11,7 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] Hit/stand charts refereed by measured action values (`sgs bj-ev`) and by an independent Python implementation
 - [x] Betting solver showdown agrees with the equity calculator in a checked-down split-game pot
 - [ ] Betting solver against an exact solution on a tiny game (few cards, one street) to test the MCCFR itself
-- [ ] Suit symmetry of the hand buckets: a relabelled flop must give the relabelled buckets
+- [x] Suit symmetry of the hand buckets: a relabelled flop gives exactly the relabelled buckets (self-test 18)
 - [ ] Seat-order symmetry of the hit/stand trainer (`--bj-first left` against relabelled seats)
 - [ ] House-rule questions (see README, "Three things were assumed"): hit/stand order after the button, tied PLO pairs, pineapple discard
 
@@ -37,6 +37,8 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
   - four-handed and up: a four-handed solve takes 60M deals; not started
 - [x] Smaller solve files: 8-bit probabilities and 16-bit log-scale row weights, about a third of the 32-bit size
 - [ ] PLO4 and pineapple equity and hand-strength tables, starting-hand rankings per game
+  - done: starting-hand rankings (`sgs rank-hands`) for PLO4 and the split game, 3 and 6 players
+  - not done: pineapple (waiting on the discard rule), per-flop hand-strength tables
 - [ ] Hit/stand tables by players left to act for non-random showdown ranges
 
 ## Usability

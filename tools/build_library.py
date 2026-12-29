@@ -36,6 +36,9 @@ BJ_EV_DEALS = 20_000_000
 SOLVE_DEALS = 20_000_000
 CHECK_DEALS = 20_000_000
 CHECK_SIM = 4_000_000
+RANK_SAMPLES = 20_000
+# Starting-hand rankings: (game, players).  Bomb pots are multiway, so the big tables matter most.
+RANKS = [("plojack", 3), ("plojack", 6), ("plo4", 3), ("plo4", 6)]
 
 # Flops to solve three-handed in both games, most common textures first.  Th9h2c (two-tone,
 # connected) already ships in out/.
@@ -65,7 +68,7 @@ def versions():
         if not m:
             sys.exit("cannot find %s in src/library.h" % name)
         return m.group(1)
-    return grab("RULES_VERSION"), {"solve": grab("ALGO_SOLVE"), "bj-ev": grab("ALGO_BJ_EV")}
+    return grab("RULES_VERSION"), {"solve": grab("ALGO_SOLVE"), "bj-ev": grab("ALGO_BJ_EV"), "hand-rank": grab("ALGO_HAND_RANK")}
 
 
 def file_hash(path):
@@ -117,6 +120,16 @@ def plan():
                        "deals": 60_000_000 if players == 4 else 20_000_000, "threads": 2, "reproducible": False},
             "depends": [POLICY] if game == "plojack" else [],
             "cmd": cmd.split(),
+        })
+    for game, n in RANKS:
+        rel = "rank_%s_%dp.tsv" % (game, n)
+        entries.append({
+            "id": "rank-%s-%dp" % (game, n), "kind": "hand-rank", "file": rel,
+            "what": "Every distinct %s starting hand ranked by its share of the pot against %d random hands" % (game, n - 1),
+            "params": {"game": game, "players": n, "samples_per_hand": RANK_SAMPLES, "seed": 1},
+            "depends": [POLICY] if game == "plojack" else [],
+            "cmd": ["./sgs", "rank-hands", "--game", game, "--players", str(n), "--samples", str(RANK_SAMPLES), "--seed", "1",
+                    "--threads", "2", "--out", "library/" + rel],
         })
     for game in ("plo4", "plojack"):
         for flop, texture in FLOPS:
@@ -188,6 +201,10 @@ def measure(spec, output):
                 "chart_disagrees": int(m.group(3)), "too_close_to_call": int(m.group(4)),
                 "largest_gap_se_in_situations_with_10000_deals": max(float(r[10]) for r in rows if float(r[6]) >= 10000),
                 "unit": "share of the blackjack half"}
+    if spec["kind"] == "hand-rank":
+        rows = [r.split("\t") for r in open(path).read().splitlines()[1:]]
+        return {"hands": len(rows), "largest_se": max(float(r[3]) for r in rows), "unit": "share of the pot",
+                "note": "se is the binomial bound sqrt(p(1-p)/samples), slightly pessimistic for split pots"}
     chk = run(["./sgs", "check", "--solve", "library/" + spec["file"], "--iters", str(CHECK_DEALS), "--sim", str(CHECK_SIM),
                "--threads", "2"])
     acc = parse_check(chk)

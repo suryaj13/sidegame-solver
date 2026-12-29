@@ -2,6 +2,7 @@
 // suit relabelling, and the shipped library itself (every entry must be usable, and a sample of
 // its numbers must match a fresh computation).
 #include "library.h"
+#include "handrank.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -180,10 +181,104 @@ static void testShippedLibrary() {
            compared, worst);
 }
 
+// The suit-relabelled lookup rests on this: hand groups for Ts9s2d are exactly the groups for
+// Th9h2c with the suits renamed, on every street.
+static void testBucketSymmetry() {
+    printf("[18] hand groups under suit relabelling: Ts9s2d against Th9h2c\n");
+    std::vector<Card> a, b;
+    parseCards("Th9h2c", a);
+    parseCards("Ts9s2d", b);
+    Abstraction A, B;
+    A.build(a.data(), 2, 2);
+    B.build(b.data(), 2, 2);
+    int perm[4];
+    if (!suitMapBetween(b.data(), a.data(), perm)) { LCHECK(false, "no suit map"); return; }
+    Rng rng(1);
+    Card d[52];
+    for (int i = 0; i < 52; i++) d[i] = (Card)i;
+    long bad[3] = {0, 0, 0}, n = 0;
+    for (int it = 0; it < 150000; it++) {
+        dealFront(d, 52, 6, rng);
+        bool clash = false;
+        for (int i = 0; i < 6; i++) for (int j = 0; j < 3; j++) if (d[i] == b[j]) clash = true;
+        if (clash) continue;
+        Card h[4], hm[4];
+        for (int i = 0; i < 4; i++) { h[i] = d[i]; hm[i] = mapSuit(d[i], perm); }
+        const int t = d[4], r = d[5], tm = mapSuit(d[4], perm), rm = mapSuit(d[5], perm);
+        const uint32_t i1 = handIndex4Unsorted(h), i2 = handIndex4Unsorted(hm);
+        Card board[5] = {b[0], b[1], b[2], (Card)t, (Card)r};
+        Triples tri;
+        makeTriples(board, 5, tri);
+        const uint16_t rank = omahaRank(h, 4, tri);  // a hand's rank does not change when suits are renamed
+        n++;
+        if (B.flopB(i1) != A.flopB(i2)) bad[0]++;
+        if (B.turnB(t, i1) != A.turnB(tm, i2)) bad[1]++;
+        if (B.riverB(t, r, rank) != A.riverB(tm, rm, rank)) bad[2]++;
+    }
+    LCHECK(n > 100000 && bad[0] + bad[1] + bad[2] == 0, "of %ld hands, %ld flop, %ld turn and %ld river groups differ", n, bad[0], bad[1], bad[2]);
+    printf("    %ld random hand / turn / river combinations, no differences\n", n);
+}
+
+static void testHandRanks() {
+    printf("[17] starting-hand classes and rankings\n");
+    // Textbook counts of distinct starting hands once suits are interchangeable.
+    const int wantClasses[3] = {169, 1755, 16432}, wantCombos[3] = {1326, 22100, 270725};
+    for (int n = 2; n <= 4; n++) {
+        std::vector<HandClass> cls = handClasses(n);
+        long combos = 0;
+        for (const HandClass& c : cls) combos += c.combos;
+        LCHECK((int)cls.size() == wantClasses[n - 2] && combos == wantCombos[n - 2], "%d-card hands: %zu classes covering %ld hands", n, cls.size(), combos);
+    }
+    Rng rng(11);
+    Card d[52];
+    for (int i = 0; i < 52; i++) d[i] = (Card)i;
+    int bad = 0;
+    for (int it = 0; it < 2000; it++) {
+        dealFront(d, 52, 4, rng);
+        int perm[4] = {0, 1, 2, 3};
+        for (int i = 3; i > 0; i--) std::swap(perm[i], perm[rng.below((uint32_t)i + 1)]);
+        Card moved[4], a[4], b[4];
+        for (int i = 0; i < 4; i++) moved[i] = mapSuit(d[3 - i], perm);  // relabelled and reordered
+        canonicalHand(d, 4, a);
+        canonicalHand(moved, 4, b);
+        if (!std::equal(a, a + 4, b)) bad++;
+    }
+    LCHECK(bad == 0, "%d hands changed class when their suits were renamed", bad);
+
+    HandRankTable t1, t2;
+    buildHandRanks(HOLDEM, 2, 4000, 1, 1, nullptr, t1);
+    buildHandRanks(HOLDEM, 2, 4000, 1, 2, nullptr, t2);
+    LCHECK(handRankTsv(t1) == handRankTsv(t2), "the table must not depend on the thread count");
+    LCHECK(t1.rows.size() == 169, "169 hold'em hands");
+    if (t1.rows.size() != 169) return;
+    auto hand = [](const char* s) { std::vector<Card> c; parseCards(s, c); return c; };
+    const HandRankRow* aa = t1.find(hand("AsAh").data(), 2);
+    const HandRankRow* low = t1.find(hand("7h2c").data(), 2);
+    LCHECK(aa && aa == &t1.rows[0] && std::fabs(aa->equity - 0.852) < 0.02, "aces are the best hold'em hand at about 85%% (%.3f)", aa ? aa->equity : -1);
+    LCHECK(aa && aa->cls.combos == 6 && std::fabs(aa->beats - (1 - 6.0 / 1326)) < 1e-9, "aces beat every other hand");
+    LCHECK(low && low->cls.combos == 12 && std::fabs(low->equity - 0.346) < 0.025, "7-2 offsuit is about 35%% (%.3f)", low ? low->equity : -1);
+    bool ordered = true;
+    for (size_t i = 1; i < t1.rows.size(); i++)
+        if (t1.rows[i].equity > t1.rows[i - 1].equity || t1.rows[i].beats > t1.rows[i - 1].beats) ordered = false;
+    LCHECK(ordered && t1.rows.back().beats == 0, "rows are sorted best first");
+    const std::string path = "/tmp/sgs-ranktest-" + std::to_string((long)getpid()) + ".tsv";
+    writeFile(path, handRankTsv(t1));
+    HandRankTable back;
+    std::string err;
+    LCHECK(readHandRankTsv(path, back, &err) && back.rows.size() == 169, "ranking table round trip: %s", err.c_str());
+    const HandRankRow* aa2 = back.find(hand("AdAc").data(), 2);
+    LCHECK(aa2 && aa && std::fabs(aa2->equity - aa->equity) < 1e-4, "lookup after reading back");
+    writeFile(path, "hand\tcombos\tequity\tse\tbeats\nAcAd\tsix\n");
+    LCHECK(!readHandRankTsv(path, back, &err) && err.find("line 2") != std::string::npos, "a broken row must be reported (%s)", err.c_str());
+    unlink(path.c_str());
+}
+
 int runLibraryTests() {
     testJsonAndManifest();
     testSuitMaps();
+    testHandRanks();
     testShippedLibrary();
+    testBucketSymmetry();
     return libFailures;
 }
 

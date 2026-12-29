@@ -3,6 +3,7 @@
 #include "eval.h"
 #include "equity.h"
 #include "bj.h"
+#include "handrank.h"
 #include <cstdio>
 #include <chrono>
 #include <fstream>
@@ -33,12 +34,14 @@ static int usage() {
         "  sgs bj-chart [--players 3] [--policy data/bj_policy.bin] [--json out.json]\n"
         "  sgs bj-check [--players 3] [--policy ...] [--iters 4000000]   best-response check\n"
         "  sgs bj-ev    [--players 3] [--iters 4000000] [--tsv out.tsv]    measured gain from hitting, per situation\n"
+        "  sgs rank-hands [--game plo4|plojack|holdem|pineapple] [--players 3] [--samples 20000] [--out file.tsv]\n"
         "  sgs solve    --flop Th9h2c [--game plo4|plojack] [--players 3] [--stack 20] [--iters 20000000]\n"
         "               [--out out/solve.bin]            (see README for all options)\n"
         "  sgs query    --solve out/solve.bin [--path \"\"] [--hand AsKsQdJd] [--turn 5c] [--river 2d]\n"
         "  sgs check    --solve out/solve.bin [--iters 4000000]            best-response check\n"
         "  sgs advise   --flop Th9h2c [--hand AhKhQsJs] [--path x/b50] ...  what do I do here? (library first, live otherwise)\n"
         "  sgs advise   --bj --players 4 --seat 2 --pat 1 --total 16        hit or stand?\n"
+        "  sgs advise   --hand AhKhTsTd [--game plojack] [--players 4]       how good is this starting hand?\n"
         "  sgs library  [--verbose]                                          list the reference library and what is stale\n"
         "  sgs selftest\n\n"
         "Every command uses all CPU cores by default; pass --threads N to change that.\n");
@@ -200,6 +203,42 @@ static int cmdBjEv(const Args& a) {
     return a.has("strict") && disagreements ? 2 : 0;
 }
 
+// Ranks every starting hand of a game by its share of the pot against random hands.
+static int cmdRankHands(const Args& a) {
+    Game game;
+    if (!parseGame(a.str("game", "plo4"), game)) { printf("unknown game\n"); return 1; }
+    if (holeCards(game) > 4) { printf("rank-hands covers holdem, pineapple, plo4 and plojack\n"); return 1; }
+    const int players = (int)a.integer("players", 3);
+    if (players < 2 || players > (game == PLOJACK ? BJ_MAX_PLAYERS : 9)) { printf("--players must be 2 to %d for this game\n", game == PLOJACK ? BJ_MAX_PLAYERS : 9); return 1; }
+    const uint64_t samples = (uint64_t)a.num("samples", 20000);
+    if (samples < 100) { printf("--samples (per hand) must be at least 100\n"); return 1; }
+    BJPolicy pol;
+    if (game == PLOJACK && !pol.load(a.str("policy", DEFAULT_BJ))) { printf("cannot load hit/stand policy; run `sgs bj-train` first\n"); return 1; }
+    HandRankTable t;
+    double t0 = nowSec(), last = t0;
+    buildHandRanks(game, players, samples, (uint64_t)a.integer("seed", 1), threadArg(a), game == PLOJACK ? &pol : nullptr, t, [&](double frac) {
+        double now = nowSec();
+        if (now - last > 10) { last = now; printf("  %3.0f%%  (%.0fs)\n", 100 * frac, now - t0); fflush(stdout); }
+    });
+    printf("%s, %d players: %zu distinct starting hands, %llu samples each, %.1fs\n", gameName(game), players, t.rows.size(),
+           (unsigned long long)samples, nowSec() - t0);
+    printf("  fair share %.2f%%.  Best and worst:\n", 100.0 / players);
+    for (size_t i = 0; i < t.rows.size(); i++) {
+        if (i == 10 && t.rows.size() > 15) { printf("  ...\n"); i = t.rows.size() - 5; }
+        const HandRankRow& r = t.rows[i];
+        printf("  %-10s %6.2f%%", cardsStr(r.cls.cards, r.cls.n).c_str(), 100 * r.equity);
+        if (game == PLOJACK) printf("   PLO half %6.2f%%   blackjack half %6.2f%%", 100 * r.part[0], 100 * r.part[1]);
+        printf("\n");
+    }
+    if (a.has("out")) {
+        std::ofstream f(a.str("out"));
+        if (!f) { printf("cannot write %s\n", a.str("out").c_str()); return 1; }
+        f << handRankTsv(t);
+        printf("wrote %s\n", a.str("out").c_str());
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) return usage();
     std::string cmd = argv[1];
@@ -211,6 +250,7 @@ int main(int argc, char** argv) {
     if (cmd == "bj-chart") return cmdBjChart(a);
     if (cmd == "bj-check") return cmdBjCheck(a);
     if (cmd == "bj-ev") return cmdBjEv(a);
+    if (cmd == "rank-hands") return cmdRankHands(a);
     if (cmd == "solve") return cmdSolve(a);
     if (cmd == "query") return cmdQuery(a);
     if (cmd == "check") return cmdCheck(a);

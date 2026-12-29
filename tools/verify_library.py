@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Independent check of the library's hit/stand tables.
+"""Independent check of the library's hit/stand tables and starting-hand rankings.
 
-    python3 tools/verify_library.py                 # 2 and 3 players, about two minutes
+    python3 tools/verify_library.py                 # a few minutes
     python3 tools/verify_library.py --players 2 --deals 400000
 
 This is a second implementation of the blackjack split game, written from the house rules and
@@ -11,8 +11,9 @@ payouts.  The only thing it takes from the solver is the trained chart (data/bj_
 because the question is "given everyone plays this chart, what is hitting worth?".
 
 It measures the value of standing and of hitting for every fresh two-card hand and compares the
-gap with the library row for the same situation.  Exit status 1 if any situation differs by more
-than 4.5 combined standard errors.
+gap with the library row for the same situation.  It also re-samples a spread of starting hands
+(best, quartiles, worst, one at random) from the ranking tables.  Exit status 1 if anything
+differs by more than 4.5 combined standard errors.
 """
 import argparse
 import math
@@ -109,7 +110,7 @@ PAIRS = [((0, 1), (2, 3)), ((0, 2), (1, 3)), ((0, 3), (1, 2)), ((1, 2), (0, 3)),
 
 
 def split(hand, triples):
-    """The blackjack cards left after locking the pair that makes the best PLO hand."""
+    """(best PLO strength, the blackjack cards left after locking the pair that makes it)."""
     best, best_left, best_pref = None, None, -1
     for (i, j), (k, m) in PAIRS:
         a, b = hand[i], hand[j]
@@ -121,7 +122,7 @@ def split(hand, triples):
             p = start_pref(left)
             if p > best_pref:
                 best_left, best_pref = left, p
-    return best_left
+    return best, best_left
 
 
 class Chart:
@@ -183,7 +184,7 @@ def measure(chart, n, deals, seed):
         rng.shuffle(deck)
         board = deck[4 * n:4 * n + 5]
         triples = [tuple(t) for t in combinations(board, 3)]
-        starts = [split(deck[4 * p:4 * p + 4], triples) for p in range(n)]
+        starts = [split(deck[4 * p:4 * p + 4], triples)[1] for p in range(n)]
         stub = deck[4 * n + 5:]
         cursor = pat = one = 0
         finals = []
@@ -214,12 +215,75 @@ def read_library(n):
     return rows
 
 
+def parse_hand(text):
+    return tuple("23456789TJQKA".index(text[i]) * 4 + "cdhs".index(text[i + 1]) for i in range(0, len(text), 2))
+
+
+def hand_equity(chart, game, players, hand, deals, rng):
+    """(mean, standard error) of the hand's share of the pot against random hands, sampled here.
+
+    Seat 0 holds the hand.  In the split game the button (last seat) hits or stands first, then
+    seats in order, which is how the solver's equity calculator seats a known hand.
+    """
+    rest = [c for c in range(52) if c not in hand]
+    total = total2 = 0.0
+    for _ in range(deals):
+        rng.shuffle(rest)
+        hands = [hand] + [tuple(rest[4 * p:4 * p + 4]) for p in range(players - 1)]
+        at = 4 * (players - 1)
+        triples = [tuple(t) for t in combinations(rest[at:at + 5], 3)]
+        stub = rest[at + 5:]
+        splits = [split(h, triples) for h in hands]
+        best = max(s[0] for s in splits)
+        x = (1.0 / sum(1 for s in splits if s[0] == best)) if splits[0][0] == best else 0.0
+        if game == "plojack":
+            order = [players - 1] + list(range(players - 1))
+            cursor = pat = one = 0
+            finals = []
+            for i, seat in enumerate(order):
+                f, cursor, pat, one = play_seat(chart, rng, players, i, splits[seat][1], 0, stub, cursor, pat, one)
+                finals.append(f)
+            x = 0.5 * x + 0.5 * share(finals, order.index(0))
+        total += x
+        total2 += x * x
+    mean = total / deals
+    return mean, math.sqrt(max(total2 / deals - mean * mean, 0.0) / deals)
+
+
+def check_ranks(chart, game, players, deals, seed):
+    """Re-samples a spread of hands from a starting-hand ranking table.  Returns True if all agree."""
+    path = os.path.join(ROOT, "library", "rank_%s_%dp.tsv" % (game, players))
+    if not os.path.exists(path):
+        print("%s %d players: no ranking table in the library, skipped" % (game, players))
+        return True
+    with open(path) as f:
+        header = f.readline().rstrip("\n").split("\t")
+        rows = [dict(zip(header, line.rstrip("\n").split("\t"))) for line in f]
+    rng = random.Random(seed)
+    picks = sorted({0, len(rows) // 4, len(rows) // 2, 3 * len(rows) // 4, len(rows) - 1, rng.randrange(len(rows))})
+    ok, worst = True, 0.0
+    for i in picks:
+        row = rows[i]
+        mean, se = hand_equity(chart, game, players, parse_hand(row["hand"]), deals, rng)
+        z = abs(mean - float(row["equity"])) / math.sqrt(se * se + float(row["se"]) ** 2 + 1e-12)
+        worst = max(worst, z)
+        flag = "" if z <= 4.5 else "   MISMATCH"
+        ok = ok and z <= 4.5
+        print("  rank %5d  %s  library %.4f  here %.4f +/- %.4f  (%.2f standard errors)%s"
+              % (i + 1, row["hand"], float(row["equity"]), mean, se, z, flag))
+    print("%s %d players: %d hands re-sampled with %d deals each, largest difference %.2f standard errors"
+          % (game, players, len(picks), deals, worst))
+    return ok
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--players", default="2,3", help="comma-separated table sizes to check (2 to 6)")
     ap.add_argument("--deals", type=int, default=250000, help="Python deals per table size")
     ap.add_argument("--seed", type=int, default=2026)
     ap.add_argument("--min-count", type=int, default=3000, help="compare situations seen at least this often here")
+    ap.add_argument("--ranks", default="plojack:3,plo4:3", help="starting-hand tables to spot-check, game:players,... ('' for none)")
+    ap.add_argument("--rank-deals", type=int, default=20000, help="Python deals per re-sampled starting hand")
     args = ap.parse_args()
     chart = Chart(os.path.join(ROOT, "data", "bj_policy.bin"))
     failed = False
@@ -250,7 +314,11 @@ def main():
                   % (key[0] + 1, key[1], key[2], "soft" if key[3] else "hard", key[4], gap, want, z))
         if bad or compared == 0:
             failed = True
-    print("FAILED" if failed else "library hit/stand tables agree with the independent implementation")
+    for item in [x for x in args.ranks.split(",") if x]:
+        game, n = item.split(":")
+        if not check_ranks(chart, game, int(n), args.rank_deals, args.seed):
+            failed = True
+    print("FAILED" if failed else "library tables agree with the independent implementation")
     sys.exit(1 if failed else 0)
 
 
