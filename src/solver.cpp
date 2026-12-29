@@ -549,6 +549,26 @@ bool Engine::load(Strategy& st, const std::string& path) const {
     return ok;
 }
 
+double Engine::rowDisagreement(const Strategy& a, const Strategy& b, int node, int bucket) const {
+    const Node& nd = tree.nodes[(size_t)node];
+    const uint64_t off = nd.offset + (uint64_t)bucket * nd.nact;
+    double d = 0;
+    for (int k = 0; k < nd.nact; k++) d += std::fabs((double)a.prob[off + k] - (double)b.prob[off + k]);
+    return 0.5 * d;
+}
+
+double Engine::disagreement(const Strategy& a, const Strategy& b, int node) const {
+    const Node& nd = tree.nodes[(size_t)node];
+    if (nd.type != DECISION) return -1;
+    double wsum = 0, dsum = 0;
+    for (int bk = 0; bk < nb[nd.street]; bk++) {
+        const double w = a.rowWeight[rowBase[(size_t)node] + bk];
+        wsum += w;
+        dsum += w * rowDisagreement(a, b, node, bk);
+    }
+    return wsum > 0 ? dsum / wsum : -1;
+}
+
 // ------------------------------------------------------------------------------------------------
 // Reporting.
 std::string Engine::bucketLabel(int street, int b) const {

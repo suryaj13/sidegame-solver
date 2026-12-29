@@ -389,6 +389,36 @@ int runToyGameTests() {
         printf("    strategy numbers with default bets (PLO4): 3 players %llu, 4 players %llu, 5 players %llu, 6 players %llu\n",
                (unsigned long long)numbers[3], (unsigned long long)numbers[4], (unsigned long long)numbers[5], (unsigned long long)numbers[6]);
     }
+
+    printf("[24] how differently two strategies play a spot\n");
+    {
+        ToyGame g = kuhn(2);
+        Engine e;
+        std::string err;
+        if (e.initToy(g, &err)) {
+            Strategy a, b;
+            a.prob = uniformProfile(e);
+            a.rowWeight.assign(e.rows, 0.f);
+            b = a;
+            const int root = 0, facingBet = e.tree.walk("allin");
+            const uint64_t r0 = e.rowBase[(size_t)root];
+            CHECK(e.disagreement(a, b, root) == -1, "a node the first strategy never reached has no answer");
+            a.rowWeight[r0] = 1;      // jack seen once
+            a.rowWeight[r0 + 1] = 3;  // queen three times, king never
+            CHECK(e.disagreement(a, b, root) == 0, "identical strategies differ by 0");
+            setRow(e, b.prob, "", 1, 1.0);  // b always bets the queen; a bets it half the time
+            CHECK(std::fabs(e.rowDisagreement(a, b, root, 1) - 0.5) < 1e-6 && e.rowDisagreement(a, b, root, 0) == 0, "one row: 50%% against 100%% is 0.5");
+            CHECK(std::fabs(e.disagreement(a, b, root) - 0.375) < 1e-6, "weighted over groups: 3/4 of the time a row that differs by 0.5 (%.4f)",
+                  e.disagreement(a, b, root));
+            setRow(e, a.prob, "", 1, 0.0);  // now a never bets it
+            CHECK(std::fabs(e.rowDisagreement(a, b, root, 1) - 1.0) < 1e-6, "never against always is 1");
+            setRow(e, b.prob, "", 2, 1.0);  // a group `a` never saw must not count
+            CHECK(std::fabs(e.disagreement(a, b, root) - 0.75) < 1e-6, "unseen groups carry no weight (%.4f)", e.disagreement(a, b, root));
+            CHECK(e.disagreement(a, b, facingBet) == -1, "another node with no weight has no answer");
+            int showdown = e.tree.walk("allin/c");
+            CHECK(e.tree.nodes[(size_t)showdown].type == SHOWDOWN && e.disagreement(a, b, showdown) == -1, "a finished hand has no answer");
+        } else CHECK(false, "toy init: %s", err.c_str());
+    }
     return failures;
 }
 

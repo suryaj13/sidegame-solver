@@ -100,6 +100,16 @@ public:
     static bool loadSpec(const std::string& path, SolveSpec& spec);
     bool load(Strategy& st, const std::string& path) const;
 
+    // How differently two strategies play one decision point: for each hand group, the share of
+    // the time they would act differently (half the summed absolute difference of the action
+    // probabilities, 0 = identical, 1 = never the same action), averaged over the groups by how
+    // often `a` saw each one there.  Returns -1 if `a` never reached the node.  Two solves of the
+    // same spot from different random deals differ only by sampling noise, so this says how far
+    // to trust either of them.
+    double disagreement(const Strategy& a, const Strategy& b, int node) const;
+    // The same number for a single hand group.
+    double rowDisagreement(const Strategy& a, const Strategy& b, int node, int bucket) const;
+
     // The hand group a four-card hand falls in on a street (0 flop, 1 turn, 2 river), or -1 if the
     // hand shares a card with the board or the turn / river needed for that street is not given.
     int handBucket(int street, const std::vector<Card>& hand, int turn, int river) const;

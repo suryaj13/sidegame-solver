@@ -3,6 +3,7 @@
 // advise looks the spot up in the reference library first and only computes live when the library
 // has nothing usable.  Either way it says where the answer came from and how approximate it is.
 #include "args.h"
+#include <thread>
 #include "library.h"
 #include "handrank.h"
 #include <chrono>
@@ -170,6 +171,11 @@ static int adviseHand(const Args& a, const Library* lib) {
 }
 
 // ---- betting ----
+// Plain words for how far two independent solves disagree (share of the time they act differently).
+const char* stabilityWord(double d) {
+    return d <= 0.10 ? "they agree" : d <= 0.25 ? "they roughly agree" : "they disagree: a close or under-sampled spot";
+}
+
 static int adviseBetting(const Args& a, const Library* lib) {
     SolveSpec want;
     std::string err;
@@ -197,7 +203,8 @@ static int adviseBetting(const Args& a, const Library* lib) {
     const LibEntry* e = lib ? lib->findSolve(want, perm, &skipped) : nullptr;
     printf("%s", skipped.c_str());
     Engine eng;
-    Strategy st;
+    Strategy st, second;  // `second`: the same spot solved again from other deals (live answers only)
+    bool haveSecond = false;
     SolveSpec spec = want;
     if (e && !Engine::loadSpec(lib->path(*e), spec)) e = nullptr;
     if (!eng.init(spec, a.str("cache", ""), a.str("policy", "data/bj_policy.bin"), threadArg(a), &err, false)) { printf("error: %s\n", err.c_str()); return 1; }
@@ -227,11 +234,19 @@ static int adviseBetting(const Args& a, const Library* lib) {
         if (iters < 1000) { printf("--live-iters must be at least 1000\n"); return 1; }
         printf("not in the library: solving %s live (%llu deals) ...\n", cardsStr(want.flop, 3).c_str(), (unsigned long long)iters);
         fflush(stdout);
-        Tables t;
+        // Two independent solves side by side, from different random deals.  The first is the
+        // answer; the second shows how much of it is sampling noise.
+        Tables t, t2;
         eng.allocate(t);
+        eng.allocate(t2);
         const double t0 = nowSec();
-        eng.train(t, nullptr, -1, iters, threadArg(a), 1, 0.1, nullptr);
+        const int half = std::max(1, threadArg(a) / 2);
+        std::thread other([&] { eng.train(t2, nullptr, -1, iters, half, 2, 0.1, nullptr); });
+        eng.train(t, nullptr, -1, iters, half, 1, 0.1, nullptr);
+        other.join();
         st = eng.finish(t, iters);
+        second = eng.finish(t2, iters);
+        haveSecond = true;
         snprintf(buf, sizeof buf, "solved live in %.0fs: %llu deals, NOT checked for exploitability. Treat as a rough guide;\n"
                  "  the library solves use 10x the deals or more. `sgs solve` + `sgs check` gives a checked answer.",
                  nowSec() - t0, (unsigned long long)iters);
@@ -255,7 +270,20 @@ static int adviseBetting(const Args& a, const Library* lib) {
             for (int k = 0; k < nd.nact; k++) printf("%s %.0f%%%s", nd.label[k], 100 * p[k], k + 1 < nd.nact ? ", " : "");
             printf("   (most often: %s)\n", nd.label[top]);
             if (st.rowWeight[eng.rowBase[node] + b] <= 0) printf("   this hand group never reached this spot in training; the numbers above are a default, not advice\n");
+            if (haveSecond) {
+                const float* p2 = second.prob.data() + nd.offset + (uint64_t)b * nd.nact;
+                printf("   solved again from other deals: ");
+                for (int k = 0; k < nd.nact; k++) printf("%s %.0f%%%s", nd.label[k], 100 * p2[k], k + 1 < nd.nact ? ", " : "");
+                const double d = eng.rowDisagreement(st, second, node, b);
+                printf("   (%s)\n", stabilityWord(d));
+            }
         }
+    }
+    if (haveSecond && nd.type == DECISION) {
+        const double d = eng.disagreement(st, second, node);
+        if (d >= 0)
+            printf("\nstability: two independent solves of this spot act differently %.0f%% of the time here, averaged over hand groups (%s).\n"
+                   "  More deals (--live-iters) bring them together.\n", 100 * d, stabilityWord(d));
     }
     printf("\nsource: %s\n", source.c_str());
     printf("abstraction: %d hand groups on the flop and turn, %d on the river; hands in one group play the same.\n", eng.nb[0], eng.nb[2]);
