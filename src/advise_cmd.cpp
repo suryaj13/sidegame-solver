@@ -42,8 +42,37 @@ int cmdLibrary(const Args& a) {
 // ---- hit or stand ----
 static int adviseBj(const Args& a, const Library* lib) {
     const int n = (int)a.integer("players", 3), seat = (int)a.integer("seat", 1), pat = (int)a.integer("pat", 0);
-    const int one = a.has("one") ? (int)a.integer("one", 0) : -1, total = (int)a.integer("total", 0);
-    const bool soft = a.has("soft");
+    const int one = a.has("one") ? (int)a.integer("one", 0) : -1;
+    int total = (int)a.integer("total", 0);
+    bool soft = a.has("soft");
+    // With your four cards and the board the split is worked out for you.
+    std::string splitLines;
+    if (a.has("hand") || a.has("board")) {
+        std::vector<Card> hand, board;
+        const std::string boardText = a.has("board") ? a.str("board") : a.str("flop", "") + a.str("turn", "") + a.str("river", "");
+        if (a.has("total")) { printf("give either --total, or --hand with --board, not both\n"); return 1; }
+        if (!parseCards(a.str("hand", ""), hand) || hand.size() != 4) { printf("--hand needs your four different cards, e.g. --hand 5s6d9hKc\n"); return 1; }
+        if (!parseCards(boardText, board) || board.size() != 5) { printf("--board needs all five board cards, e.g. --board 6h7c8s9dQs\n"); return 1; }
+        for (Card h : hand)
+            for (Card b : board)
+                if (h == b) { printf("%s is both in your hand and on the board\n", cardStr(h).c_str()); return 1; }
+        initEval();
+        const SplitInfo sp = describeSplit(hand.data(), board.data());
+        total = sp.bj.total();
+        soft = sp.bj.soft();
+        char line[256];
+        snprintf(line, sizeof line, "Your cards %s on %s:\n  PLO hand: %s%s (%s).  Blackjack hand: %s%s = %s%d.\n", cardsStr(hand.data(), 4).c_str(),
+                 cardsStr(board.data(), 5).c_str(), cardStr(sp.plo[0]).c_str(), cardStr(sp.plo[1]).c_str(), rankCategory(sp.rank),
+                 cardStr(sp.bjCards[0]).c_str(), cardStr(sp.bjCards[1]).c_str(), soft && total < 21 ? "soft " : total < 21 ? "hard " : "", total);
+        splitLines = line;
+        if (sp.tied)
+            splitLines += "  Another two of your cards make the same PLO hand and would leave a different blackjack hand; this assumes\n"
+                          "  you keep the better one (an open house-rule question, see the README).\n";
+        if (total == 21) {
+            printf("%s  STAND: you have 21, the best possible total.\n", splitLines.c_str());
+            return 0;
+        }
+    }
     if (n < 2 || n > BJ_MAX_PLAYERS) { printf("--players must be 2 to 6 (players still in at showdown)\n"); return 1; }
     if (seat < 1 || seat > n) { printf("--seat is your place in the hit/stand order, 1 (the button, first) to %d\n", n); return 1; }
     if (pat < 0 || pat > seat - 1 || (one >= 0 && pat + one > seat - 1)) {
@@ -75,7 +104,7 @@ static int adviseBj(const Args& a, const Library* lib) {
         bjActionValues(pol, n, iters, 1, threadArg(a), v);
         source = "measured live just now (" + std::to_string(v.deals) + " deals); not in the library";
     }
-    printf("%s", skipped.c_str());
+    printf("%s%s", skipped.c_str(), splitLines.c_str());
     BJActionCell c = one >= 0 ? v.at(seat - 1, pat, one, soft, total) : v.byPat(seat - 1, pat, soft, total);
     printf("Blackjack half, %d players at showdown.  You act %d%s, %d of the %d before you stood pat", n, seat,
            seat == 1 ? "st" : seat == 2 ? "nd" : seat == 3 ? "rd" : "th", pat, seat - 1);
@@ -302,6 +331,7 @@ int cmdAdvise(const Args& a) {
                "  betting:      sgs advise --flop Th9h2c [--game plo4|plojack] [--players 3] [--hand AhKhQsJs]\n"
                "                           [--path x/b50] [--turn 5d] [--river 3h] [--stack 20] [--bets 50,100]\n"
                "  hit or stand: sgs advise --bj --players 4 --seat 2 --pat 1 --total 16 [--soft] [--one 0]\n"
+               "                sgs advise --bj --players 4 --seat 2 --pat 1 --hand 5s6d9hKc --board 6h7c8s9dQs\n"
                "  starting hand: sgs advise --hand AhKhTsTd [--game plojack] [--players 4]\n\n"
                "Looks in the reference library first (library/), computes live otherwise, and says which it did.\n");
         return 1;

@@ -192,7 +192,7 @@ static void testSplitHand() {
     Rng rng(2026);
     Card d[52];
     for (int i = 0; i < 52; i++) d[i] = (Card)i;
-    int bad = 0, choice = 0;
+    int bad = 0, choice = 0, badInfo = 0;
     const int N = 200000;
     for (int it = 0; it < N; it++) {
         dealFront(d, 52, 9, rng);
@@ -223,7 +223,14 @@ static void testSplitHand() {
         int total = bjTotalSlow({(Card)left[0], (Card)left[1]}, &soft);
         if (bj.total() != total || bj.soft() != soft) bad++;
         if (leftovers.size() > 1) choice++;
+        // The spelled-out split shown by `sgs advise --bj --hand ... --board ...` must say the same.
+        const SplitInfo info = describeSplit(h, board);
+        std::set<int> four = {info.plo[0], info.plo[1], info.bjCards[0], info.bjCards[1]}, mine(h, h + 4);
+        if (info.rank != want || four != mine || info.bj.total() != total || info.bj.soft() != soft ||
+            pairRankSlow((Card)info.plo[0], (Card)info.plo[1], board, 5) != want || info.tied != (leftovers.size() > 1))
+            badInfo++;
     }
+    RCHECK(badInfo == 0, "%d of %d spelled-out splits are wrong", badInfo, N);
     RCHECK(bad == 0, "%d of %d splits are wrong", bad, N);
     // How often the "which tied PLO pair do I lock" assumption matters at all.
     printf("    %d of %d river hands (%.2f%%) have tied best PLO pairs that leave different blackjack hands\n",
@@ -237,6 +244,26 @@ static void testSplitHand() {
     uint16_t r = splitHand(h.data(), t, bj, left);
     RCHECK(std::string(rankCategory(r)) == "straight", "broadway");
     RCHECK(bj.total() == 16 && bj.soft(), "keeps A-5 (soft 16) over K-5 or T-5 (got %s%d)", bj.soft() ? "soft " : "", bj.total());
+    // Hands worked out by hand.
+    auto split = [](const char* hand, const char* board) {
+        std::vector<Card> hc = cards(hand), bc = cards(board);
+        return describeSplit(hc.data(), bc.data());
+    };
+    auto pairIs = [](const int* got, const char* want) {
+        std::vector<Card> w = cards(want);
+        return (got[0] == w[0] && got[1] == w[1]) || (got[0] == w[1] && got[1] == w[0]);
+    };
+    SplitInfo a = split("AhKh7s5d", "Th9h2h5c3d");  // nut flush; the pair of fives is not the PLO hand
+    RCHECK(pairIs(a.plo, "AhKh") && pairIs(a.bjCards, "7s5d") && a.bj.total() == 12 && !a.bj.soft() && !a.tied, "A-K suited flush leaves 7-5 = hard 12");
+    SplitInfo b2 = split("AsKd7s5d", "Th9h2h5c3d");  // fives with an ace kicker: the ace is locked to PLO
+    RCHECK(pairIs(b2.plo, "As5d") && pairIs(b2.bjCards, "Kd7s") && b2.bj.total() == 17 && !b2.tied,
+           "a pair of fives with the ace kicker locks the ace: blackjack hand is K-7 = 17, not A-K");
+    SplitInfo c = split("5s6d9hKc", "6h7c8s9dQs");  // 5-6 and 5-9 both make the nine-high straight
+    RCHECK(c.tied && pairIs(c.plo, "5s6d") && pairIs(c.bjCards, "9hKc") && c.bj.total() == 19, "tied straights: keeps 9-K = 19 over 6-K = 16");
+    SplitInfo d2 = split("AsAd9c2h", "AhKsQdJc3s");  // AA for trips, or A-9?  Trip aces K-Q wins.
+    RCHECK(pairIs(d2.plo, "AsAd") && d2.bj.total() == 11 && !d2.bj.soft() && !d2.tied, "pocket aces make trips and leave 9-2 = 11");
+    SplitInfo e2 = split("AsTd9c9h", "9s9d4c4h2s");  // quads
+    RCHECK(pairIs(e2.plo, "9c9h") && e2.bj.total() == 21 && e2.bj.soft(), "pocket nines make quads and leave A-T = 21");
 }
 
 // Exact PLO4 equity by a plain double loop over turn and river.
