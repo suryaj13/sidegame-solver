@@ -39,8 +39,10 @@ WORKLOADS = [
     ("solve plojack 3-way Th9h2c", "deals/s", 2_000_000,
      ["solve", "--game", "plojack", "--flop", "Th9h2c", "--players", "3", "--iters", "2000000", "--seed", "1", "--out", "{tmp}/b.bin"],
      r"deals in ([0-9.]+)s"),
+    # --bets is spelled out: six players default to one bet size since 2026-12-29, and this workload
+    # must stay the two-size tree the history was recorded on.
     ("solve plo4 6-way Th9h2c", "deals/s", 500_000,
-     ["solve", "--flop", "Th9h2c", "--players", "6", "--iters", "500000", "--seed", "1", "--out", "{tmp}/c.bin"],
+     ["solve", "--flop", "Th9h2c", "--players", "6", "--bets", "50,100", "--iters", "500000", "--seed", "1", "--out", "{tmp}/c.bin"],
      r"deals in ([0-9.]+)s"),
 ]
 

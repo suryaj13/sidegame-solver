@@ -10,11 +10,39 @@
 
 namespace sg {
 
+// From this many players up, the command line defaults to one pot-sized bet per street (see
+// solveSpecFromArgs); below it, to half pot and pot.
+static const int BIG_TABLE_PLAYERS = 5;
+
 struct SolveSpec {
     Game game = PLO4;  // PLO4 or PLOJACK
     TreeConfig tree;
     Card flop[3] = {0, 0, 0};
     bool bjButtonFirst = true;  // PLOJACK: button hits/stands first, then seats in order
+};
+
+// A hand-made small game for testing the trainer against exact answers.  Every possible deal is listed
+// with its probability, the bucket each seat sees on each street and each seat's showdown rank, so the
+// whole game can also be solved by plain enumeration.  Payoffs are the PLO4 ones (best rank takes the pot).
+struct ToyDeal {
+    double prob = 0;
+    uint8_t bucket[3][MAX_PLAYERS] = {};
+    uint16_t rank[MAX_PLAYERS] = {};
+};
+struct ToyGame {
+    TreeConfig tree;
+    int nb[3] = {1, 1, 1};  // buckets per street
+    std::vector<ToyDeal> deals;
+};
+
+// What training reads at a node, packed into one cache line, with street-change nodes skipped
+// (`child` points straight at the next decision or terminal node).
+struct HotNode {
+    uint64_t offset;
+    int32_t child[MAX_ACTIONS];
+    uint8_t type, player, street, nact, alive;
+    float pot;
+    float contrib[MAX_PLAYERS];
 };
 
 struct Tables {
@@ -38,12 +66,24 @@ public:
     int nb[3] = {0, 0, 0};  // buckets per street
     uint64_t entries = 0, rows = 0;
     std::vector<uint64_t> rowBase;  // per node
+    std::vector<HotNode> hot;       // per node, for training
 
     // Builds the tree and the abstraction (cached on disk).  Returns false with a message on error.
     bool init(const SolveSpec& s, const std::string& cacheDir, const std::string& bjPolicyPath, int threads,
               std::string* err, bool verbose = true);
 
+    // Sets the engine up for a toy game instead of a real flop: same tree builder, trainer, simulator
+    // and tables, but deals are drawn from the list.  Returns false with a message on bad input.
+    bool initToy(const ToyGame& g, std::string* err);
+    std::vector<ToyDeal> toyDeals;  // empty for a real game
+    std::vector<double> toyCdf;
+
     void allocate(Tables& t) const;
+
+private:
+    void indexTree();  // strategy offsets, row numbers and the packed training nodes
+
+public:
     // Self-play when frozen == nullptr; otherwise only devSeat learns and everyone else plays `frozen`.
     void train(Tables& t, const std::vector<float>* frozen, int devSeat, uint64_t iters, int threads, uint64_t seed,
                double warmup, const std::function<void(double)>& progress) const;
@@ -53,12 +93,22 @@ public:
     void simulate(const std::vector<float>* const* seatProb, const bool* purify, uint64_t iters, uint64_t seed,
                   double* ev, int threads = 1) const;
 
-    // compact = true writes 8-bit probabilities (each row rounded to steps of 1/255 that still sum
-    // to one) and 16-bit log-scale row weights, about a third of the size of the 32-bit format.
-    // load() reads both.
+    // compact = true writes 16-bit log-scale row weights and 8-bit probabilities (each row rounded
+    // to steps of 1/255 that still sum to one), leaving out rows that were never seen in training:
+    // those read back as "every action equally often".  load() also reads the two older formats.
     bool save(const Strategy& st, const std::string& path, bool compact = true) const;
     static bool loadSpec(const std::string& path, SolveSpec& spec);
     bool load(Strategy& st, const std::string& path) const;
+
+    // How differently two strategies play one decision point: for each hand group, the share of
+    // the time they would act differently (half the summed absolute difference of the action
+    // probabilities, 0 = identical, 1 = never the same action), averaged over the groups by how
+    // often `a` saw each one there.  Returns -1 if `a` never reached the node.  Two solves of the
+    // same spot from different random deals differ only by sampling noise, so this says how far
+    // to trust either of them.
+    double disagreement(const Strategy& a, const Strategy& b, int node) const;
+    // The same number for a single hand group.
+    double rowDisagreement(const Strategy& a, const Strategy& b, int node, int bucket) const;
 
     // The hand group a four-card hand falls in on a street (0 flop, 1 turn, 2 river), or -1 if the
     // hand shares a card with the board or the turn / river needed for that street is not given.

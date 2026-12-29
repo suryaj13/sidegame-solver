@@ -3,6 +3,7 @@
 // advise looks the spot up in the reference library first and only computes live when the library
 // has nothing usable.  Either way it says where the answer came from and how approximate it is.
 #include "args.h"
+#include <thread>
 #include "library.h"
 #include "handrank.h"
 #include <chrono>
@@ -41,8 +42,43 @@ int cmdLibrary(const Args& a) {
 // ---- hit or stand ----
 static int adviseBj(const Args& a, const Library* lib) {
     const int n = (int)a.integer("players", 3), seat = (int)a.integer("seat", 1), pat = (int)a.integer("pat", 0);
-    const int one = a.has("one") ? (int)a.integer("one", 0) : -1, total = (int)a.integer("total", 0);
-    const bool soft = a.has("soft");
+    const int one = a.has("one") ? (int)a.integer("one", 0) : -1;
+    const int drawn = (int)a.integer("drawn", 0);  // cards you have already taken
+    if (drawn < 0 || drawn >= BJ_MAX_HITS) { printf("--drawn is how many cards you have already taken: 0 to %d\n", BJ_MAX_HITS - 1); return 1; }
+    if (drawn > 0 && (a.has("hand") || a.has("board"))) {
+        printf("with --drawn, give your current --total (and --soft if an ace still counts as 11)\n");
+        return 1;
+    }
+    int total = (int)a.integer("total", 0);
+    bool soft = a.has("soft");
+    // With your four cards and the board the split is worked out for you.
+    std::string splitLines;
+    if (a.has("hand") || a.has("board")) {
+        std::vector<Card> hand, board;
+        const std::string boardText = a.has("board") ? a.str("board") : a.str("flop", "") + a.str("turn", "") + a.str("river", "");
+        if (a.has("total")) { printf("give either --total, or --hand with --board, not both\n"); return 1; }
+        if (!parseCards(a.str("hand", ""), hand) || hand.size() != 4) { printf("--hand needs your four different cards, e.g. --hand 5s6d9hKc\n"); return 1; }
+        if (!parseCards(boardText, board) || board.size() != 5) { printf("--board needs all five board cards, e.g. --board 6h7c8s9dQs\n"); return 1; }
+        for (Card h : hand)
+            for (Card b : board)
+                if (h == b) { printf("%s is both in your hand and on the board\n", cardStr(h).c_str()); return 1; }
+        initEval();
+        const SplitInfo sp = describeSplit(hand.data(), board.data());
+        total = sp.bj.total();
+        soft = sp.bj.soft();
+        char line[256];
+        snprintf(line, sizeof line, "Your cards %s on %s:\n  PLO hand: %s%s (%s).  Blackjack hand: %s%s = %s%d.\n", cardsStr(hand.data(), 4).c_str(),
+                 cardsStr(board.data(), 5).c_str(), cardStr(sp.plo[0]).c_str(), cardStr(sp.plo[1]).c_str(), rankCategory(sp.rank),
+                 cardStr(sp.bjCards[0]).c_str(), cardStr(sp.bjCards[1]).c_str(), soft && total < 21 ? "soft " : total < 21 ? "hard " : "", total);
+        splitLines = line;
+        if (sp.tied)
+            splitLines += "  Another two of your cards make the same PLO hand and would leave a different blackjack hand; this assumes\n"
+                          "  you keep the better one (an open house-rule question, see the README).\n";
+        if (total == 21) {
+            printf("%s  STAND: you have 21, the best possible total.\n", splitLines.c_str());
+            return 0;
+        }
+    }
     if (n < 2 || n > BJ_MAX_PLAYERS) { printf("--players must be 2 to 6 (players still in at showdown)\n"); return 1; }
     if (seat < 1 || seat > n) { printf("--seat is your place in the hit/stand order, 1 (the button, first) to %d\n", n); return 1; }
     if (pat < 0 || pat > seat - 1 || (one >= 0 && pat + one > seat - 1)) {
@@ -50,13 +86,24 @@ static int adviseBj(const Args& a, const Library* lib) {
         return 1;
     }
     if (total < (soft ? 12 : 4) || total > 20) {
-        printf("--total is your two-card blackjack total: 4 to 20, or 12 to 20 with --soft.  (On 21 you just stand.)\n");
+        printf("--total is your blackjack total: 4 to 20, or 12 to 20 with --soft.  (On 21 you just stand; over 21 you are bust and say \"stand\".)\n");
         return 1;
     }
     std::string skipped, source;
     BJActionValues v;
-    const LibEntry* e = lib ? lib->find("bj-ev", {{"players", std::to_string(n)}}, &skipped) : nullptr;
-    if (e) {
+    BJAfterHitValues w;
+    const LibEntry* e = lib ? lib->find(drawn ? "bj-ev-hit" : "bj-ev", {{"players", std::to_string(n)}}, &skipped) : nullptr;
+    if (e && drawn) {
+        std::vector<BJAfterHitValues> all;
+        std::string err;
+        if (readBjAfterHitTsv(lib->path(*e), all, &err) && !all[(size_t)n].cell.empty()) {
+            w = all[(size_t)n];
+            source = "library entry " + e->id + " (" + e->params.text("deals") + " deals, built " + e->date + " at " + e->commit + ")";
+        } else {
+            skipped += "  skipped library entry " + e->id + ": " + err + "\n";
+            e = nullptr;
+        }
+    } else if (e) {
         std::vector<BJActionValues> all;
         std::string err;
         if (readBjEvTsv(lib->path(*e), all, &err) && !all[(size_t)n].cell.empty()) {
@@ -70,18 +117,29 @@ static int adviseBj(const Args& a, const Library* lib) {
     if (!e) {
         BJPolicy pol;
         if (!pol.load(a.str("policy", "data/bj_policy.bin"))) { printf("cannot load hit/stand policy; run `sgs bj-train` first\n"); return 1; }
-        const uint64_t iters = (uint64_t)a.num("live-iters", 2000000);
-        bjActionValues(pol, n, iters, 1, threadArg(a), v);
-        source = "measured live just now (" + std::to_string(v.deals) + " deals); not in the library";
+        const uint64_t iters = (uint64_t)a.num("live-iters", drawn ? 8000000 : 2000000);
+        if (iters < 1000) { printf("--live-iters must be at least 1000\n"); return 1; }
+        if (drawn) {
+            bjAfterHitValues(pol, n, iters, 1, threadArg(a), w);
+            source = "measured live just now (" + std::to_string(w.deals) + " deals); not in the library";
+        } else {
+            bjActionValues(pol, n, iters, 1, threadArg(a), v);
+            source = "measured live just now (" + std::to_string(v.deals) + " deals); not in the library";
+        }
     }
-    printf("%s", skipped.c_str());
-    BJActionCell c = one >= 0 ? v.at(seat - 1, pat, one, soft, total) : v.byPat(seat - 1, pat, soft, total);
+    printf("%s%s", skipped.c_str(), splitLines.c_str());
+    // One lookup for both tables: fresh hands (drawn == 0) and hands that already took cards.
+    auto cellAt = [&](int o) { return drawn ? w.at(seat - 1, pat, o, drawn, soft, total) : v.at(seat - 1, pat, o, soft, total); };
+    BJActionCell c = one >= 0 ? cellAt(one) : drawn ? w.byPat(seat - 1, pat, drawn, soft, total) : v.byPat(seat - 1, pat, soft, total);
     printf("Blackjack half, %d players at showdown.  You act %d%s, %d of the %d before you stood pat", n, seat,
            seat == 1 ? "st" : seat == 2 ? "nd" : seat == 3 ? "rd" : "th", pat, seat - 1);
     if (one >= 0) printf(", %d took exactly one card", one);
-    printf(".  You hold %s %d.\n", soft ? "soft" : "hard", total);
+    if (drawn) printf(".  You have taken %d card%s and hold %s %d.\n", drawn, drawn == 1 ? "" : "s", soft ? "soft" : "hard", total);
+    else printf(".  You hold %s %d.\n", soft ? "soft" : "hard", total);
     if (c.n < 50) {
-        printf("  This situation came up only %.0f times in the data, too few to measure.  Use `sgs bj-chart --players %d`.\n", c.n, n);
+        if (drawn) printf("  This situation came up only %.0f times in the data, too few to measure.  Check the inputs: can you hold that total after %d card%s?\n",
+                          c.n, drawn, drawn == 1 ? "" : "s");
+        else printf("  This situation came up only %.0f times in the data, too few to measure.  Use `sgs bj-chart --players %d`.\n", c.n, n);
         printf("  source: %s\n", source.c_str());
         return 0;
     }
@@ -89,7 +147,7 @@ static int adviseBj(const Args& a, const Library* lib) {
     std::string lines;
     bool anyHit = false, anyStand = false;
     for (int o = 0; one < 0 && pat + o <= seat - 1; o++) {
-        const BJActionCell& q = v.at(seat - 1, pat, o, soft, total);
+        const BJActionCell q = cellAt(o);
         if (q.n < 50) continue;
         const bool close = std::fabs(q.gap()) < 2 * q.gapSE();
         if (!close) (q.gap() > 0 ? anyHit : anyStand) = true;
@@ -100,7 +158,8 @@ static int adviseBj(const Args& a, const Library* lib) {
     }
     const double gap = c.gap(), se = c.gapSE();
     const char* verdict = anyHit && anyStand ? "IT DEPENDS (see below)" : std::fabs(gap) < 2 * se ? "TOO CLOSE TO CALL" : gap > 0 ? "HIT" : "STAND";
-    printf("  %s.  Hitting wins %.1f%% of the half, standing %.1f%%: %+.1f%% for hitting (+/- %.1f).\n", verdict, 100 * c.evHit(),
+    printf("  %s.  %s wins %.1f%% of the half, standing %.1f%%: %+.1f%% for hitting (+/- %.1f).\n", verdict,
+           drawn ? "Taking another card" : "Hitting", 100 * c.evHit(),
            100 * c.evStand(), 100 * gap, 100 * 2 * se);
     printf("  The solved chart hits %.0f%% of the time here.\n", 100 * c.polHit / c.n);
     if (anyHit && anyStand) printf("  It turns on how many cards the players who drew took (add --one N):\n%s", lines.c_str());
@@ -170,6 +229,11 @@ static int adviseHand(const Args& a, const Library* lib) {
 }
 
 // ---- betting ----
+// Plain words for how far two independent solves disagree (share of the time they act differently).
+const char* stabilityWord(double d) {
+    return d <= 0.10 ? "they agree" : d <= 0.25 ? "they roughly agree" : "they disagree: a close or under-sampled spot";
+}
+
 static int adviseBetting(const Args& a, const Library* lib) {
     SolveSpec want;
     std::string err;
@@ -197,7 +261,8 @@ static int adviseBetting(const Args& a, const Library* lib) {
     const LibEntry* e = lib ? lib->findSolve(want, perm, &skipped) : nullptr;
     printf("%s", skipped.c_str());
     Engine eng;
-    Strategy st;
+    Strategy st, second;  // `second`: the same spot solved again from other deals (live answers only)
+    bool haveSecond = false;
     SolveSpec spec = want;
     if (e && !Engine::loadSpec(lib->path(*e), spec)) e = nullptr;
     if (!eng.init(spec, a.str("cache", ""), a.str("policy", "data/bj_policy.bin"), threadArg(a), &err, false)) { printf("error: %s\n", err.c_str()); return 1; }
@@ -227,11 +292,19 @@ static int adviseBetting(const Args& a, const Library* lib) {
         if (iters < 1000) { printf("--live-iters must be at least 1000\n"); return 1; }
         printf("not in the library: solving %s live (%llu deals) ...\n", cardsStr(want.flop, 3).c_str(), (unsigned long long)iters);
         fflush(stdout);
-        Tables t;
+        // Two independent solves side by side, from different random deals.  The first is the
+        // answer; the second shows how much of it is sampling noise.
+        Tables t, t2;
         eng.allocate(t);
+        eng.allocate(t2);
         const double t0 = nowSec();
-        eng.train(t, nullptr, -1, iters, threadArg(a), 1, 0.1, nullptr);
+        const int half = std::max(1, threadArg(a) / 2);
+        std::thread other([&] { eng.train(t2, nullptr, -1, iters, half, 2, 0.1, nullptr); });
+        eng.train(t, nullptr, -1, iters, half, 1, 0.1, nullptr);
+        other.join();
         st = eng.finish(t, iters);
+        second = eng.finish(t2, iters);
+        haveSecond = true;
         snprintf(buf, sizeof buf, "solved live in %.0fs: %llu deals, NOT checked for exploitability. Treat as a rough guide;\n"
                  "  the library solves use 10x the deals or more. `sgs solve` + `sgs check` gives a checked answer.",
                  nowSec() - t0, (unsigned long long)iters);
@@ -255,14 +328,49 @@ static int adviseBetting(const Args& a, const Library* lib) {
             for (int k = 0; k < nd.nact; k++) printf("%s %.0f%%%s", nd.label[k], 100 * p[k], k + 1 < nd.nact ? ", " : "");
             printf("   (most often: %s)\n", nd.label[top]);
             if (st.rowWeight[eng.rowBase[node] + b] <= 0) printf("   this hand group never reached this spot in training; the numbers above are a default, not advice\n");
+            if (haveSecond) {
+                const float* p2 = second.prob.data() + nd.offset + (uint64_t)b * nd.nact;
+                printf("   solved again from other deals: ");
+                for (int k = 0; k < nd.nact; k++) printf("%s %.0f%%%s", nd.label[k], 100 * p2[k], k + 1 < nd.nact ? ", " : "");
+                const double d = eng.rowDisagreement(st, second, node, b);
+                printf("   (%s)\n", stabilityWord(d));
+            }
         }
+    }
+    if (haveSecond && nd.type == DECISION) {
+        const double d = eng.disagreement(st, second, node);
+        if (d >= 0)
+            printf("\nstability: two independent solves of this spot act differently %.0f%% of the time here, averaged over hand groups (%s).\n"
+                   "  More deals (--live-iters) bring them together.\n", 100 * d, stabilityWord(d));
     }
     printf("\nsource: %s\n", source.c_str());
     printf("abstraction: %d hand groups on the flop and turn, %d on the river; hands in one group play the same.\n", eng.nb[0], eng.nb[2]);
     return 0;
 }
 
-int cmdAdvise(const Args& a) {
+// Lets betting advice take the whole board in one go: --board Th9h2c, Th9h2c5d or Th9h2c5d3h becomes
+// --flop / --turn / --river.  Returns false with a message if the board is unusable.
+bool expandBoardArg(Args& a, std::string* err) {
+    if (!a.has("board")) return true;
+    if (a.has("flop") || a.has("turn") || a.has("river")) { *err = "give either --board or --flop / --turn / --river, not both"; return false; }
+    std::vector<Card> b;
+    if (!parseCards(a.str("board"), b) || b.size() < 3 || b.size() > 5) {
+        *err = "--board takes three to five different cards, e.g. --board Th9h2c5d";
+        return false;
+    }
+    a.kv["flop"] = cardsStr(b.data(), 3);
+    if (b.size() >= 4) a.kv["turn"] = cardStr(b[3]);
+    if (b.size() == 5) a.kv["river"] = cardStr(b[4]);
+    a.kv.erase("board");
+    return true;
+}
+
+int cmdAdvise(const Args& args) {
+    Args a = args;
+    if (!(a.has("bj") || a.has("total"))) {  // hit/stand advice reads --board itself (all five cards)
+        std::string boardErr;
+        if (!expandBoardArg(a, &boardErr)) { printf("%s\n", boardErr.c_str()); return 1; }
+    }
     Library lib;
     std::string err;
     const bool haveLib = !a.has("no-library") && lib.open(a.str("library", "library"), &err);
@@ -272,8 +380,11 @@ int cmdAdvise(const Args& a) {
     if (!a.has("flop")) {
         printf("sgs advise - what do I do here?\n\n"
                "  betting:      sgs advise --flop Th9h2c [--game plo4|plojack] [--players 3] [--hand AhKhQsJs]\n"
+               "                (--board Th9h2c5d3h works in place of --flop / --turn / --river)\n"
                "                           [--path x/b50] [--turn 5d] [--river 3h] [--stack 20] [--bets 50,100]\n"
                "  hit or stand: sgs advise --bj --players 4 --seat 2 --pat 1 --total 16 [--soft] [--one 0]\n"
+               "                sgs advise --bj --players 4 --seat 2 --pat 1 --hand 5s6d9hKc --board 6h7c8s9dQs\n"
+               "                sgs advise --bj --players 4 --seat 2 --pat 1 --drawn 1 --total 15   (after taking a card)\n"
                "  starting hand: sgs advise --hand AhKhTsTd [--game plojack] [--players 4]\n\n"
                "Looks in the reference library first (library/), computes live otherwise, and says which it did.\n");
         return 1;

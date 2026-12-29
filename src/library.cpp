@@ -10,6 +10,7 @@ const char* algoVersion(const std::string& kind) {
     if (kind == "solve") return ALGO_SOLVE;
     if (kind == "bj-ev") return ALGO_BJ_EV;
     if (kind == "hand-rank") return ALGO_HAND_RANK;
+    if (kind == "bj-ev-hit") return ALGO_BJ_EV_HIT;
     return "";
 }
 
@@ -192,6 +193,42 @@ bool readBjEvTsv(const std::string& path, std::vector<BJActionValues>& byPlayers
         // Rebuild the second moment so gapSE() returns the stored standard error.
         const double m = evH - evS;
         c.diff2 = deals * (se * se * deals + m * m);
+        c.polHit = chart * deals;
+    }
+    return true;
+}
+
+bool readBjAfterHitTsv(const std::string& path, std::vector<BJAfterHitValues>& byPlayers, std::string* err) {
+    std::ifstream f(path);
+    if (!f) { if (err) *err = "cannot read " + path; return false; }
+    byPlayers.assign(BJ_MAX_PLAYERS + 1, BJAfterHitValues());
+    std::string line;
+    std::getline(f, line);
+    if (line.rfind("players\tseat\tpat\tone\tdrawn\tsoft\ttotal\tdeals\tev_stand\tev_hit\tgap\tgap_se\tchart_hit", 0) != 0) {
+        if (err) *err = path + ": not an after-a-card hit/stand table";
+        return false;
+    }
+    int lineNo = 1;
+    while (std::getline(f, line)) {
+        lineNo++;
+        if (line.empty()) continue;
+        int n, seat, pat, one, drawn, soft, total;
+        double deals, evS, evH, gap, se, chart;
+        if (sscanf(line.c_str(), "%d\t%d\t%d\t%d\t%d\t%d\t%d\t%lf\t%lf\t%lf\t%lf\t%lf\t%lf", &n, &seat, &pat, &one, &drawn, &soft, &total,
+                   &deals, &evS, &evH, &gap, &se, &chart) != 13 ||
+            n < 2 || n > BJ_MAX_PLAYERS || seat < 1 || seat > n || pat < 0 || one < 0 || pat + one > seat - 1 || drawn < 1 ||
+            drawn > BJAfterHitValues::DRAWN || soft < 0 || soft > 1 || total < 4 || total > 20 || deals < 1) {
+            if (err) *err = path + ": bad row at line " + std::to_string(lineNo);
+            return false;
+        }
+        BJAfterHitValues& v = byPlayers[(size_t)n];
+        if (v.cell.empty()) { v.cell.assign((size_t)BJAfterHitValues::CELLS, BJActionCell()); v.players = n; }
+        BJActionCell& c = v.cell[(size_t)BJAfterHitValues::index(seat - 1, pat, one, drawn, soft != 0, total)];
+        c.n = deals;
+        c.stand = evS * deals;
+        c.hit = evH * deals;
+        const double m = evH - evS;
+        c.diff2 = deals * (se * se * deals + m * m);  // so gapSE() returns the stored standard error
         c.polHit = chart * deals;
     }
     return true;

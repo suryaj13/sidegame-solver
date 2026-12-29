@@ -35,6 +35,30 @@ struct BJState {
 // If several pairs tie for the best PLO hand the player keeps the better blackjack leftover.
 uint16_t splitHand(const Card* hand4, const Triples& river, BJState& bj, int* bjCards = nullptr);
 
+// The card split spelled out for one hand on a finished board, for showing to a person.
+struct SplitInfo {
+    uint16_t rank = 0;        // PLO hand rank
+    int plo[2] = {0, 0};      // the two cards locked to PLO
+    int bjCards[2] = {0, 0};  // the two cards left for blackjack
+    BJState bj;
+    bool tied = false;        // another pair makes the same PLO hand and leaves a different blackjack total
+};
+SplitInfo describeSplit(const Card* hand4, const Card* board5);
+
+// Who hits or stands in which order.  Seats are numbered in betting order, 0 first and the button
+// last (seat n - 1); bit p of `alive` says seat p is still in the hand.  House rule: start at the
+// button and go round the table the way the betting does, skipping players who folded, so with the
+// button gone the first live seat after it starts.  buttonFirst = false is the variant in which the
+// player left of the button starts and the button acts last.  Writes the seats to `order` and
+// returns how many there are.
+inline int bjOrder(unsigned alive, int n, bool buttonFirst, int* order) {
+    int m = 0;
+    if (buttonFirst && (alive >> (n - 1) & 1)) order[m++] = n - 1;
+    for (int p = 0; p < n; p++)
+        if ((alive >> p & 1) && !(buttonFirst && p == n - 1)) order[m++] = p;
+    return m;
+}
+
 static const int BJ_MAX_PLAYERS = 6;
 static const int BJ_MAX_HITS = 5;  // nobody takes more than five cards
 
@@ -139,6 +163,31 @@ struct BJActionAudit {
     std::string detail;    // one line per disagreement
 };
 BJActionAudit bjAudit(const BJActionValues& v, double sigmas = 3.0);
+
+// The same measurement for a player who has already taken cards: stand now, or take one more and
+// then follow the policy.  Situations are the ones reached by playing the policy from a fresh hand,
+// keyed by seat, earlier players who took no card / exactly one, cards taken so far (1, 2, or 3 and
+// more, the policy's own grouping), soft flag and current total.
+struct BJAfterHitValues {
+    static const int DRAWN = 3;
+    int players = 0;
+    uint64_t deals = 0;
+    std::vector<BJActionCell> cell;
+    static inline int index(int seat, int pat, int one, int drawn, bool soft, int total) {
+        if (drawn > DRAWN) drawn = DRAWN;
+        return ((((seat * BJ_MAX_PLAYERS + pat) * BJ_MAX_PLAYERS + one) * DRAWN + (drawn - 1)) * 2 + (soft ? 1 : 0)) * 17 + (total - 4);
+    }
+    static const int CELLS = BJ_MAX_PLAYERS * BJ_MAX_PLAYERS * BJ_MAX_PLAYERS * DRAWN * 2 * 17;
+    const BJActionCell& at(int seat, int pat, int one, int drawn, bool soft, int total) const {
+        return cell[(size_t)index(seat, pat, one, drawn, soft, total)];
+    }
+    BJActionCell byPat(int seat, int pat, int drawn, bool soft, int total) const;  // one-card count summed out
+};
+// Deterministic for a given (iters, seed, threads).
+void bjAfterHitValues(const BJPolicy& pol, int n, uint64_t iters, uint64_t seed, int threads, BJAfterHitValues& out);
+std::string bjAfterHitTsv(const BJAfterHitValues& v);
+// Decided / agree / disagree counts as in bjAudit (lossPerDeal is not filled in).
+BJActionAudit bjAfterHitAudit(const BJAfterHitValues& v, double sigmas = 3.0);
 
 std::string bjActionReport(const BJActionValues& v);  // tables for people
 std::string bjActionTsv(const BJActionValues& v);     // one row per situation, for the library

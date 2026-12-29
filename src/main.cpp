@@ -178,6 +178,28 @@ static int cmdBjEv(const Args& a) {
     if (iters < 1000) { printf("--iters must be at least 1000\n"); return 1; }
     std::string tsv;
     int disagreements = 0;
+    if (a.has("after-hit")) {
+        // The same audit for decisions made after taking one or more cards.
+        for (int n = lo; n <= hi; n++) {
+            BJAfterHitValues v;
+            double t0 = nowSec();
+            bjAfterHitValues(pol, n, iters, (uint64_t)a.integer("seed", 1), threadArg(a), v);
+            BJActionAudit au = bjAfterHitAudit(v);
+            printf("%d players, after taking a card: %d situations decided at 3 standard errors, chart agrees in %d, disagrees in %d; %d too close to call  (%.1fs)\n",
+                   n, au.decided, au.agree, au.disagree, au.tooClose, nowSec() - t0);
+            printf("%s", au.detail.c_str());
+            disagreements += au.disagree;
+            std::string t = bjAfterHitTsv(v);
+            tsv += tsv.empty() ? t : t.substr(t.find('\n') + 1);
+        }
+        if (a.has("tsv")) {
+            std::ofstream f(a.str("tsv"));
+            if (!f) { printf("cannot write %s\n", a.str("tsv").c_str()); return 1; }
+            f << tsv;
+            printf("wrote %s\n", a.str("tsv").c_str());
+        }
+        return a.has("strict") && disagreements ? 2 : 0;
+    }
     for (int n = lo; n <= hi; n++) {
         BJActionValues v;
         double t0 = nowSec();

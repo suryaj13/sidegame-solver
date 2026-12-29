@@ -32,6 +32,10 @@ bool solveSpecFromArgs(const Args& a, SolveSpec& spec, std::string* err) {
     spec.tree.stack = a.num("stack", 20);
     if (spec.tree.stack <= 0) { *err = "--stack must be positive (antes behind)"; return false; }
     spec.bjButtonFirst = a.str("bj-first", "button") == "button";
+    // Five and six players default to one pot-sized bet per street.  With two sizes the tree has
+    // 4.0 million (five players) or 13.3 million (six) strategy numbers, far too many to solve in
+    // the few seconds `sgs advise` has; with one it has 0.25 and 1.0 million.
+    if (spec.tree.players >= BIG_TABLE_PLAYERS) for (int s = 0; s < 3; s++) spec.tree.betSizes[s] = {1.0};
     if (a.has("bets")) {
         std::vector<double> sz;
         if (!parseSizes(a.str("bets"), sz)) { *err = "bad --bets (e.g. 50,100)"; return false; }
