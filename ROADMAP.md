@@ -35,10 +35,11 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 ## Reference library
 
 - [x] Versioned on-disk format with a manifest, staleness rules, deterministic build script, lookup with live fall-back
-- [x] Hit/stand value tables, 2 to 6 players
+- [x] Hit/stand value tables, 2 to 6 players, for fresh hands and for hands that already took cards
 - [ ] Solved bomb pots by flop texture and table size
   - done: three-handed, both games, six flops (Th9h2c plus rainbow dry, two-tone ace high, rainbow connected, paired, monotone)
-  - not done: more flops per texture (1,755 distinct flops exist; one three-handed PLO4 solve took 115 s on one core, before its check), five- and six-handed tables, which is what a full bomb pot actually is
+  - done: six-handed, both games, one pot-sized bet per street, 40M deals each (see the README table for which flops)
+  - not done: more flops per texture (1,755 distinct flops exist; one three-handed PLO4 solve took 115 s on one core, before its check; a six-handed one took 327 s while the machine was also running checks), five-handed tables, six-handed with two bet sizes
   - four-handed and up: a four-handed solve takes 60M deals; not started
 - [x] Smaller solve files: 8-bit probabilities and 16-bit log-scale row weights, about a third of the 32-bit size
 - [ ] PLO4 and pineapple equity and hand-strength tables, starting-hand rankings per game
@@ -50,6 +51,6 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 
 - [x] `sgs advise`: one command for betting spots and hit/stand, sensible defaults, clear errors
 - [x] Hit/stand advice from the four cards and the board (works out the split), and after taking a card (`--drawn`)
-- [ ] After-a-card values in the library (today they are measured live on each call)
+- [x] After-a-card values in the library (`bj-ev-hit-2p` to `bj-ev-hit-6p`)
 - [ ] Nearest-texture answer when the exact flop is not in the library (with a clear label)
 - [ ] Web viewer reads the library manifest
