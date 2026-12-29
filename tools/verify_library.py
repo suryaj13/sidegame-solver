@@ -11,7 +11,8 @@ payouts.  The only thing it takes from the solver is the trained chart (data/bj_
 because the question is "given everyone plays this chart, what is hitting worth?".
 
 It measures the value of standing and of hitting for every fresh two-card hand and compares the
-gap with the library row for the same situation.  It also re-samples a spread of starting hands
+gap with the library row for the same situation.  It does the same for decisions made after
+taking a card, against `sgs bj-ev --after-hit` (the measurement behind `sgs advise --drawn`).  It also re-samples a spread of starting hands
 (best, quartiles, worst, one at random) from the ranking tables.  Exit status 1 if anything
 differs by more than 4.5 combined standard errors.
 """
@@ -20,7 +21,9 @@ import math
 import os
 import random
 import struct
+import subprocess
 import sys
+import tempfile
 from itertools import combinations
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -204,6 +207,101 @@ def measure(chart, n, deals, seed):
     return cells
 
 
+def measure_after_hit(chart, n, deals, seed):
+    """The same for decisions after the first card: {(seat, pat, one, drawn, soft, total): [...]}.
+
+    Each seat plays the chart one decision at a time; at every decision made with at least one
+    card already taken, standing and taking one more are both played out.  `drawn` is capped at
+    3, the chart's own grouping.
+    """
+    rng = random.Random(seed)
+    deck = list(range(52))
+    cells = {}
+
+    def finish(hero, finals, cursor, pat, one, starts, stub):
+        finals = list(finals)
+        for s in range(hero + 1, n):
+            f, cursor, pat, one = play_seat(chart, rng, n, s, starts[s], 0, stub, cursor, pat, one)
+            finals.append(f)
+        return share(finals, hero)
+
+    for _ in range(deals):
+        rng.shuffle(deck)
+        board = deck[4 * n:4 * n + 5]
+        triples = [tuple(t) for t in combinations(board, 3)]
+        starts = [split(deck[4 * p:4 * p + 4], triples)[1] for p in range(n)]
+        stub = deck[4 * n + 5:]
+        cursor = pat = one = 0
+        finals = []
+        for hero in range(n):
+            cards, hits = list(starts[hero]), 0
+            while True:
+                total, soft = bj_total(cards)
+                if total >= 21 or hits >= MAX_HITS or cursor >= len(stub):
+                    break
+                if hits >= 1:
+                    v_stand = finish(hero, finals + [total], cursor, pat, one + (hits == 1), starts, stub)
+                    f, c2, p2, o2 = play_seat(chart, rng, n, hero, cards + [stub[cursor]], hits + 1, stub, cursor + 1, pat, one)
+                    v_hit = finish(hero, finals + [f], c2, p2, o2, starts, stub)
+                    cell = cells.setdefault((hero, pat, one, min(hits, 3), soft, total), [0, 0.0, 0.0, 0.0])
+                    cell[0] += 1
+                    cell[1] += v_stand
+                    cell[2] += v_hit
+                    cell[3] += (v_hit - v_stand) ** 2
+                if rng.random() >= chart.p_hit(n, hero, pat, one, hits, soft, total):
+                    break
+                cards.append(stub[cursor])
+                cursor += 1
+                hits += 1
+            total, _ = bj_total(cards)
+            finals.append(-1 if total > 21 else total)
+            pat += hits == 0
+            one += hits == 1
+    return cells
+
+
+def read_after_hit(n, deals):
+    """Runs `sgs bj-ev --after-hit` for one table size and returns its rows keyed like measure_after_hit."""
+    sgs = os.path.join(ROOT, "sgs")
+    if not os.path.exists(sgs):
+        sys.exit("build ./sgs first (make)")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "after_hit.tsv")
+        p = subprocess.run([sgs, "bj-ev", "--after-hit", "--players", str(n), "--iters", str(deals), "--seed", "1", "--tsv", path],
+                           cwd=ROOT, capture_output=True, text=True)
+        if p.returncode != 0 or not os.path.exists(path):
+            sys.exit("sgs bj-ev --after-hit failed:\n" + p.stdout[-2000:] + p.stderr[-2000:])
+        rows = {}
+        with open(path) as f:
+            header = f.readline().rstrip("\n").split("\t")
+            for line in f:
+                r = dict(zip(header, line.rstrip("\n").split("\t")))
+                rows[(int(r["seat"]) - 1, int(r["pat"]), int(r["one"]), int(r["drawn"]), r["soft"] == "1", int(r["total"]))] = r
+    return rows
+
+
+def compare(cells, rows, min_count, label):
+    """Prints how the Python cells compare with solver rows.  Returns False on a mismatch or nothing to compare."""
+    compared, worst, worst_key, bad = 0, 0.0, None, []
+    for key, (cnt, s_stand, s_hit, s_d2) in sorted(cells.items()):
+        if cnt < min_count or key not in rows:
+            continue
+        gap = (s_hit - s_stand) / cnt
+        se = math.sqrt(max(s_d2 / cnt - gap * gap, 0.0) / cnt)
+        row = rows[key]
+        z = abs(gap - float(row["gap"])) / math.sqrt(se * se + float(row["gap_se"]) ** 2 + 1e-12)
+        compared += 1
+        if z > worst:
+            worst, worst_key = z, key
+        if z > 4.5:
+            bad.append((key, gap, float(row["gap"]), z))
+    print("%s: %d situations compared, largest difference %.2f standard errors%s"
+          % (label, compared, worst, "" if worst_key is None else " at %s" % (worst_key,)))
+    for key, gap, want, z in bad:
+        print("  MISMATCH %s: here %+.4f, solver %+.4f (%.1f standard errors)" % (key, gap, want, z))
+    return compared > 0 and not bad
+
+
 def read_library(n):
     path = os.path.join(ROOT, "library", "bj_ev_%dp.tsv" % n)
     rows = {}
@@ -283,6 +381,8 @@ def main():
     ap.add_argument("--seed", type=int, default=2026)
     ap.add_argument("--min-count", type=int, default=3000, help="compare situations seen at least this often here")
     ap.add_argument("--ranks", default="plojack:3,plo4:3", help="starting-hand tables to spot-check, game:players,... ('' for none)")
+    ap.add_argument("--after-hit-deals", type=int, default=8000000,
+                    help="solver deals for the after-a-card comparison (0 to skip it)")
     ap.add_argument("--rank-deals", type=int, default=20000, help="Python deals per re-sampled starting hand")
     args = ap.parse_args()
     chart = Chart(os.path.join(ROOT, "data", "bj_policy.bin"))
@@ -314,6 +414,14 @@ def main():
                   % (key[0] + 1, key[1], key[2], "soft" if key[3] else "hard", key[4], gap, want, z))
         if bad or compared == 0:
             failed = True
+    if args.after_hit_deals > 0:
+        # Decisions after the first card are not stored in the library; `sgs advise --drawn` measures
+        # them live with the function behind `sgs bj-ev --after-hit`, which is what is checked here.
+        for n in [int(x) for x in args.players.split(",")]:
+            cells = measure_after_hit(chart, n, args.deals, args.seed + 100 + n)
+            rows = read_after_hit(n, args.after_hit_deals)
+            if not compare(cells, rows, args.min_count, "%d players, after taking a card (keys: seat-1, pat, one, drawn, soft, total)" % n):
+                failed = True
     for item in [x for x in args.ranks.split(",") if x]:
         game, n = item.split(":")
         if not check_ranks(chart, game, int(n), args.rank_deals, args.seed):

@@ -164,6 +164,31 @@ struct BJActionAudit {
 };
 BJActionAudit bjAudit(const BJActionValues& v, double sigmas = 3.0);
 
+// The same measurement for a player who has already taken cards: stand now, or take one more and
+// then follow the policy.  Situations are the ones reached by playing the policy from a fresh hand,
+// keyed by seat, earlier players who took no card / exactly one, cards taken so far (1, 2, or 3 and
+// more, the policy's own grouping), soft flag and current total.
+struct BJAfterHitValues {
+    static const int DRAWN = 3;
+    int players = 0;
+    uint64_t deals = 0;
+    std::vector<BJActionCell> cell;
+    static inline int index(int seat, int pat, int one, int drawn, bool soft, int total) {
+        if (drawn > DRAWN) drawn = DRAWN;
+        return ((((seat * BJ_MAX_PLAYERS + pat) * BJ_MAX_PLAYERS + one) * DRAWN + (drawn - 1)) * 2 + (soft ? 1 : 0)) * 17 + (total - 4);
+    }
+    static const int CELLS = BJ_MAX_PLAYERS * BJ_MAX_PLAYERS * BJ_MAX_PLAYERS * DRAWN * 2 * 17;
+    const BJActionCell& at(int seat, int pat, int one, int drawn, bool soft, int total) const {
+        return cell[(size_t)index(seat, pat, one, drawn, soft, total)];
+    }
+    BJActionCell byPat(int seat, int pat, int drawn, bool soft, int total) const;  // one-card count summed out
+};
+// Deterministic for a given (iters, seed, threads).
+void bjAfterHitValues(const BJPolicy& pol, int n, uint64_t iters, uint64_t seed, int threads, BJAfterHitValues& out);
+std::string bjAfterHitTsv(const BJAfterHitValues& v);
+// Decided / agree / disagree counts as in bjAudit (lossPerDeal is not filled in).
+BJActionAudit bjAfterHitAudit(const BJAfterHitValues& v, double sigmas = 3.0);
+
 std::string bjActionReport(const BJActionValues& v);  // tables for people
 std::string bjActionTsv(const BJActionValues& v);     // one row per situation, for the library
 

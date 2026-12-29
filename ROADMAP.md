@@ -9,6 +9,7 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] House rules for the blackjack half tested one by one (payouts, silent busts, one player at a time, card split)
 - [x] Equity: brute-force comparison, suit relabelling, seat order, sampling vs exact
 - [x] Hit/stand charts refereed by measured action values (`sgs bj-ev`) and by an independent Python implementation
+- [x] The same referee for decisions after taking a card (`sgs bj-ev --after-hit`, self-test 25, Python cross-check)
 - [x] Betting solver showdown agrees with the equity calculator in a checked-down split-game pot
 - [x] Betting solver against exact solutions on tiny games: Kuhn poker, a two-street Leduc-style game, three-player Kuhn (self-tests 19 to 21; exact best response by enumeration)
 - [x] Suit symmetry of the hand buckets: a relabelled flop gives exactly the relabelled buckets (self-test 18)
@@ -48,5 +49,7 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 ## Usability
 
 - [x] `sgs advise`: one command for betting spots and hit/stand, sensible defaults, clear errors
+- [x] Hit/stand advice from the four cards and the board (works out the split), and after taking a card (`--drawn`)
+- [ ] After-a-card values in the library (today they are measured live on each call)
 - [ ] Nearest-texture answer when the exact flop is not in the library (with a clear label)
 - [ ] Web viewer reads the library manifest

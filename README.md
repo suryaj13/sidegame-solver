@@ -115,7 +115,7 @@ Each check compares the fast code with something computed a second, slower way.
 | Blackjack payouts | Highest total wins, ties split, a two-card 21 ties a made 21, everybody bust is a table split |
 | Hit/stand phase | Scripted decks: silent busts, one player at a time, cards in stub order |
 | PLO / blackjack card split | Brute force on 200,000 random rivers: the locked pair makes the best PLO hand and the blackjack hand is the other two cards; the split `sgs advise` prints agrees on all of them and on five hands worked out by hand |
-| Hit/stand charts | Measured stand and hit values at 3 players: no decided situation where the chart plays the worse action, and the same referee catches the rule of thumb |
+| Hit/stand charts | Measured stand and hit values at 3 players: no decided situation where the chart plays the worse action, and the same referee catches the rule of thumb; the same for decisions after taking a card |
 | Reference library | Manifest reader on good and broken input; every staleness rule; all 22,100 flops reduce to the 1,755 distinct ones under suit renaming; every shipped entry is usable; stored hit/stand values match a fresh measurement |
 | Starting hands | 169 / 1,755 / 16,432 distinct two-, three- and four-card hands; aces rank first in hold'em at the known 85%; the table is identical on 1 and 2 threads |
 | Hand groups | Groups for T♠ 9♠ 2♦ are exactly the groups for T♥ 9♥ 2♣ with suits renamed, on flop, turn and river |
@@ -187,6 +187,19 @@ Blackjack half, 4 players at showdown.  You act 2nd, 1 of the 1 before you stood
 When the right play turns on whether a player who drew took one card or more, it says so and lists both
 cases (add `--one N`).
 
+After you have taken a card the question changes, because the players behind you now know you drew. Say how
+many cards you have taken with `--drawn` and give your current total:
+
+```
+./sgs advise --bj --players 3 --seat 1 --drawn 1 --total 15
+Blackjack half, 3 players at showdown.  You act 1st, 0 of the 0 before you stood pat.  You have taken 1 card and hold hard 15.
+  HIT.  Taking another card wins 21.9% of the half, standing 14.8%: +7.2% for hitting (+/- 0.2).
+```
+
+A fresh hard 15 in the same seat gains 1.7% by hitting; after one card it gains 7.2%, because standing on 15
+is worth less once everyone knows you drew. These after-a-card values are measured live (8 million deals, a
+few seconds); the library holds fresh two-card hands only.
+
 Give your four cards and the board instead of `--total` and it works out the split first, which is the easy
 part to get wrong at the table: the two cards that make your best PLO hand are locked, whatever they would
 have been worth in blackjack.
@@ -256,6 +269,17 @@ standing and by taking a card, for every fresh two-card hand in every seat and s
 The printed tables sum over one detail the strategy does use: whether an earlier player who drew took exactly
 one card or more. `--tsv file` writes every situation with that detail, the two values and their standard
 error.
+
+`--after-hit` runs the same referee on decisions made after taking one or more cards. With 8 million deals per
+table size (seed 1, 2 threads) the charts play the better action in every decided situation there too: 196,
+464, 875, 1,426 and 2,099 situations for 2 to 6 players, with 8, 23, 36, 63 and 106 too close to call. The rule
+of thumb fails 54 of 386 at three players (2 million deals). `tools/verify_library.py` repeats the measurement
+in its independent Python implementation: 88 situations compared at 2 and 3 players, largest difference 3.38
+standard errors. Because 3.38 is on the high side for 88 comparisons, the three-player comparison was repeated
+with two more seeds and 700,000 Python deals each against 32 million solver deals: 142 and 141 situations, the
+differences average −0.13 and +0.01 standard errors with a spread of 0.97 and 1.05 (1.0 is what pure chance
+gives), largest 2.71 and 3.90. No sign of a systematic difference; the cells that stood out the first time
+did not repeat.
 
 ### `sgs rank-hands`
 
