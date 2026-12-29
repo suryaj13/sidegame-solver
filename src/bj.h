@@ -87,6 +87,11 @@ void bjSimulate(const BJPolicy* const* seatPolicy, const bool* purify, int n, ui
 void bjPlayOut(const BJPolicy& pol, int n, const BJState* start, const Card* stub, int nstub, Rng& rng,
                double* shareOut);
 
+// Splits the blackjack half between `n` players given their final totals (-1 = bust).
+// Best total wins, equal totals split, and if everybody busted every player gets 1/n.
+// A two-card 21 and a 21 made by hitting are the same total, so they tie.  shareOut sums to 1.
+void bjShares(const int* finals, int n, double* shareOut);
+
 // Human-readable chart for one table size.
 std::string bjChart(const BJPolicy& pol, int n);
 std::string bjPolicyJson(const BJPolicy& pol);

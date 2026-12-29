@@ -8,6 +8,8 @@
 
 namespace sg {
 
+int runRuleTests();  // selftest_rules.cpp
+
 static int failures = 0;
 #define CHECK(cond, ...) do { if (!(cond)) { failures++; printf("  FAIL: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
@@ -34,6 +36,7 @@ static EquityResult eq(Game g, const std::vector<std::string>& hands, const std:
 }
 
 int runSelfTest() {
+    setvbuf(stdout, nullptr, _IOLBF, 0);  // keep the log readable when output is piped and a check crashes
     initEval();
     printf("[1] five-card evaluator: category counts over all 2,598,960 hands\n");
     {
@@ -227,6 +230,7 @@ int runSelfTest() {
             printf("    button edge %.3f antes; responder gains %.3f vs solved play, %.3f vs random play\n", ev[1], gSolved, gUniform);
         }
     }
+    failures += runRuleTests();
     printf("%s\n", failures ? "SELF-TEST FAILED" : "all self-tests passed");
     return failures ? 1 : 0;
 }

@@ -16,7 +16,7 @@ What it does today:
 
 ```
 make            # builds ./sgs  (needs g++ with C++17)
-make test       # runs the built-in checks, about 15 seconds
+make test       # runs the built-in checks, about 17 seconds on 2 cores
 ```
 
 ```
@@ -99,6 +99,24 @@ All three solves use 20 antes behind, bets of half pot or pot, and one pot-sized
 "Most a seat gains by deviating" is measured by freezing the other players on the solved strategy,
 letting one seat re-learn its play from scratch for 40 million deals, and comparing results. It is a
 measurement inside the solver's simplified game, not a promise against a human who plays outside it.
+
+## What `make test` checks
+
+Each check compares the fast code with something computed a second, slower way.
+
+| Check | Against |
+|---|---|
+| Five-card evaluator | Textbook counts for all 2,598,960 hands |
+| Omaha evaluator | Five-cards-at-a-time brute force on 300,000 flop, turn and river spots |
+| Equity | Known hold'em and PLO numbers; a plain turn-and-river loop for PLO4 (exact match); relabelled suits and reversed seats must give identical answers; sampling must agree with exact |
+| Blackjack payouts | Highest total wins, ties split, a two-card 21 ties a made 21, everybody bust is a table split |
+| Hit/stand phase | Scripted decks: silent busts, one player at a time, cards in stub order |
+| PLO / blackjack card split | Brute force on 200,000 random rivers: the locked pair makes the best PLO hand and the blackjack hand is the other two cards |
+| Betting tree | Chips conserved, folded players never act |
+| Betting solver | Learns a heads-up pot; the best-response checker separates solved play from random play; a checked-down 3-way split-game pot pays what the equity calculator says |
+
+Tied PLO pairs that leave different blackjack hands (assumption 3 above) came up in 999 of 200,000 random
+river hands, 0.50%.
 
 ## Commands
 
@@ -212,7 +230,7 @@ src/abstraction.*   hand buckets for one flop
 src/tree.*          pot-limit betting tree
 src/solver.*        MCCFR, simulation, files, reports
 src/solve_cmd.cpp   solve / query / check commands
-src/selftest.cpp    built-in checks
+src/selftest*.cpp   built-in checks
 tools/build_web.py  turns solver output into viewer data
 web/                viewer
 data/, out/         trained hit/stand strategy and example solves
