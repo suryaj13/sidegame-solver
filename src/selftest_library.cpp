@@ -179,6 +179,55 @@ static void testShippedLibrary() {
     LCHECK(compared > 100 && off == 0, "%d of %d stored hit/stand values disagree with a fresh measurement", off, compared);
     printf("    %zu entries usable; %d stored hit/stand situations re-measured, largest difference %.1f standard errors\n", lib.entries.size(),
            compared, worst);
+
+    // The after-a-card table, the same way.
+    const LibEntry* eh = lib.find("bj-ev-hit", {{"players", "3"}});
+    LCHECK(eh != nullptr, "no usable 3-player after-a-card hit/stand table");
+    if (!eh) return;
+    std::vector<BJAfterHitValues> storedHit;
+    LCHECK(readBjAfterHitTsv(lib.path(*eh), storedHit, &err), "%s", err.c_str());
+    if (storedHit.size() <= 3 || storedHit[3].cell.empty()) return;
+    BJAfterHitValues liveHit;
+    bjAfterHitValues(pol, 3, 1500000, 12345, 2, liveHit);
+    compared = off = 0;
+    worst = 0;
+    for (int i = 0; i < BJAfterHitValues::CELLS; i++) {
+        const BJActionCell& a = storedHit[3].cell[(size_t)i];
+        const BJActionCell& b = liveHit.cell[(size_t)i];
+        if (a.n < 2000 || b.n < 2000) continue;
+        compared++;
+        const double z = std::fabs(a.gap() - b.gap()) / std::sqrt(a.gapSE() * a.gapSE() + b.gapSE() * b.gapSE() + 1e-12);
+        worst = std::max(worst, z);
+        if (z > 5) off++;
+        if (std::fabs(a.polHit / a.n - b.polHit / b.n) > 1e-3) off++;
+    }
+    LCHECK(compared > 100 && off == 0, "%d of %d stored after-a-card values disagree with a fresh measurement", off, compared);
+    printf("    %d stored after-a-card situations re-measured, largest difference %.1f standard errors\n", compared, worst);
+
+    // Reader: a fresh-hand table is not an after-a-card table, and broken rows are refused.
+    std::vector<BJAfterHitValues> junk;
+    LCHECK(ev && !readBjAfterHitTsv(lib.path(*ev), junk, &err), "a fresh-hand table must not load as an after-a-card table");
+    char tmpl[] = "/tmp/sgs-hit-XXXXXX";
+    const int fd = mkstemp(tmpl);
+    if (fd >= 0) {
+        const char* head = "players\tseat\tpat\tone\tdrawn\tsoft\ttotal\tdeals\tev_stand\tev_hit\tgap\tgap_se\tchart_hit\n";
+        auto tryRows = [&](const char* rows) {
+            FILE* f = fopen(tmpl, "w");
+            if (!f) return false;
+            fputs(head, f);
+            fputs(rows, f);
+            fclose(f);
+            return readBjAfterHitTsv(tmpl, junk, &err);
+        };
+        LCHECK(tryRows("3\t2\t1\t0\t1\t0\t15\t1000\t0.10000\t0.20000\t+0.10000\t0.01000\t1.000\n") &&
+               std::fabs(junk[3].at(1, 1, 0, 1, false, 15).gap() - 0.1) < 1e-9 && std::fabs(junk[3].at(1, 1, 0, 1, false, 15).gapSE() - 0.01) < 1e-9,
+               "a good row must load with its gap and standard error");
+        LCHECK(!tryRows("3\t2\t1\t0\t0\t0\t15\t1000\t0.1\t0.2\t+0.1\t0.01\t1.000\n"), "drawn = 0 must be refused");
+        LCHECK(!tryRows("3\t2\t2\t0\t1\t0\t15\t1000\t0.1\t0.2\t+0.1\t0.01\t1.000\n"), "more pat players than acted before must be refused");
+        LCHECK(!tryRows("3\t2\t1\t0\t1\t0\t15\n"), "a short row must be refused");
+        close(fd);
+        unlink(tmpl);
+    }
 }
 
 // The suit-relabelled lookup rests on this: hand groups for Ts9s2d are exactly the groups for

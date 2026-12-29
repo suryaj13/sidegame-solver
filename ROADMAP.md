@@ -9,21 +9,25 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] House rules for the blackjack half tested one by one (payouts, silent busts, one player at a time, card split)
 - [x] Equity: brute-force comparison, suit relabelling, seat order, sampling vs exact
 - [x] Hit/stand charts refereed by measured action values (`sgs bj-ev`) and by an independent Python implementation
+- [x] The same referee for decisions after taking a card (`sgs bj-ev --after-hit`, self-test 25, Python cross-check)
 - [x] Betting solver showdown agrees with the equity calculator in a checked-down split-game pot
-- [ ] Betting solver against an exact solution on a tiny game (few cards, one street) to test the MCCFR itself
+- [x] Betting solver against exact solutions on tiny games: Kuhn poker, a two-street Leduc-style game, three-player Kuhn (self-tests 19 to 21; exact best response by enumeration)
 - [x] Suit symmetry of the hand buckets: a relabelled flop gives exactly the relabelled buckets (self-test 18)
-- [ ] Seat-order symmetry of the hit/stand trainer (`--bj-first left` against relabelled seats)
+- [x] Hit/stand order: one function for the rule, checked for every table size and set of live players; `--bj-first left` against `button` gives the same results by position (self-tests 12 and 23)
 - [ ] House-rule questions (see README, "Three things were assumed"): hit/stand order after the button, tied PLO pairs, pineapple discard
 
 ## Speed
 
 - [x] Reproducible benchmark (`tools/bench.py`) and history (`BENCHMARKS.md`)
 - [ ] Betting solver hot path: `traverse` is 57% of a 3-way solve and `deal` 15% (gprof, 2M deals, 1 thread). Packing the hot part of a tree node into one cache line was tried and gave nothing measurable (see `BENCHMARKS.md`); the regret tables (13.3 million numbers six-handed) are the next suspect
-- [ ] More than 2 cores has not been measured
+  - done: packed training nodes, no recursion at other seats' nodes, prefetching: 5 to 7% faster three-handed, 14 to 22% six-handed, identical output (see `BENCHMARKS.md`)
+  - tried and dropped: branch-free sampling (slower); the next step needs a real profiler (`perf` is not in the build container), cachegrind's branch model was misleading
+- [ ] More than 2 cores has not been measured (and 2 threads gave only 1.3 to 1.7 times one thread in the 2026-12-29 timings)
 
 ## Solution quality and honesty
 
 - [x] `sgs advise` states the source, deal count and checked exploitability of every answer
+- [x] Live answers in `sgs advise` are solved twice from different deals and report how far the two solves agree
 - [ ] Report hit/stand exploitability per table size in `sgs library` from `bj-check`
 - [ ] Hit/stand charts for players who bet their way to showdown (today: random hands at showdown)
 - [ ] Printed hit/stand chart should split "took exactly one card" from "took more" where the play differs (3 players, last seat, hard 18)
@@ -31,12 +35,15 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 ## Reference library
 
 - [x] Versioned on-disk format with a manifest, staleness rules, deterministic build script, lookup with live fall-back
-- [x] Hit/stand value tables, 2 to 6 players
+- [x] Hit/stand value tables, 2 to 6 players, for fresh hands and for hands that already took cards
 - [ ] Solved bomb pots by flop texture and table size
   - done: three-handed, both games, six flops (Th9h2c plus rainbow dry, two-tone ace high, rainbow connected, paired, monotone)
-  - not done: more flops per texture (1,755 distinct flops exist; one three-handed PLO4 solve took 115 s on one core, before its check), five- and six-handed tables, which is what a full bomb pot actually is
+  - done: five- and six-handed, both games, the same six flops, one pot-sized bet per street (20M and 40M deals each)
+  - not done: more flops per texture (1,755 distinct flops exist; one three-handed PLO4 solve took 115 s on one core, before its check; a six-handed one took 327 s while the machine was also running checks), four-handed beyond the one flop, five- and six-handed with two bet sizes, seven players and up (the solver stops at six)
   - four-handed and up: a four-handed solve takes 60M deals; not started
 - [x] Smaller solve files: 8-bit probabilities and 16-bit log-scale row weights, about a third of the 32-bit size
+  - also leaves out rows never seen in training (2026-12-29)
+- [ ] Library size: `library/` is 45 MB after the five- and six-handed solves, and each further six-handed flop adds about 4.8 MB for the two games. Before adding more, either compress the solve files (a 10M-deal six-handed file gzips from 2.0 MB to 0.58 MB) or move solves out of git (release assets fetched by `tools/build_library.py`)
 - [ ] PLO4 and pineapple equity and hand-strength tables, starting-hand rankings per game
   - done: starting-hand rankings (`sgs rank-hands`) for PLO4 and the split game, 3 and 6 players
   - not done: pineapple (waiting on the discard rule), per-flop hand-strength tables
@@ -45,5 +52,7 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 ## Usability
 
 - [x] `sgs advise`: one command for betting spots and hit/stand, sensible defaults, clear errors
+- [x] Hit/stand advice from the four cards and the board (works out the split), and after taking a card (`--drawn`)
+- [x] After-a-card values in the library (`bj-ev-hit-2p` to `bj-ev-hit-6p`)
 - [ ] Nearest-texture answer when the exact flop is not in the library (with a clear label)
 - [ ] Web viewer reads the library manifest

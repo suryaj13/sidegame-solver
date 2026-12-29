@@ -29,3 +29,48 @@ the old and new binary, wall seconds as printed by `sgs solve --flop Th9h2c --se
 No gain outside run-to-run noise, so the change was not kept. (The same baseline workload measured 7.65 s and
 6.69 s in two `bench.py` runs an hour apart on this container: differences under about 15% between separate
 runs are not evidence.)
+
+## 2026-12-29 - kept: packed training nodes and prefetching (same answers, byte for byte)
+
+Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores, g++ 13.3.0, `-O3 -march=native`. Before is commit 5c62093, after is
+this change. `sgs solve --flop Th9h2c --seed 1 --cache <dir>`, old and new binary run alternately five times
+each; wall seconds as printed by `sgs`, shown as minimum / median.
+
+| workload | threads | before | after | change in minimum |
+|---|---|---|---|---|
+| plo4 3-way, 1,000,000 deals | 1 | 5.24 / 5.73 | 4.89 / 4.95 | -7% |
+| plojack 3-way, 1,000,000 deals | 1 | 6.07 / 6.55 | 5.62 / 5.77 | -7% |
+| plo4 4-way, 500,000 deals | 1 | 4.30 / 4.39 | 3.56 / 3.86 | -17% |
+| plo4 6-way, 200,000 deals | 1 | 4.01 / 4.96 | 3.14 / 3.34 | -22% |
+| plo4 3-way, 1,000,000 deals | 2 | 3.98 / 4.68 | 3.71 / 3.87 | -7% |
+| plojack 3-way, 1,000,000 deals | 2 | 4.28 / 4.47 | 4.06 / 4.23 | -5% |
+| plo4 4-way, 500,000 deals | 2 | 2.75 / 2.86 | 2.58 / 2.95 | -6% |
+| plo4 6-way, 200,000 deals | 2 | 2.15 / 2.20 | 1.85 / 1.93 | -14% |
+
+What changed: training reads a 64-byte copy of each tree node with street-change nodes skipped, walks the
+other seats' nodes in a loop instead of recursing, and asks for the child nodes and their strategy rows
+before it needs them. The arithmetic and the random draws are untouched: five solves (2, 3 and 6 players
+PLO4, 3 and 5 players split game) and two `sgs check` runs gave identical 32-bit files and identical output
+before and after, with and without `-march=native`. The gain is small three-handed, where the tables are
+about 3 MB, and larger where they are not (160 MB six-handed).
+
+The timings above also show 2 threads giving only about 1.3 to 1.7 times one thread on this container.
+
+## 2026-12-29 - experiments dropped
+
+Speed, same machine. Cachegrind's model predicted 2 branch mispredictions per node visit, so sampling and
+regret matching were rewritten without data-dependent branches (rows read five wide and masked, action picked
+by counting). `sgs solve --flop Th9h2c --players 3 --iters 2000000 --seed 1 --threads 1`, three alternating
+runs: before 10.19, 10.55, 10.38 s; branch-free 12.31, 12.20, 12.34 s. Slower, so not kept.
+
+Convergence, measured exactly on the small games of self-tests 19 to 21 (total a perfect opponent gains, in
+antes, mean of seeds 1 to 6, one thread; three-player Kuhn is the sum over three seats):
+
+| trainer | Kuhn 1.6M deals | Leduc-style 1.6M deals | 3-player Kuhn 1.6M deals |
+|---|---|---|---|
+| current: plain regrets, even average after a 10% warm-up | 0.00144 | 0.01178 | 0.00290 |
+| average weighted by deal number, no warm-up | 0.00189 | 0.02633 | 0.00851 |
+| regrets and average weighted by deal number (linear CFR) | 0.00161 | 0.01295 | 0.00399 |
+| regrets floored at zero, average weighted by deal number | 0.00126 | 0.03392 | 0.00677 |
+
+None beat the current trainer across the three games, so the trainer is unchanged.

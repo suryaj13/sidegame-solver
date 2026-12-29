@@ -154,12 +154,45 @@ static void testPlayOut() {
     RCHECK(same(play({"2s3d", "9h5c"}, "4s6sKd7c"), {1, 0}), "seat 1 draws 4 and 6 for 15, seat 2 then draws the K and busts");
 }
 
+// Hit/stand order: the house rule is "starting from the dealer button".  Checked against a plain
+// walk round the table from the button for every table size and every set of players still in.
+static void testOrder() {
+    printf("[23] hit/stand order starts at the button and skips folded players\n");
+    auto is = [](unsigned alive, int n, bool buttonFirst, std::vector<int> want) {
+        int order[BJ_MAX_PLAYERS];
+        const int m = bjOrder(alive, n, buttonFirst, order);
+        return std::vector<int>(order, order + m) == want;
+    };
+    RCHECK(is(0b1111, 4, true, {3, 0, 1, 2}), "four players, all in: button, then the betting order");
+    RCHECK(is(0b0111, 4, true, {0, 1, 2}), "button folded: the first live seat after the button starts");
+    RCHECK(is(0b1010, 4, true, {3, 1}), "button and seat 2 left: button first");
+    RCHECK(is(0b1100, 4, true, {3, 2}), "button and the seat on its right: button first");
+    RCHECK(is(0b1000, 4, true, {3}), "a lone button");
+    RCHECK(is(0b1111, 4, false, {0, 1, 2, 3}), "left-of-button variant: the button acts last");
+    RCHECK(is(0b1010, 4, false, {1, 3}), "left-of-button variant with folds");
+    int bad = 0, cases = 0;
+    for (int n = 2; n <= BJ_MAX_PLAYERS; n++)
+        for (unsigned alive = 1; alive < (1u << n); alive++)
+            for (int first = 0; first < 2; first++) {
+                // Walk the table one seat at a time, from the button or from the seat after it.
+                std::vector<int> want;
+                for (int k = 0; k < n; k++) {
+                    const int p = (n - 1 + k + (first ? 0 : 1)) % n;
+                    if (alive >> p & 1) want.push_back(p);
+                }
+                cases++;
+                if (!is(alive, n, first != 0, want)) bad++;
+            }
+    RCHECK(bad == 0, "%d of %d (table size, players in, variant) cases disagree with a walk round the table", bad, cases);
+    printf("    %d cases\n", cases);
+}
+
 static void testSplitHand() {
     printf("[10] PLO / blackjack card split vs brute force, 200k random rivers\n");
     Rng rng(2026);
     Card d[52];
     for (int i = 0; i < 52; i++) d[i] = (Card)i;
-    int bad = 0, choice = 0;
+    int bad = 0, choice = 0, badInfo = 0;
     const int N = 200000;
     for (int it = 0; it < N; it++) {
         dealFront(d, 52, 9, rng);
@@ -190,7 +223,14 @@ static void testSplitHand() {
         int total = bjTotalSlow({(Card)left[0], (Card)left[1]}, &soft);
         if (bj.total() != total || bj.soft() != soft) bad++;
         if (leftovers.size() > 1) choice++;
+        // The spelled-out split shown by `sgs advise --bj --hand ... --board ...` must say the same.
+        const SplitInfo info = describeSplit(h, board);
+        std::set<int> four = {info.plo[0], info.plo[1], info.bjCards[0], info.bjCards[1]}, mine(h, h + 4);
+        if (info.rank != want || four != mine || info.bj.total() != total || info.bj.soft() != soft ||
+            pairRankSlow((Card)info.plo[0], (Card)info.plo[1], board, 5) != want || info.tied != (leftovers.size() > 1))
+            badInfo++;
     }
+    RCHECK(badInfo == 0, "%d of %d spelled-out splits are wrong", badInfo, N);
     RCHECK(bad == 0, "%d of %d splits are wrong", bad, N);
     // How often the "which tied PLO pair do I lock" assumption matters at all.
     printf("    %d of %d river hands (%.2f%%) have tied best PLO pairs that leave different blackjack hands\n",
@@ -204,6 +244,26 @@ static void testSplitHand() {
     uint16_t r = splitHand(h.data(), t, bj, left);
     RCHECK(std::string(rankCategory(r)) == "straight", "broadway");
     RCHECK(bj.total() == 16 && bj.soft(), "keeps A-5 (soft 16) over K-5 or T-5 (got %s%d)", bj.soft() ? "soft " : "", bj.total());
+    // Hands worked out by hand.
+    auto split = [](const char* hand, const char* board) {
+        std::vector<Card> hc = cards(hand), bc = cards(board);
+        return describeSplit(hc.data(), bc.data());
+    };
+    auto pairIs = [](const int* got, const char* want) {
+        std::vector<Card> w = cards(want);
+        return (got[0] == w[0] && got[1] == w[1]) || (got[0] == w[1] && got[1] == w[0]);
+    };
+    SplitInfo a = split("AhKh7s5d", "Th9h2h5c3d");  // nut flush; the pair of fives is not the PLO hand
+    RCHECK(pairIs(a.plo, "AhKh") && pairIs(a.bjCards, "7s5d") && a.bj.total() == 12 && !a.bj.soft() && !a.tied, "A-K suited flush leaves 7-5 = hard 12");
+    SplitInfo b2 = split("AsKd7s5d", "Th9h2h5c3d");  // fives with an ace kicker: the ace is locked to PLO
+    RCHECK(pairIs(b2.plo, "As5d") && pairIs(b2.bjCards, "Kd7s") && b2.bj.total() == 17 && !b2.tied,
+           "a pair of fives with the ace kicker locks the ace: blackjack hand is K-7 = 17, not A-K");
+    SplitInfo c = split("5s6d9hKc", "6h7c8s9dQs");  // 5-6 and 5-9 both make the nine-high straight
+    RCHECK(c.tied && pairIs(c.plo, "5s6d") && pairIs(c.bjCards, "9hKc") && c.bj.total() == 19, "tied straights: keeps 9-K = 19 over 6-K = 16");
+    SplitInfo d2 = split("AsAd9c2h", "AhKsQdJc3s");  // AA for trips, or A-9?  Trip aces K-Q wins.
+    RCHECK(pairIs(d2.plo, "AsAd") && d2.bj.total() == 11 && !d2.bj.soft() && !d2.tied, "pocket aces make trips and leave 9-2 = 11");
+    SplitInfo e2 = split("AsTd9c9h", "9s9d4c4h2s");  // quads
+    RCHECK(pairIs(e2.plo, "9c9h") && e2.bj.total() == 21 && e2.bj.soft(), "pocket nines make quads and leave A-T = 21");
 }
 
 // Exact PLO4 equity by a plain double loop over turn and river.
@@ -339,7 +399,8 @@ static void testSolverShowdown() {
                 prob[nd.offset + (uint64_t)b * nd.nact + a] = check < 0 ? 1.f / nd.nact : (a == check ? 1.f : 0.f);
     }
     // Solve files: the 32-bit format must round-trip exactly, the 8-bit format to within one step,
-    // and every row must still be a probability distribution after reading it back.
+    // and every row must still be a probability distribution after reading it back.  The 8-bit
+    // format leaves out rows that were never seen; they must come back as an even split.
     {
         Rng rng(3);
         Strategy st;
@@ -362,6 +423,7 @@ static void testSolverShowdown() {
         RCHECK(e.save(st, base + ".u8", true) && e.load(u8, base + ".u8"), "8-bit solve file round trip");
         RCHECK(!e.save(st, "/nonexistent-folder/x.bin"), "saving to a missing folder must fail");
         double worst8 = 0, worstSum = 0;
+        bool unseenEven = true;
         bool exact = f32.prob == st.prob && f32.rowWeight == st.rowWeight && f32.iterations == 123 && u8.iterations == 123;
         double worstW = 0;
         for (size_t i = 0; i < st.rowWeight.size() && i < u8.rowWeight.size(); i++) {
@@ -375,8 +437,10 @@ static void testSolverShowdown() {
                 for (int b = 0; b < e.nb[nd.street]; b++) {
                     const uint64_t off = nd.offset + (uint64_t)b * nd.nact;
                     double sum = 0;
+                    const bool seen = st.rowWeight[e.rowBase[(size_t)(&nd - e.tree.nodes.data())] + b] != 0;
                     for (int a = 0; a < nd.nact; a++) {
                         sum += u8.prob[off + a];
+                        if (!seen) { if (u8.prob[off + a] != 1.f / nd.nact) unseenEven = false; continue; }
                         worst8 = std::max(worst8, (double)std::fabs(u8.prob[off + a] - st.prob[off + a]));
                         if (st.prob[off + a] == 0 && u8.prob[off + a] != 0) exact = false;  // never invent an action
                     }
@@ -384,6 +448,27 @@ static void testSolverShowdown() {
                 }
             }
         RCHECK(exact, "32-bit file must be exact and zeros must stay zero");
+        RCHECK(unseenEven, "8-bit file: a row never seen in training must read back as an even split");
+        {
+            // A cut-off file and a file with bytes left over must both be refused.
+            FILE* f = fopen((base + ".u8").c_str(), "rb");
+            std::vector<uint8_t> bytes;
+            for (int c; f && (c = fgetc(f)) != EOF;) bytes.push_back((uint8_t)c);
+            if (f) fclose(f);
+            auto writeBytes = [&](size_t n, bool extra) {
+                FILE* g = fopen((base + ".bad").c_str(), "wb");
+                if (!g) return;
+                fwrite(bytes.data(), 1, n, g);
+                if (extra) fputc(7, g);
+                fclose(g);
+            };
+            Strategy bad;
+            writeBytes(bytes.size() - 1, false);
+            RCHECK(bytes.size() > 300 && !e.load(bad, base + ".bad"), "a solve file cut short by one byte must not load");
+            writeBytes(bytes.size(), true);
+            RCHECK(!e.load(bad, base + ".bad"), "a solve file with a stray byte at the end must not load");
+            unlink((base + ".bad").c_str());
+        }
         RCHECK(u8.prob.size() == st.prob.size() && worst8 <= 1.0 / 255 + 1e-6 && worstSum < 1e-5,
                "8-bit file: worst error %.5f (limit %.5f), worst row sum error %.2g", worst8, 1.0 / 255, worstSum);
         SolveSpec back;
@@ -408,6 +493,22 @@ static void testSolverShowdown() {
                3 * r.equity[p] - 1);
     printf("    checked-down result by seat (antes): solver %+.4f %+.4f %+.4f, equity calculator %+.4f %+.4f %+.4f\n", ev[0], ev[1],
            ev[2], 3 * r.equity[0] - 1, 3 * r.equity[1] - 1, 3 * r.equity[2] - 1);
+    // Who hits or stands first is the only thing that tells the seats apart in a checked-down pot
+    // (acting first is a small disadvantage).  So the two order variants must give the same three
+    // results, moved round by one seat: button, seat 1, seat 2 against seat 1, seat 2, button.
+    double bf[3], lf[3];
+    const uint64_t M = 4000000;
+    e.simulate(seats, nullptr, M, 6, bf, 2);
+    e.spec.bjButtonFirst = false;
+    e.simulate(seats, nullptr, M, 7, lf, 2);
+    e.spec.bjButtonFirst = true;
+    for (int k = 0; k < 3; k++)
+        RCHECK(std::fabs(lf[k] - bf[(k + 2) % 3]) < 0.004, "%d%s to hit or stand: %.4f antes with the button first, %.4f with the button last",
+               k + 1, k == 0 ? "st" : k == 1 ? "nd" : "rd", bf[(k + 2) % 3], lf[k]);
+    RCHECK(bf[2] < bf[1] - 0.005 && bf[2] < bf[0], "button-first: the button acts first and should do worst (%.4f %.4f %.4f)", bf[0], bf[1], bf[2]);
+    RCHECK(lf[0] < lf[2] - 0.005 && lf[0] < lf[1], "button-last: seat 1 acts first and should do worst (%.4f %.4f %.4f)", lf[0], lf[1], lf[2]);
+    printf("    by hit/stand position, 1st 2nd 3rd (antes): button first %+.4f %+.4f %+.4f, button last %+.4f %+.4f %+.4f\n", bf[2], bf[0],
+           bf[1], lf[0], lf[1], lf[2]);
 }
 
 // The measured hit/stand values are plain simulation, so they can referee the trained charts.
@@ -446,9 +547,58 @@ static void testActionValues(const BJPolicy& pol) {
            bad.disagree);
 }
 
+// Decisions after the first card: stand, or take another.  The chart is refereed the same way as
+// for fresh hands, by plain simulation of both actions.
+static void testAfterHit(const BJPolicy& pol) {
+    printf("[25] hit/stand charts after taking a card vs measured action values, 3 players\n");
+    const uint64_t N = 2000000;
+    BJAfterHitValues v, again;
+    bjAfterHitValues(pol, 3, N, 4, 2, v);
+    bjAfterHitValues(pol, 3, N, 4, 2, again);
+    bool sameRun = true;
+    double deals = 0;
+    for (int i = 0; i < BJAfterHitValues::CELLS; i++) {
+        if (v.cell[(size_t)i].hit != again.cell[(size_t)i].hit || v.cell[(size_t)i].n != again.cell[(size_t)i].n) sameRun = false;
+        const BJActionCell& c = v.cell[(size_t)i];
+        deals += c.n;
+        RCHECK(c.stand >= 0 && c.stand <= c.n + 1e-9 && c.hit >= 0 && c.hit <= c.n + 1e-9, "cell %d: shares must lie between 0 and 1", i);
+    }
+    RCHECK(sameRun, "same seed and threads must reproduce the table exactly");
+    RCHECK(deals > 0.5 * (double)N, "decisions after a card should be common (%.0f in %llu deals)", deals, (unsigned long long)N);
+    // True whatever the opponents do: a total that cannot bust gains from a card, and 20 loses.
+    int cannotBust = 0;
+    for (int seat = 0; seat < 3; seat++)
+        for (int pat = 0; pat <= seat; pat++)
+            for (int drawn = 1; drawn <= 2; drawn++) {
+                for (int total = 6; total <= 11; total++) {
+                    const BJActionCell c = v.byPat(seat, pat, drawn, false, total);
+                    if (c.n < 2000) continue;
+                    cannotBust++;
+                    RCHECK(c.gap() > 0, "seat %d, %d pat, after %d card(s), hard %d cannot bust but hitting measures %+.3f", seat + 1, pat, drawn,
+                           total, c.gap());
+                }
+                const BJActionCell h20 = v.byPat(seat, pat, drawn, false, 20);
+                if (h20.n > 2000) RCHECK(h20.gap() < -0.15, "seat %d, %d pat, after %d card(s): hitting hard 20 should cost a lot (%+.3f)", seat + 1, pat, drawn, h20.gap());
+            }
+    RCHECK(cannotBust >= 10, "too few cannot-bust situations to check (%d)", cannotBust);
+    // Unreachable combinations must stay empty: nobody holds hard 4 after taking a card.
+    RCHECK(v.byPat(0, 0, 1, false, 4).n == 0 && v.byPat(2, 1, 2, false, 5).n == 0, "impossible totals after a hit must not appear");
+    BJActionAudit good = bjAfterHitAudit(v);
+    RCHECK(good.decided >= 250 && good.disagree == 0, "shipped chart, after a card: %d decided, plays the worse action in %d:\n%s", good.decided,
+           good.disagree, good.detail.c_str());
+    BJPolicy naive;
+    BJAfterHitValues nv;
+    bjAfterHitValues(naive, 3, N, 4, 2, nv);
+    BJActionAudit bad = bjAfterHitAudit(nv);
+    RCHECK(bad.disagree >= 10, "the rule-of-thumb chart should be caught out after a card too (only %d disagreements)", bad.disagree);
+    printf("    shipped chart: %d situations decided, %d disagreements; rule of thumb: %d disagreements\n", good.decided, good.disagree,
+           bad.disagree);
+}
+
 int runRuleTests() {
     testShares();
     testPlayOut();
+    testOrder();
     testSplitHand();
     BJPolicy pol;
     bool havePol = pol.load("data/bj_policy.bin");
@@ -456,6 +606,7 @@ int runRuleTests() {
     testSymmetry(havePol ? &pol : nullptr);
     if (havePol) testSolverShowdown();
     if (havePol) testActionValues(pol);
+    if (havePol) testAfterHit(pol);
     return ruleFailures;
 }
 

@@ -9,15 +9,15 @@ What it does today:
 |---|---|---|
 | Equity calculator | Multiway equity for PLO4, PLO5, hold'em and pineapple, one or two boards, exact when it can enumerate | Done, tested |
 | Hit/stand solver | Full strategy for the blackjack half, 2 to 6 players, every seat | Done, passes a best-response check |
-| Bomb pot betting solver | Flop-to-river strategy for one flop, 2 to 6 players, PLO4 or the blackjack split game | Done for 3 and 4 players; 5 and 6 run but need long solves |
+| Bomb pot betting solver | Flop-to-river strategy for one flop, 2 to 6 players, PLO4 or the blackjack split game | Done for 3 and 4 players with two bet sizes, and for 5 and 6 players with one (pot); 5 and 6 with two sizes run but need very long solves |
 | Web viewer | Hit/stand charts and a click-through explorer for solved hands | Done |
-| Reference library | Precomputed answers with a manifest; `sgs advise` looks there first and solves live otherwise | 22 entries: hit/stand values for 2 to 6 players, 13 solves on six flops, starting-hand rankings; see below |
+| Reference library | Precomputed answers with a manifest; `sgs advise` looks there first and solves live otherwise | 51 entries: hit/stand values for 2 to 6 players (fresh hands and after taking a card), 37 solves on six flops (three-handed, one four-handed, 12 five-handed, 12 six-handed), starting-hand rankings; see below |
 
 ## Quick start
 
 ```
 make            # builds ./sgs  (needs g++ with C++17)
-make test       # runs the built-in checks, about 20 seconds on 2 cores
+make test       # runs the built-in checks, about 35 seconds on 2 cores
 ```
 
 ```
@@ -103,6 +103,29 @@ All three solves use 20 antes behind, bets of half pot or pot, and one pot-sized
 letting one seat re-learn its play from scratch for 40 million deals, and comparing results. It is a
 measurement inside the solver's simplified game, not a promise against a human who plays outside it.
 
+### Six-handed bomb pots
+
+Twelve library solves: both games on six flops, 20 antes behind, one pot-sized bet and one raise per street,
+40 million deals each. Results by seat are from 4 million simulated deals per solve (antes per hand):
+
+| Flop | PLO4: first to act … button | PLO + blackjack: first to act … button |
+|---|---|---|
+| T♥9♥2♣ | −0.075, −0.049, −0.042, −0.009, +0.047, +0.129 | −0.053, −0.031, −0.005, +0.023, +0.059, +0.006 |
+| K♠8♦3♣ | −0.099, −0.073, −0.038, +0.002, +0.072, +0.136 | −0.052, −0.032, −0.022, +0.004, +0.054, +0.048 |
+| A♠7♦4♦ | −0.085, −0.075, −0.050, −0.003, +0.063, +0.149 | −0.054, −0.042, −0.016, +0.016, +0.056, +0.041 |
+| 9♠8♦6♣ | −0.100, −0.068, −0.046, +0.004, +0.052, +0.158 | −0.058, −0.040, −0.015, +0.017, +0.068, +0.028 |
+| Q♥7♥7♣ | −0.060, −0.044, −0.029, +0.003, +0.040, +0.090 | −0.049, −0.032, −0.017, +0.004, +0.042, +0.052 |
+| J♥8♥4♥ | −0.076, −0.054, −0.029, +0.006, +0.050, +0.102 | −0.065, −0.045, −0.015, +0.012, +0.049, +0.064 |
+
+- **In PLO4 the button is worth 0.09 to 0.16 antes a hand** and the first three seats all lose.
+- **In the split game the button gives most of that back.** It bets last but hits or stands first. On four
+  of the six flops the seat to the button's right earns more than the button does.
+- **First to act mostly checks.** On T♥9♥2♣ in PLO4 it checks 89% of hands. Checked to, the button bets 29% of
+  the time in PLO4 and 43% in the split game.
+
+The most any seat gained by deviating in the best-response check was 0.003 to 0.016 antes per hand across the
+twelve solves.
+
 ## What `make test` checks
 
 Each check compares the fast code with something computed a second, slower way.
@@ -114,13 +137,16 @@ Each check compares the fast code with something computed a second, slower way.
 | Equity | Known hold'em and PLO numbers; a plain turn-and-river loop for PLO4 (exact match); relabelled suits and reversed seats must give identical answers; sampling must agree with exact |
 | Blackjack payouts | Highest total wins, ties split, a two-card 21 ties a made 21, everybody bust is a table split |
 | Hit/stand phase | Scripted decks: silent busts, one player at a time, cards in stub order |
-| PLO / blackjack card split | Brute force on 200,000 random rivers: the locked pair makes the best PLO hand and the blackjack hand is the other two cards |
-| Hit/stand charts | Measured stand and hit values at 3 players: no decided situation where the chart plays the worse action, and the same referee catches the rule of thumb |
+| PLO / blackjack card split | Brute force on 200,000 random rivers: the locked pair makes the best PLO hand and the blackjack hand is the other two cards; the split `sgs advise` prints agrees on all of them and on five hands worked out by hand |
+| Hit/stand charts | Measured stand and hit values at 3 players: no decided situation where the chart plays the worse action, and the same referee catches the rule of thumb; the same for decisions after taking a card |
 | Reference library | Manifest reader on good and broken input; every staleness rule; all 22,100 flops reduce to the 1,755 distinct ones under suit renaming; every shipped entry is usable; stored hit/stand values match a fresh measurement |
 | Starting hands | 169 / 1,755 / 16,432 distinct two-, three- and four-card hands; aces rank first in hold'em at the known 85%; the table is identical on 1 and 2 threads |
 | Hand groups | Groups for T♠ 9♠ 2♦ are exactly the groups for T♥ 9♥ 2♣ with suits renamed, on flop, turn and river |
-| Betting tree | Chips conserved, folded players never act |
+| Betting tree | Chips conserved, folded players never act; default bet sizes by table size, and that `--bets` overrides them |
 | Betting solver | Learns a heads-up pot; the best-response checker separates solved play from random play; a checked-down 3-way split-game pot pays what the equity calculator says |
+| Hit/stand order | The order starts at the button and goes round in betting order, skipping folded players: all 238 combinations of table size, players still in and variant, against a plain walk round the table. In a checked-down three-way pot the button-first and button-last variants must give the same results by hit/stand position, with the first to act doing worst |
+| Stability measure | The "act differently" number on hand-built strategies: identical is 0, never-against-always is 1, groups weighted by how often they occur, unseen groups ignored |
+| Betting trainer on small games | The same trainer, simulator and best-response checker run on Kuhn poker, a two-street Leduc-style game and three-player Kuhn, where every deal can be listed. Kuhn must reach the textbook value of −1/18; the exact amount a perfect opponent could gain must be small and shrink with more deals; the checker's gain must never exceed the exact best reply and must come close to it |
 
 Tied PLO pairs that leave different blackjack hands (assumption 3 above) came up in 999 of 200,000 random
 river hands, 0.50%.
@@ -139,8 +165,10 @@ library has nothing usable, and always says which it did and how approximate the
 ```
 
 Betting spots take the same options as `sgs solve` (`--game`, `--players`, `--stack`, `--bets`) plus `--hand`,
-`--path`, `--turn` and `--river`. Defaults match the home game: PLO4, 3 players, 20 antes behind, half-pot and
-pot bets. Suits are interchangeable: T♠ 9♠ 2♦ is answered from the stored T♥ 9♥ 2♣ solve with your cards
+`--path`, `--turn` and `--river`. `--board Th9h2c5d` works in place of `--flop Th9h2c --turn 5d`. Defaults match the home game: PLO4, 3 players, 20 antes behind, half-pot and
+pot bets. With `--players 5` or `6` the default is one pot-sized bet per street, which keeps the tree small
+enough to solve in seconds (1.0 million strategy numbers six-handed instead of 13.3 million); `--bets 50,100`
+brings the second size back. Suits are interchangeable: T♠ 9♠ 2♦ is answered from the stored T♥ 9♥ 2♣ solve with your cards
 renamed to match. The answer ends with a line for your hand and the source:
 
 ```
@@ -151,8 +179,22 @@ source: library entry plo4-3p-Th9h2c: 20000000 deals, built 2026-12-28 at 04c5a2
   your flop Ts9s2d is the stored Th9h2c with the suits renamed; the strategy is identical
 ```
 
-A flop that is not in the library is solved on the spot (`--live-iters`, default 2,000,000 deals, a few
-seconds three-handed) and labelled as an unchecked rough guide.
+A flop that is not in the library is solved on the spot (`--live-iters`, default 2,000,000 deals) and labelled
+as an unchecked rough guide. It is solved twice, side by side, from different random deals, and the answer
+says how far the two solves agree, for your hand and for the whole decision:
+
+```
+./sgs advise --flop Kd7s2h --hand AsAdKsQd --path x/x
+
+=> your hand: x 0%, b50 91%, b100 9%   (most often: b50)
+   solved again from other deals: x 0%, b50 94%, b100 6%   (they agree)
+
+stability: two independent solves of this spot act differently 14% of the time here, averaged over hand groups (they roughly agree).
+  More deals (--live-iters) bring them together.
+```
+
+"They disagree" means the spot is close or under-sampled: do not read much into which action came out on top.
+Each of the two solves runs on half the cores.
 
 Hit or stand (`--bj`): `--players` is how many reached showdown, `--seat` is your place in the hit/stand
 order (1 is the button), `--pat` is how many of the players before you took no card, `--total` is your
@@ -167,6 +209,37 @@ Blackjack half, 4 players at showdown.  You act 2nd, 1 of the 1 before you stood
 
 When the right play turns on whether a player who drew took one card or more, it says so and lists both
 cases (add `--one N`).
+
+After you have taken a card the question changes, because the players behind you now know you drew. Say how
+many cards you have taken with `--drawn` and give your current total:
+
+```
+./sgs advise --bj --players 3 --seat 1 --drawn 1 --total 15
+Blackjack half, 3 players at showdown.  You act 1st, 0 of the 0 before you stood pat.  You have taken 1 card and hold hard 15.
+  HIT.  Taking another card wins 21.9% of the half, standing 14.8%: +7.1% for hitting (+/- 0.1).
+  The solved chart hits 100% of the time here.
+  source: library entry bj-ev-hit-3p (40000000 deals, built 2026-12-29 at 6baa69c)
+```
+
+A fresh hard 15 in the same seat gains 1.7% by hitting; after one card it gains 7.1%, because standing on 15
+is worth less once everyone knows you drew. These values come from the library as well (40 million deals per
+table size); without the library they are measured on the spot.
+
+Give your four cards and the board instead of `--total` and it works out the split first, which is the easy
+part to get wrong at the table: the two cards that make your best PLO hand are locked, whatever they would
+have been worth in blackjack.
+
+```
+./sgs advise --bj --players 3 --seat 1 --hand AsKd7s5d --board Th9h2h5c3d
+Your cards AsKd7s5d on Th9h2h5c3d:
+  PLO hand: As5d (pair).  Blackjack hand: Kd7s = hard 17.
+Blackjack half, 3 players at showdown.  You act 1st, 0 of the 0 before you stood pat.  You hold hard 17.
+  TOO CLOSE TO CALL.  Hitting wins 20.2% of the half, standing 20.2%: +0.1% for hitting (+/- 0.1).
+```
+
+Here the ace is the kicker to the pair of fives, so it goes to PLO and the blackjack hand is K-7, not A-K.
+If two different pairs make the same PLO hand, it says so and keeps the better blackjack hand (assumption 3
+above).
 
 ### `sgs equity`
 
@@ -222,6 +295,17 @@ The printed tables sum over one detail the strategy does use: whether an earlier
 one card or more. `--tsv file` writes every situation with that detail, the two values and their standard
 error.
 
+`--after-hit` runs the same referee on decisions made after taking one or more cards. With 8 million deals per
+table size (seed 1, 2 threads) the charts play the better action in every decided situation there too: 196,
+464, 875, 1,426 and 2,099 situations for 2 to 6 players, with 8, 23, 36, 63 and 106 too close to call. The rule
+of thumb fails 54 of 386 at three players (2 million deals). `tools/verify_library.py` repeats the measurement
+in its independent Python implementation: 88 situations compared at 2 and 3 players, largest difference 3.38
+standard errors. Because 3.38 is on the high side for 88 comparisons, the three-player comparison was repeated
+with two more seeds and 700,000 Python deals each against 32 million solver deals: 142 and 141 situations, the
+differences average −0.13 and +0.01 standard errors with a spread of 0.97 and 1.05 (1.0 is what pure chance
+gives), largest 2.71 and 3.90. No sign of a systematic difference; the cells that stood out the first time
+did not repeat.
+
 ### `sgs rank-hands`
 
 ```
@@ -249,21 +333,26 @@ Nobody folds in these numbers, so they say how a hand does when the pot is check
 | `--flop` | required | three cards |
 | `--players` | 3 | 2 to 6 |
 | `--stack` | 20 | chips behind after the ante, in antes |
-| `--bets` | `50,100` | bet sizes as % of pot, every street (`--flop-bets`, `--turn-bets`, `--river-bets` to split) |
+| `--bets` | `50,100` for 2 to 4 players, `100` for 5 and 6 | bet sizes as % of pot, every street (`--flop-bets`, `--turn-bets`, `--river-bets` to split) |
 | `--raises` | 1 | pot-sized raises allowed per street after the first bet |
 | `--iters` | 20000000 | deals to train on |
 | `--cache` | off | folder to keep hand buckets in (36 MB per flop and table size) |
 | `--threads` | all cores | worker threads (every `sgs` command takes this) |
-| `--float` | off | write the older 32-bit file instead of the compact one |
+| `--float` | off | write the 32-bit file instead of the compact one |
 
 Solve files store each probability in 8 bits (rows are rounded to steps of 1/255 and still sum to one) and
-each row's "how often seen" weight in 16 bits on a log scale. A three-handed PLO4 solve is 300,143 bytes
-instead of 919,208. The same 4M-deal solve of K♠ 8♦ 3♣ stored both ways and simulated for 40 million deals
-gave seat results within 0.003 antes of each other. Older 32-bit files still load.
+each row's "how often seen" weight in 16 bits on a log scale. A three-handed PLO4 solve was 300,143 bytes
+that way instead of 919,208 in 32 bits, and the same 4M-deal solve of K♠ 8♦ 3♣ stored both ways and simulated
+for 40 million deals gave seat results within 0.003 antes of each other. Since 2026-12-29 rows that were never
+seen in training are left out as well (they read back as "every action equally often", which is all they ever
+said): the same 10M-deal six-handed PLO4 solve is 1,494,383 bytes instead of 2,014,886, and a 300k-deal
+three-handed split-game solve answered every `sgs query` identically from both files. Older files still load.
 
-Speed on a 2-core machine: about 220,000 deals per second 3-handed, 160,000 4-handed, 100,000 6-handed.
-Training, the best-response check and the equity calculator all run on every core by default. Going from
-1 thread to 2 roughly doubled the speed here; more than 2 cores has not been measured. Threads share the
+Speed on a 2-core machine: about 220,000 deals per second 3-handed, 160,000 4-handed, 100,000 6-handed with
+two bet sizes; six-handed with the default single bet size, 10 million deals took 43 to 44 seconds (about
+230,000 deals per second). Training, the best-response check and the equity calculator all run on every core
+by default. Two threads were 1.3 to 1.7 times as fast as one in the 2026-12-29 timings (`BENCHMARKS.md`), less
+than the doubling measured the day before on the same kind of machine; more than 2 cores has not been measured. Threads share the
 strategy tables without locks, so expect the gain per core to tail off on very high core counts.
 
 To measure speed on your machine: `python3 tools/bench.py` runs six fixed workloads (fixed spot, iterations
@@ -303,8 +392,11 @@ python3 tools/verify_library.py      # independent check of the hit/stand tables
 | Entries | What | How it was checked |
 |---|---|---|
 | `bj-ev-2p` to `bj-ev-6p` | Value of standing and of hitting for every fresh two-card hand, every seat and situation, 20 million deals per table size | A second implementation of the game in Python (`tools/verify_library.py`: own evaluator, own card split, own dealing and payouts) agrees on all 131 situations it sampled enough to compare at 2 and 3 players, largest difference 2.07 standard errors. `make test` re-measures 205 three-player situations with another seed: largest difference 3.3 standard errors. |
+| `bj-ev-hit-2p` to `bj-ev-hit-6p` | Value of standing and of taking another card for a hand that has already taken one, two, or three or more cards, every seat and situation, 40 million deals per table size | The Python implementation agrees on all 151 situations it sampled enough to compare at 2, 3 and 4 players (largest difference 3.20 standard errors; see `sgs bj-ev` above for the follow-up on the first comparison). `make test` re-measures 247 three-player situations with another seed: largest difference 2.8 standard errors. The chart plays the better action in 5886 of 5889 decided situations; the 3 exceptions are near-even mixes (the chart hits 47%, 52% and 66% where standing or hitting is better by 0.2% to 7% of the half), and `sgs advise` answers from the measured values, not the chart. |
 | `plo4-3p-Th9h2c`, `plo4-4p-Th9h2c`, `plojack-3p-Th9h2c` | The three solves in `out/` | Best-response check, 40 million deals per seat (the logs in `out/`) |
 | `plo4-3p-<flop>`, `plojack-3p-<flop>` for K♠8♦3♣ (rainbow, dry), A♠7♦4♦ (two-tone, ace high), 9♠8♦6♣ (rainbow, connected), Q♥7♥7♣ (paired), J♥8♥4♥ (monotone) | Three-handed betting strategy, 20 million deals each, one thread, seed 1 | Best-response check, 20 million deals per seat: the most a seat gains by deviating is 0.019 to 0.028 antes per hand in PLO4 and 0.005 to 0.014 in the split game. Re-running the K♠8♦3♣ PLO4 command gave the same file byte for byte. |
+| `plo4-5p-<flop>`, `plojack-5p-<flop>` for T♥9♥2♣, K♠8♦3♣, A♠7♦4♦, 9♠8♦6♣, Q♥7♥7♣, J♥8♥4♥ | Five-handed betting strategy, one pot-sized bet and one raise per street, 20 million deals each, one thread, seed 1 | Best-response check, 20 million deals per seat: the most a seat gains by deviating is 0.010 to 0.017 antes per hand in PLO4 (6 solves) and 0.004 to 0.017 in the split game (6 solves). Re-running the K♠8♦3♣ split-game command gave the same file byte for byte. |
+| `plo4-6p-<flop>`, `plojack-6p-<flop>` for T♥9♥2♣, K♠8♦3♣, A♠7♦4♦, 9♠8♦6♣, Q♥7♥7♣, J♥8♥4♥ | Six-handed betting strategy, one pot-sized bet and one raise per street, 40 million deals each, one thread, seed 1 | Best-response check, 20 million deals per seat: the most a seat gains by deviating is 0.007 to 0.016 antes per hand in PLO4 (6 solves) and 0.003 to 0.011 in the split game (6 solves). Re-running the K♠8♦3♣ PLO4 command gave the same file byte for byte. |
 | `rank-plo4-3p`, `rank-plo4-6p`, `rank-plojack-3p`, `rank-plojack-6p` | All 16,432 distinct starting hands ranked by pot share against random hands, 20,000 samples per hand | The Python implementation re-sampled 6 hands per table (best, quartiles, worst, one at random), 20,000 deals each: all 24 within 1.98 standard errors |
 
 The split-game checks find less than the PLO4 checks partly because that game has four times the river groups
@@ -324,7 +416,9 @@ An entry is used only if all of these hold; otherwise it is reported as stale an
 - every file it was built from (the hit/stand policy, for the split game) still has the hash it had then.
 
 `make test` fails if any shipped entry is stale, so a rules or policy change cannot quietly leave old answers
-in place. Builds are repeatable: every entry comes from one command with a fixed seed and thread count, and
+in place. "Byte for byte" holds for the same compiler, flags and CPU family: the default build uses
+`-march=native`, and the same solve from a build without it (the CI flags) came out with different bytes on
+2026-12-29, though statistically the same strategy. Builds are repeatable: every entry comes from one command with a fixed seed and thread count, and
 betting solves are trained on one thread (two threads share tables without locks and do not repeat exactly).
 The three older solves in `out/` were trained on two threads and are marked `"reproducible": false`.
 
@@ -348,15 +442,18 @@ The three older solves in `out/` were trained on two threads and are marked `"re
 
 - **Multiway solutions carry no guarantee.** With three or more players CFR is not proven to reach an
   equilibrium. The best-response check is how this project measures what it actually got.
-- **One flop per solve.** The library covers six flops (and every suit-renamed version of them), three-handed
-  apart from one four-handed solve; any other spot is solved live and unchecked.
+- **One flop per solve.** The library covers six flops (and every suit-renamed version of them), three-, five-
+  and six-handed plus one four-handed solve; any other spot is solved live, twice, and reports how far the two
+  solves agree, but is not checked for exploitability.
+- **Five- and six-handed solves use a coarser betting tree:** one pot-sized bet and one raise per street. Half-pot bets
+  do not exist in those answers.
   There is no preflop (bomb pots have none).
 - **Bucketed hands.** 24 groups on the flop and turn and 15 on the river. Blockers are invisible to the
   strategy, and two hands in the same group always play the same.
 - **Blackjack and betting are solved separately.** Players at a real showdown are not random, since they
   bet their way there, but the hit/stand charts assume random hands. Flop and turn buckets in the split
   game also ignore the blackjack hand, because it is not fixed until the river.
-- **Few bet sizes.** Two bet sizes and one raise per street by default.
+- **Few bet sizes.** Two bet sizes and one raise per street by default (one bet size for 5 and 6 players).
 - **No double-board or pineapple betting solver.** Both have equity support only.
 - **Equal stacks.** Uneven stacks and side pots are not modelled.
 
@@ -374,7 +471,7 @@ src/handrank.*      starting-hand classes and rankings
 src/library.*       reference library: manifest, staleness, suit-relabelled lookup
 src/advise_cmd.cpp  advise / library commands
 src/json.*          small JSON reader for the manifest
-src/selftest*.cpp   built-in checks
+src/selftest*.cpp   built-in checks (selftest_toy.cpp: small games with exact answers)
 tools/build_web.py  turns solver output into viewer data
 tools/bench.py      fixed speed benchmark; history in BENCHMARKS.md
 tools/build_library.py   builds library/ and its manifest
