@@ -119,8 +119,10 @@ Each check compares the fast code with something computed a second, slower way.
 | Reference library | Manifest reader on good and broken input; every staleness rule; all 22,100 flops reduce to the 1,755 distinct ones under suit renaming; every shipped entry is usable; stored hit/stand values match a fresh measurement |
 | Starting hands | 169 / 1,755 / 16,432 distinct two-, three- and four-card hands; aces rank first in hold'em at the known 85%; the table is identical on 1 and 2 threads |
 | Hand groups | Groups for T♠ 9♠ 2♦ are exactly the groups for T♥ 9♥ 2♣ with suits renamed, on flop, turn and river |
-| Betting tree | Chips conserved, folded players never act |
+| Betting tree | Chips conserved, folded players never act; default bet sizes by table size, and that `--bets` overrides them |
 | Betting solver | Learns a heads-up pot; the best-response checker separates solved play from random play; a checked-down 3-way split-game pot pays what the equity calculator says |
+| Hit/stand order | The order starts at the button and goes round in betting order, skipping folded players: all 238 combinations of table size, players still in and variant, against a plain walk round the table. In a checked-down three-way pot the button-first and button-last variants must give the same results by hit/stand position, with the first to act doing worst |
+| Stability measure | The "act differently" number on hand-built strategies: identical is 0, never-against-always is 1, groups weighted by how often they occur, unseen groups ignored |
 | Betting trainer on small games | The same trainer, simulator and best-response checker run on Kuhn poker, a two-street Leduc-style game and three-player Kuhn, where every deal can be listed. Kuhn must reach the textbook value of −1/18; the exact amount a perfect opponent could gain must be small and shrink with more deals; the checker's gain must never exceed the exact best reply and must come close to it |
 
 Tied PLO pairs that leave different blackjack hands (assumption 3 above) came up in 999 of 200,000 random
@@ -141,7 +143,9 @@ library has nothing usable, and always says which it did and how approximate the
 
 Betting spots take the same options as `sgs solve` (`--game`, `--players`, `--stack`, `--bets`) plus `--hand`,
 `--path`, `--turn` and `--river`. Defaults match the home game: PLO4, 3 players, 20 antes behind, half-pot and
-pot bets. Suits are interchangeable: T♠ 9♠ 2♦ is answered from the stored T♥ 9♥ 2♣ solve with your cards
+pot bets. With `--players 5` or `6` the default is one pot-sized bet per street, which keeps the tree small
+enough to solve in seconds (1.0 million strategy numbers six-handed instead of 13.3 million); `--bets 50,100`
+brings the second size back. Suits are interchangeable: T♠ 9♠ 2♦ is answered from the stored T♥ 9♥ 2♣ solve with your cards
 renamed to match. The answer ends with a line for your hand and the source:
 
 ```
@@ -152,8 +156,22 @@ source: library entry plo4-3p-Th9h2c: 20000000 deals, built 2026-12-28 at 04c5a2
   your flop Ts9s2d is the stored Th9h2c with the suits renamed; the strategy is identical
 ```
 
-A flop that is not in the library is solved on the spot (`--live-iters`, default 2,000,000 deals, a few
-seconds three-handed) and labelled as an unchecked rough guide.
+A flop that is not in the library is solved on the spot (`--live-iters`, default 2,000,000 deals) and labelled
+as an unchecked rough guide. It is solved twice, side by side, from different random deals, and the answer
+says how far the two solves agree, for your hand and for the whole decision:
+
+```
+./sgs advise --flop Kd7s2h --hand AsAdKsQd --path x/x
+
+=> your hand: x 0%, b50 91%, b100 9%   (most often: b50)
+   solved again from other deals: x 0%, b50 94%, b100 6%   (they agree)
+
+stability: two independent solves of this spot act differently 14% of the time here, averaged over hand groups (they roughly agree).
+  More deals (--live-iters) bring them together.
+```
+
+"They disagree" means the spot is close or under-sampled: do not read much into which action came out on top.
+Each of the two solves runs on half the cores.
 
 Hit or stand (`--bj`): `--players` is how many reached showdown, `--seat` is your place in the hit/stand
 order (1 is the button), `--pat` is how many of the players before you took no card, `--total` is your
@@ -250,12 +268,12 @@ Nobody folds in these numbers, so they say how a hand does when the pot is check
 | `--flop` | required | three cards |
 | `--players` | 3 | 2 to 6 |
 | `--stack` | 20 | chips behind after the ante, in antes |
-| `--bets` | `50,100` | bet sizes as % of pot, every street (`--flop-bets`, `--turn-bets`, `--river-bets` to split) |
+| `--bets` | `50,100` for 2 to 4 players, `100` for 5 and 6 | bet sizes as % of pot, every street (`--flop-bets`, `--turn-bets`, `--river-bets` to split) |
 | `--raises` | 1 | pot-sized raises allowed per street after the first bet |
 | `--iters` | 20000000 | deals to train on |
 | `--cache` | off | folder to keep hand buckets in (36 MB per flop and table size) |
 | `--threads` | all cores | worker threads (every `sgs` command takes this) |
-| `--float` | off | write the older 32-bit file instead of the compact one |
+| `--float` | off | write the 32-bit file instead of the compact one |
 
 Solve files store each probability in 8 bits (rows are rounded to steps of 1/255 and still sum to one) and
 each row's "how often seen" weight in 16 bits on a log scale. A three-handed PLO4 solve is 300,143 bytes
