@@ -38,10 +38,12 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] Hit/stand value tables, 2 to 6 players, for fresh hands and for hands that already took cards
 - [ ] Solved bomb pots by flop texture and table size
   - done: three-handed, both games, six flops (Th9h2c plus rainbow dry, two-tone ace high, rainbow connected, paired, monotone)
-  - done: six-handed, both games, one pot-sized bet per street, 40M deals each (see the README table for which flops)
-  - not done: more flops per texture (1,755 distinct flops exist; one three-handed PLO4 solve took 115 s on one core, before its check; a six-handed one took 327 s while the machine was also running checks), five-handed tables, six-handed with two bet sizes
+  - done: five- and six-handed, both games, the same six flops, one pot-sized bet per street (20M and 40M deals each)
+  - not done: more flops per texture (1,755 distinct flops exist; one three-handed PLO4 solve took 115 s on one core, before its check; a six-handed one took 327 s while the machine was also running checks), four-handed beyond the one flop, five- and six-handed with two bet sizes, seven players and up (the solver stops at six)
   - four-handed and up: a four-handed solve takes 60M deals; not started
 - [x] Smaller solve files: 8-bit probabilities and 16-bit log-scale row weights, about a third of the 32-bit size
+  - also leaves out rows never seen in training (2026-12-29)
+- [ ] Library size: `library/` is 45 MB after the five- and six-handed solves, and each further six-handed flop adds about 4.8 MB for the two games. Before adding more, either compress the solve files (a 10M-deal six-handed file gzips from 2.0 MB to 0.58 MB) or move solves out of git (release assets fetched by `tools/build_library.py`)
 - [ ] PLO4 and pineapple equity and hand-strength tables, starting-hand rankings per game
   - done: starting-hand rankings (`sgs rank-hands`) for PLO4 and the split game, 3 and 6 players
   - not done: pineapple (waiting on the discard rule), per-flop hand-strength tables
