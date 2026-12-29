@@ -4,6 +4,7 @@
 // has nothing usable.  Either way it says where the answer came from and how approximate it is.
 #include "args.h"
 #include "library.h"
+#include "handrank.h"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -108,6 +109,66 @@ static int adviseBj(const Args& a, const Library* lib) {
     return 0;
 }
 
+// ---- starting hand ----
+static int adviseHand(const Args& a, const Library* lib) {
+    Game game;
+    if (!parseGame(a.str("game", "plo4"), game) || holeCards(game) > 4) { printf("starting-hand advice covers holdem, pineapple, plo4 and plojack\n"); return 1; }
+    const int players = (int)a.integer("players", 3), hc = holeCards(game);
+    if (players < 2 || players > (game == PLOJACK ? BJ_MAX_PLAYERS : 9)) { printf("--players must be 2 to %d for this game\n", game == PLOJACK ? BJ_MAX_PLAYERS : 9); return 1; }
+    std::vector<Card> hand;
+    if (!parseCards(a.str("hand", ""), hand) || (int)hand.size() != hc) { printf("--hand needs %d different cards for %s\n", hc, gameName(game)); return 1; }
+    const std::string gname = a.str("game", "plo4");
+    std::string skipped, source;
+    HandRankTable t;
+    HandRankRow row;
+    bool ranked = false;
+    const LibEntry* e = nullptr;
+    if (lib)
+        for (const LibEntry& c : lib->entries) {  // the manifest stores the game under whatever alias built it
+            Game g;
+            if (c.kind != "hand-rank" || !parseGame(c.params.text("game"), g) || g != game || c.params.text("players") != std::to_string(players)) continue;
+            const std::string why = lib->problem(c);
+            if (why.empty()) { e = &c; break; }
+            skipped += "  skipped library entry " + c.id + ": " + why + "\n";
+        }
+    printf("%s", skipped.c_str());
+    if (e) {
+        std::string err;
+        const HandRankRow* r = readHandRankTsv(lib->path(*e), t, &err) ? t.find(hand.data(), hc) : nullptr;
+        if (r) {
+            row = *r;
+            ranked = true;
+            source = "library entry " + e->id + " (" + e->params.text("samples_per_hand") + " samples per hand, built " + e->date + " at " + e->commit + ")";
+        } else printf("  skipped library entry %s: %s\n", e->id.c_str(), err.empty() ? "hand not found" : err.c_str());
+    }
+    if (!ranked) {
+        BJPolicy pol;
+        if (game == PLOJACK && !pol.load(a.str("policy", "data/bj_policy.bin"))) { printf("cannot load hit/stand policy; run `sgs bj-train` first\n"); return 1; }
+        EquitySpec sp;
+        sp.game = game;
+        sp.hands.assign((size_t)players, {});
+        sp.hands[0] = hand;
+        sp.boards.push_back({});
+        sp.iters = (uint64_t)a.num("live-iters", 400000);
+        sp.threads = threadArg(a);
+        sp.forceSampling = true;
+        sp.bjPolicy = game == PLOJACK ? &pol : nullptr;
+        const EquityResult r = computeEquity(sp);
+        if (!r.error.empty()) { printf("error: %s\n", r.error.c_str()); return 1; }
+        row.equity = r.equity[0];
+        row.se = std::sqrt(std::max(0.0, r.equity[0] * (1 - r.equity[0])) / (double)r.samples);
+        if (r.part.size() == 2) { row.part[0] = r.part[0][0]; row.part[1] = r.part[1][0]; }
+        source = "sampled live just now (" + std::to_string(r.samples) + " deals); no ranking table for this game and table size in the library";
+    }
+    printf("%s, %d players, %s before the flop, against random hands:\n", gameName(game), players, cardsStr(hand.data(), hc).c_str());
+    printf("  wins %.1f%% of the pot on average (+/- %.1f); a fair share is %.1f%%.\n", 100 * row.equity, 100 * 2 * row.se, 100.0 / players);
+    if (game == PLOJACK) printf("  PLO half %.1f%%, blackjack half %.1f%%.\n", 100 * row.part[0], 100 * row.part[1]);
+    if (ranked) printf("  better than %.1f%% of starting hands.\n", 100 * row.beats);
+    printf("  source: %s\n", source.c_str());
+    printf("  Everyone is assumed to see all five cards (no folding)%s.\n", game == PLOJACK ? " and to hit or stand by the solved chart" : "");
+    return 0;
+}
+
 // ---- betting ----
 static int adviseBetting(const Args& a, const Library* lib) {
     SolveSpec want;
@@ -207,11 +268,13 @@ int cmdAdvise(const Args& a) {
     const bool haveLib = !a.has("no-library") && lib.open(a.str("library", "library"), &err);
     if (!haveLib && !a.has("no-library")) printf("  (no reference library: %s; computing live)\n", err.c_str());
     if (a.has("bj") || a.has("total")) return adviseBj(a, haveLib ? &lib : nullptr);
+    if (!a.has("flop") && a.has("hand")) return adviseHand(a, haveLib ? &lib : nullptr);
     if (!a.has("flop")) {
         printf("sgs advise - what do I do here?\n\n"
                "  betting:      sgs advise --flop Th9h2c [--game plo4|plojack] [--players 3] [--hand AhKhQsJs]\n"
                "                           [--path x/b50] [--turn 5d] [--river 3h] [--stack 20] [--bets 50,100]\n"
-               "  hit or stand: sgs advise --bj --players 4 --seat 2 --pat 1 --total 16 [--soft] [--one 0]\n\n"
+               "  hit or stand: sgs advise --bj --players 4 --seat 2 --pat 1 --total 16 [--soft] [--one 0]\n"
+               "  starting hand: sgs advise --hand AhKhTsTd [--game plojack] [--players 4]\n\n"
                "Looks in the reference library first (library/), computes live otherwise, and says which it did.\n");
         return 1;
     }

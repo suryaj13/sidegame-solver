@@ -9,6 +9,7 @@ namespace sg {
 const char* algoVersion(const std::string& kind) {
     if (kind == "solve") return ALGO_SOLVE;
     if (kind == "bj-ev") return ALGO_BJ_EV;
+    if (kind == "hand-rank") return ALGO_HAND_RANK;
     return "";
 }
 
