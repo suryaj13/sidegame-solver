@@ -103,6 +103,29 @@ All three solves use 20 antes behind, bets of half pot or pot, and one pot-sized
 letting one seat re-learn its play from scratch for 40 million deals, and comparing results. It is a
 measurement inside the solver's simplified game, not a promise against a human who plays outside it.
 
+### Six-handed bomb pots
+
+Twelve library solves: both games on six flops, 20 antes behind, one pot-sized bet and one raise per street,
+40 million deals each. Results by seat are from 4 million simulated deals per solve (antes per hand):
+
+| Flop | PLO4: first to act … button | PLO + blackjack: first to act … button |
+|---|---|---|
+| T♥9♥2♣ | −0.075, −0.049, −0.042, −0.009, +0.047, +0.129 | −0.053, −0.031, −0.005, +0.023, +0.059, +0.006 |
+| K♠8♦3♣ | −0.099, −0.073, −0.038, +0.002, +0.072, +0.136 | −0.052, −0.032, −0.022, +0.004, +0.054, +0.048 |
+| A♠7♦4♦ | −0.085, −0.075, −0.050, −0.003, +0.063, +0.149 | −0.054, −0.042, −0.016, +0.016, +0.056, +0.041 |
+| 9♠8♦6♣ | −0.100, −0.068, −0.046, +0.004, +0.052, +0.158 | −0.058, −0.040, −0.015, +0.017, +0.068, +0.028 |
+| Q♥7♥7♣ | −0.060, −0.044, −0.029, +0.003, +0.040, +0.090 | −0.049, −0.032, −0.017, +0.004, +0.042, +0.052 |
+| J♥8♥4♥ | −0.076, −0.054, −0.029, +0.006, +0.050, +0.102 | −0.065, −0.045, −0.015, +0.012, +0.049, +0.064 |
+
+- **In PLO4 the button is worth 0.09 to 0.16 antes a hand** and the first three seats all lose.
+- **In the split game the button gives most of that back.** It bets last but hits or stands first. On four
+  of the six flops the seat to the button's right earns more than the button does.
+- **First to act mostly checks.** On T♥9♥2♣ in PLO4 it checks 89% of hands. Checked to, the button bets 29% of
+  the time in PLO4 and 43% in the split game.
+
+The most any seat gained by deviating in the best-response check was 0.003 to 0.016 antes per hand across the
+twelve solves.
+
 ## What `make test` checks
 
 Each check compares the fast code with something computed a second, slower way.
