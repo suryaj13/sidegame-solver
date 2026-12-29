@@ -12,7 +12,7 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] Betting solver showdown agrees with the equity calculator in a checked-down split-game pot
 - [x] Betting solver against exact solutions on tiny games: Kuhn poker, a two-street Leduc-style game, three-player Kuhn (self-tests 19 to 21; exact best response by enumeration)
 - [x] Suit symmetry of the hand buckets: a relabelled flop gives exactly the relabelled buckets (self-test 18)
-- [ ] Seat-order symmetry of the hit/stand trainer (`--bj-first left` against relabelled seats)
+- [x] Hit/stand order: one function for the rule, checked for every table size and set of live players; `--bj-first left` against `button` gives the same results by position (self-tests 12 and 23)
 - [ ] House-rule questions (see README, "Three things were assumed"): hit/stand order after the button, tied PLO pairs, pineapple discard
 
 ## Speed

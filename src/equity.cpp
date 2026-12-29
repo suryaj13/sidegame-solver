@@ -86,13 +86,10 @@ static void scoreLayout(const EquitySpec& sp, const Card hole[][5], const Card b
         }
         for (int p = 0; p < np; p++) share[b][p] = r[p] == best ? 1.0 / cnt : 0.0;
         if (sp.game == PLOJACK) {
-            // Hit/stand order: button (last seat) first if configured, then seats in order.
+            // Everyone is still in; the button (last seat) starts unless configured otherwise.
             int order[10];
             BJState st[10];
-            int m = 0;
-            if (sp.bjButtonFirst) order[m++] = np - 1;
-            for (int p = 0; p < np; p++)
-                if (!(sp.bjButtonFirst && p == np - 1)) order[m++] = p;
+            bjOrder((1u << np) - 1, np, sp.bjButtonFirst, order);
             for (int i = 0; i < np; i++) st[i] = bj[order[i]];
             double out[10];
             bjPlayOut(*sp.bjPolicy, np, st, stub, nstub, rng, out);

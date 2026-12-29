@@ -35,6 +35,20 @@ struct BJState {
 // If several pairs tie for the best PLO hand the player keeps the better blackjack leftover.
 uint16_t splitHand(const Card* hand4, const Triples& river, BJState& bj, int* bjCards = nullptr);
 
+// Who hits or stands in which order.  Seats are numbered in betting order, 0 first and the button
+// last (seat n - 1); bit p of `alive` says seat p is still in the hand.  House rule: start at the
+// button and go round the table the way the betting does, skipping players who folded, so with the
+// button gone the first live seat after it starts.  buttonFirst = false is the variant in which the
+// player left of the button starts and the button acts last.  Writes the seats to `order` and
+// returns how many there are.
+inline int bjOrder(unsigned alive, int n, bool buttonFirst, int* order) {
+    int m = 0;
+    if (buttonFirst && (alive >> (n - 1) & 1)) order[m++] = n - 1;
+    for (int p = 0; p < n; p++)
+        if ((alive >> p & 1) && !(buttonFirst && p == n - 1)) order[m++] = p;
+    return m;
+}
+
 static const int BJ_MAX_PLAYERS = 6;
 static const int BJ_MAX_HITS = 5;  // nobody takes more than five cards
 
