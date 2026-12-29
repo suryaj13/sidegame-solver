@@ -13,6 +13,7 @@
 namespace sg {
 
 bool solveSpecFromArgs(const Args& a, SolveSpec& spec, std::string* err);  // solve_cmd.cpp
+bool expandBoardArg(Args& a, std::string* err);                             // advise_cmd.cpp
 
 namespace {
 
@@ -386,6 +387,25 @@ int runToyGameTests() {
               spec.tree.betSizes[2].size() == 2, "--river-bets must override one street only");
         CHECK(!specFor({"--flop", "Th9h", "--players", "6"}, spec), "a two-card flop must be rejected");
         CHECK(!specFor({"--flop", "Th9h2c", "--bets", "0"}, spec), "a zero bet size must be rejected");
+        // --board in place of --flop / --turn / --river.
+        auto board = [&](std::vector<const char*> argv, std::string* flop, std::string* turn, std::string* river) {
+            Args a((int)argv.size(), const_cast<char**>(argv.data()), 0);
+            std::string err;
+            if (!expandBoardArg(a, &err)) return false;
+            *flop = a.str("flop");
+            *turn = a.str("turn");
+            *river = a.str("river");
+            return !a.has("board") || argv.size() == 0;
+        };
+        std::string fl, tu, ri;
+        CHECK(board({"--board", "Th9h2c"}, &fl, &tu, &ri) && fl == "Th9h2c" && tu.empty() && ri.empty(), "--board with a flop");
+        CHECK(board({"--board", "Th9h2c5d"}, &fl, &tu, &ri) && fl == "Th9h2c" && tu == "5d" && ri.empty(), "--board with a turn");
+        CHECK(board({"--board", "th 9h 2c 5d 3H"}, &fl, &tu, &ri) && fl == "Th9h2c" && tu == "5d" && ri == "3h", "--board with a river, loosely typed");
+        CHECK(board({"--flop", "Th9h2c", "--turn", "5d"}, &fl, &tu, &ri) && fl == "Th9h2c" && tu == "5d", "no --board leaves the others alone");
+        CHECK(!board({"--board", "Th9h"}, &fl, &tu, &ri), "a two-card board must be rejected");
+        CHECK(!board({"--board", "Th9h2c5d3h4s"}, &fl, &tu, &ri), "a six-card board must be rejected");
+        CHECK(!board({"--board", "Th9h2cTh"}, &fl, &tu, &ri), "a repeated card must be rejected");
+        CHECK(!board({"--board", "Th9h2c", "--flop", "Th9h2c"}, &fl, &tu, &ri), "--board together with --flop must be rejected");
         printf("    strategy numbers with default bets (PLO4): 3 players %llu, 4 players %llu, 5 players %llu, 6 players %llu\n",
                (unsigned long long)numbers[3], (unsigned long long)numbers[4], (unsigned long long)numbers[5], (unsigned long long)numbers[6]);
     }

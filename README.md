@@ -142,7 +142,7 @@ library has nothing usable, and always says which it did and how approximate the
 ```
 
 Betting spots take the same options as `sgs solve` (`--game`, `--players`, `--stack`, `--bets`) plus `--hand`,
-`--path`, `--turn` and `--river`. Defaults match the home game: PLO4, 3 players, 20 antes behind, half-pot and
+`--path`, `--turn` and `--river`. `--board Th9h2c5d` works in place of `--flop Th9h2c --turn 5d`. Defaults match the home game: PLO4, 3 players, 20 antes behind, half-pot and
 pot bets. With `--players 5` or `6` the default is one pot-sized bet per street, which keeps the tree small
 enough to solve in seconds (1.0 million strategy numbers six-handed instead of 13.3 million); `--bets 50,100`
 brings the second size back. Suits are interchangeable: T♠ 9♠ 2♦ is answered from the stored T♥ 9♥ 2♣ solve with your cards
