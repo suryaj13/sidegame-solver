@@ -17,6 +17,20 @@ struct SolveSpec {
     bool bjButtonFirst = true;  // PLOJACK: button hits/stands first, then seats in order
 };
 
+// A hand-made small game for testing the trainer against exact answers.  Every possible deal is listed
+// with its probability, the bucket each seat sees on each street and each seat's showdown rank, so the
+// whole game can also be solved by plain enumeration.  Payoffs are the PLO4 ones (best rank takes the pot).
+struct ToyDeal {
+    double prob = 0;
+    uint8_t bucket[3][MAX_PLAYERS] = {};
+    uint16_t rank[MAX_PLAYERS] = {};
+};
+struct ToyGame {
+    TreeConfig tree;
+    int nb[3] = {1, 1, 1};  // buckets per street
+    std::vector<ToyDeal> deals;
+};
+
 struct Tables {
     std::vector<float> regret;
     std::vector<double> strat;
@@ -42,6 +56,12 @@ public:
     // Builds the tree and the abstraction (cached on disk).  Returns false with a message on error.
     bool init(const SolveSpec& s, const std::string& cacheDir, const std::string& bjPolicyPath, int threads,
               std::string* err, bool verbose = true);
+
+    // Sets the engine up for a toy game instead of a real flop: same tree builder, trainer, simulator
+    // and tables, but deals are drawn from the list.  Returns false with a message on bad input.
+    bool initToy(const ToyGame& g, std::string* err);
+    std::vector<ToyDeal> toyDeals;  // empty for a real game
+    std::vector<double> toyCdf;
 
     void allocate(Tables& t) const;
     // Self-play when frozen == nullptr; otherwise only devSeat learns and everyone else plays `frozen`.

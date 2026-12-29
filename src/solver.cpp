@@ -28,6 +28,8 @@ bool Engine::init(const SolveSpec& s, const std::string& cacheDir, const std::st
                   std::string* err, bool verbose) {
     initEval();
     spec = s;
+    toyDeals.clear();
+    toyCdf.clear();
     if (spec.game != PLO4 && spec.game != PLOJACK) { if (err) *err = "solver games: plo4, plojack"; return false; }
     if (spec.tree.players < 2 || spec.tree.players > MAX_PLAYERS) { if (err) *err = "players must be 2-6"; return false; }
     if (spec.flop[0] == spec.flop[1] || spec.flop[0] == spec.flop[2] || spec.flop[1] == spec.flop[2]) {
@@ -51,6 +53,44 @@ bool Engine::init(const SolveSpec& s, const std::string& cacheDir, const std::st
     nb[2] = spec.game == PLOJACK ? Abstraction::RIVER_BINS * 4 : Abstraction::RIVER_BINS;
     entries = rows = 0;
     rowBase.assign(tree.nodes.size(), 0);
+    for (size_t i = 0; i < tree.nodes.size(); i++) {
+        Node& nd = tree.nodes[i];
+        if (nd.type != DECISION) continue;
+        nd.offset = entries;
+        rowBase[i] = rows;
+        entries += (uint64_t)nb[nd.street] * nd.nact;
+        rows += (uint64_t)nb[nd.street];
+    }
+    return true;
+}
+
+bool Engine::initToy(const ToyGame& g, std::string* err) {
+    auto fail = [&](const char* m) { if (err) *err = m; return false; };
+    spec = SolveSpec();
+    spec.game = PLO4;
+    spec.tree = g.tree;
+    if (g.tree.players < 2 || g.tree.players > MAX_PLAYERS) return fail("players must be 2-6");
+    if (g.deals.empty()) return fail("a toy game needs at least one deal");
+    double total = 0;
+    for (const ToyDeal& d : g.deals) {
+        if (!(d.prob > 0)) return fail("every deal needs a positive probability");
+        for (int s = 0; s < 3; s++) {
+            if (g.nb[s] < 1 || g.nb[s] > 255) return fail("buckets per street must be 1-255");
+            for (int p = 0; p < g.tree.players; p++)
+                if (d.bucket[s][p] >= g.nb[s]) return fail("a deal names a bucket outside the street's range");
+        }
+        total += d.prob;
+    }
+    if (std::fabs(total - 1.0) > 1e-9) return fail("deal probabilities must sum to one");
+    toyDeals = g.deals;
+    toyCdf.clear();
+    double acc = 0;
+    for (const ToyDeal& d : toyDeals) toyCdf.push_back(acc += d.prob);
+    toyCdf.back() = 2.0;  // rounding can never fall off the end
+    tree.build(spec.tree);
+    entries = rows = 0;
+    rowBase.assign(tree.nodes.size(), 0);
+    for (int s = 0; s < 3; s++) nb[s] = g.nb[s];
     for (size_t i = 0; i < tree.nodes.size(); i++) {
         Node& nd = tree.nodes[i];
         if (nd.type != DECISION) continue;
@@ -95,6 +135,14 @@ struct Dealer {
     void deal(Iter& it) {
         const Engine& e = *it.e;
         const int n = e.spec.tree.players;
+        if (!e.toyDeals.empty()) {  // test games: draw one of the listed deals
+            const double u = it.rng->uniform();
+            const ToyDeal& d = e.toyDeals[(size_t)(std::upper_bound(e.toyCdf.begin(), e.toyCdf.end(), u) - e.toyCdf.begin())];
+            memcpy(it.bucket, d.bucket, sizeof it.bucket);
+            memcpy(it.rank, d.rank, sizeof it.rank);
+            it.nstub = 0;
+            return;
+        }
         const bool jack = e.spec.game == PLOJACK;
         const int extra = jack ? std::min(49 - 4 * n - 2, 24) : 0;
         dealFront(live, 49, 4 * n + 2 + extra, *it.rng);

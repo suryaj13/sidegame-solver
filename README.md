@@ -17,7 +17,7 @@ What it does today:
 
 ```
 make            # builds ./sgs  (needs g++ with C++17)
-make test       # runs the built-in checks, about 20 seconds on 2 cores
+make test       # runs the built-in checks, about 30 seconds on 2 cores
 ```
 
 ```
@@ -121,6 +121,7 @@ Each check compares the fast code with something computed a second, slower way.
 | Hand groups | Groups for T♠ 9♠ 2♦ are exactly the groups for T♥ 9♥ 2♣ with suits renamed, on flop, turn and river |
 | Betting tree | Chips conserved, folded players never act |
 | Betting solver | Learns a heads-up pot; the best-response checker separates solved play from random play; a checked-down 3-way split-game pot pays what the equity calculator says |
+| Betting trainer on small games | The same trainer, simulator and best-response checker run on Kuhn poker, a two-street Leduc-style game and three-player Kuhn, where every deal can be listed. Kuhn must reach the textbook value of −1/18; the exact amount a perfect opponent could gain must be small and shrink with more deals; the checker's gain must never exceed the exact best reply and must come close to it |
 
 Tied PLO pairs that leave different blackjack hands (assumption 3 above) came up in 999 of 200,000 random
 river hands, 0.50%.
@@ -374,7 +375,7 @@ src/handrank.*      starting-hand classes and rankings
 src/library.*       reference library: manifest, staleness, suit-relabelled lookup
 src/advise_cmd.cpp  advise / library commands
 src/json.*          small JSON reader for the manifest
-src/selftest*.cpp   built-in checks
+src/selftest*.cpp   built-in checks (selftest_toy.cpp: small games with exact answers)
 tools/build_web.py  turns solver output into viewer data
 tools/bench.py      fixed speed benchmark; history in BENCHMARKS.md
 tools/build_library.py   builds library/ and its manifest
