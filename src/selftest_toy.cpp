@@ -5,11 +5,14 @@
 // and responder) is pointed at Kuhn poker, a two-street Leduc-style game and three-player Kuhn, and
 // everything it produces is compared with exact numbers from the enumerator in this file, which
 // shares no code with the trainer beyond the tree.
+#include "args.h"
 #include "solver.h"
 #include <cmath>
 #include <cstdio>
 
 namespace sg {
+
+bool solveSpecFromArgs(const Args& a, SolveSpec& spec, std::string* err);  // solve_cmd.cpp
 
 namespace {
 
@@ -350,6 +353,41 @@ int runToyGameTests() {
             printf("    3M deals: values %.4f %.4f %.4f; the most one seat gains by deviating is %.4f antes (exact)\n", t.ev[0], t.ev[1],
                    t.ev[2], worst);
         }
+    }
+
+    printf("[22] command-line defaults by table size\n");
+    {
+        auto specFor = [&](std::vector<const char*> argv, SolveSpec& spec) {
+            Args a((int)argv.size(), const_cast<char**>(argv.data()), 0);
+            std::string err;
+            return solveSpecFromArgs(a, spec, &err);
+        };
+        uint64_t numbers[7] = {0};
+        for (int n = 2; n <= 6; n++) {
+            const std::string ns = std::to_string(n);
+            SolveSpec spec;
+            CHECK(specFor({"--flop", "Th9h2c", "--players", ns.c_str()}, spec), "defaults for %d players should parse", n);
+            const size_t sizes = n >= BIG_TABLE_PLAYERS ? 1 : 2;
+            for (int s = 0; s < 3; s++)
+                CHECK(spec.tree.betSizes[s].size() == sizes && spec.tree.betSizes[s].back() == 1.0,
+                      "%d players: street %d should default to %zu bet size(s) ending in pot", n, s, sizes);
+            Tree t;
+            t.build(spec.tree);
+            for (const Node& nd : t.nodes)
+                if (nd.type == DECISION) numbers[n] += (uint64_t)nd.nact * (nd.street == 2 ? Abstraction::RIVER_BINS : Abstraction::FT_BUCKETS);
+        }
+        // The point of the big-table default: a tree small enough to solve in seconds.
+        CHECK(numbers[5] < 500000 && numbers[6] < 1500000, "default trees for 5 and 6 players have %llu and %llu strategy numbers",
+              (unsigned long long)numbers[5], (unsigned long long)numbers[6]);
+        SolveSpec spec;
+        CHECK(specFor({"--flop", "Th9h2c", "--players", "6", "--bets", "50,100"}, spec) && spec.tree.betSizes[0].size() == 2 &&
+              spec.tree.betSizes[2][0] == 0.5, "--bets must override the six-player default");
+        CHECK(specFor({"--flop", "Th9h2c", "--players", "6", "--river-bets", "33,75"}, spec) && spec.tree.betSizes[0].size() == 1 &&
+              spec.tree.betSizes[2].size() == 2, "--river-bets must override one street only");
+        CHECK(!specFor({"--flop", "Th9h", "--players", "6"}, spec), "a two-card flop must be rejected");
+        CHECK(!specFor({"--flop", "Th9h2c", "--bets", "0"}, spec), "a zero bet size must be rejected");
+        printf("    strategy numbers with default bets (PLO4): 3 players %llu, 4 players %llu, 5 players %llu, 6 players %llu\n",
+               (unsigned long long)numbers[3], (unsigned long long)numbers[4], (unsigned long long)numbers[5], (unsigned long long)numbers[6]);
     }
     return failures;
 }

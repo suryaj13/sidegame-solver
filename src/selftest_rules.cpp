@@ -339,7 +339,8 @@ static void testSolverShowdown() {
                 prob[nd.offset + (uint64_t)b * nd.nact + a] = check < 0 ? 1.f / nd.nact : (a == check ? 1.f : 0.f);
     }
     // Solve files: the 32-bit format must round-trip exactly, the 8-bit format to within one step,
-    // and every row must still be a probability distribution after reading it back.
+    // and every row must still be a probability distribution after reading it back.  The 8-bit
+    // format leaves out rows that were never seen; they must come back as an even split.
     {
         Rng rng(3);
         Strategy st;
@@ -362,6 +363,7 @@ static void testSolverShowdown() {
         RCHECK(e.save(st, base + ".u8", true) && e.load(u8, base + ".u8"), "8-bit solve file round trip");
         RCHECK(!e.save(st, "/nonexistent-folder/x.bin"), "saving to a missing folder must fail");
         double worst8 = 0, worstSum = 0;
+        bool unseenEven = true;
         bool exact = f32.prob == st.prob && f32.rowWeight == st.rowWeight && f32.iterations == 123 && u8.iterations == 123;
         double worstW = 0;
         for (size_t i = 0; i < st.rowWeight.size() && i < u8.rowWeight.size(); i++) {
@@ -375,8 +377,10 @@ static void testSolverShowdown() {
                 for (int b = 0; b < e.nb[nd.street]; b++) {
                     const uint64_t off = nd.offset + (uint64_t)b * nd.nact;
                     double sum = 0;
+                    const bool seen = st.rowWeight[e.rowBase[(size_t)(&nd - e.tree.nodes.data())] + b] != 0;
                     for (int a = 0; a < nd.nact; a++) {
                         sum += u8.prob[off + a];
+                        if (!seen) { if (u8.prob[off + a] != 1.f / nd.nact) unseenEven = false; continue; }
                         worst8 = std::max(worst8, (double)std::fabs(u8.prob[off + a] - st.prob[off + a]));
                         if (st.prob[off + a] == 0 && u8.prob[off + a] != 0) exact = false;  // never invent an action
                     }
@@ -384,6 +388,27 @@ static void testSolverShowdown() {
                 }
             }
         RCHECK(exact, "32-bit file must be exact and zeros must stay zero");
+        RCHECK(unseenEven, "8-bit file: a row never seen in training must read back as an even split");
+        {
+            // A cut-off file and a file with bytes left over must both be refused.
+            FILE* f = fopen((base + ".u8").c_str(), "rb");
+            std::vector<uint8_t> bytes;
+            for (int c; f && (c = fgetc(f)) != EOF;) bytes.push_back((uint8_t)c);
+            if (f) fclose(f);
+            auto writeBytes = [&](size_t n, bool extra) {
+                FILE* g = fopen((base + ".bad").c_str(), "wb");
+                if (!g) return;
+                fwrite(bytes.data(), 1, n, g);
+                if (extra) fputc(7, g);
+                fclose(g);
+            };
+            Strategy bad;
+            writeBytes(bytes.size() - 1, false);
+            RCHECK(bytes.size() > 300 && !e.load(bad, base + ".bad"), "a solve file cut short by one byte must not load");
+            writeBytes(bytes.size(), true);
+            RCHECK(!e.load(bad, base + ".bad"), "a solve file with a stray byte at the end must not load");
+            unlink((base + ".bad").c_str());
+        }
         RCHECK(u8.prob.size() == st.prob.size() && worst8 <= 1.0 / 255 + 1e-6 && worstSum < 1e-5,
                "8-bit file: worst error %.5f (limit %.5f), worst row sum error %.2g", worst8, 1.0 / 255, worstSum);
         SolveSpec back;
