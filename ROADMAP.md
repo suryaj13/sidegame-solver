@@ -10,7 +10,7 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] Equity: brute-force comparison, suit relabelling, seat order, sampling vs exact
 - [x] Hit/stand charts refereed by measured action values (`sgs bj-ev`) and by an independent Python implementation
 - [x] Betting solver showdown agrees with the equity calculator in a checked-down split-game pot
-- [ ] Betting solver against an exact solution on a tiny game (few cards, one street) to test the MCCFR itself
+- [x] Betting solver against exact solutions on tiny games: Kuhn poker, a two-street Leduc-style game, three-player Kuhn (self-tests 19 to 21; exact best response by enumeration)
 - [x] Suit symmetry of the hand buckets: a relabelled flop gives exactly the relabelled buckets (self-test 18)
 - [ ] Seat-order symmetry of the hit/stand trainer (`--bj-first left` against relabelled seats)
 - [ ] House-rule questions (see README, "Three things were assumed"): hit/stand order after the button, tied PLO pairs, pineapple discard
