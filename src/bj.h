@@ -35,6 +35,16 @@ struct BJState {
 // If several pairs tie for the best PLO hand the player keeps the better blackjack leftover.
 uint16_t splitHand(const Card* hand4, const Triples& river, BJState& bj, int* bjCards = nullptr);
 
+// The card split spelled out for one hand on a finished board, for showing to a person.
+struct SplitInfo {
+    uint16_t rank = 0;        // PLO hand rank
+    int plo[2] = {0, 0};      // the two cards locked to PLO
+    int bjCards[2] = {0, 0};  // the two cards left for blackjack
+    BJState bj;
+    bool tied = false;        // another pair makes the same PLO hand and leaves a different blackjack total
+};
+SplitInfo describeSplit(const Card* hand4, const Card* board5);
+
 // Who hits or stands in which order.  Seats are numbered in betting order, 0 first and the button
 // last (seat n - 1); bit p of `alive` says seat p is still in the hand.  House rule: start at the
 // button and go round the table the way the betting does, skipping players who folded, so with the

@@ -42,6 +42,24 @@ uint16_t splitHand(const Card* h, const Triples& river, BJState& bj, int* bjCard
     return best;
 }
 
+SplitInfo describeSplit(const Card* h, const Card* board5) {
+    SplitInfo info;
+    Triples river;
+    makeTriples(board5, 5, river);
+    info.rank = splitHand(h, river, info.bj, info.bjCards);
+    int k = 0;
+    for (int i = 0; i < 4; i++)
+        if (h[i] != info.bjCards[0] && h[i] != info.bjCards[1]) info.plo[k++] = h[i];
+    for (int i = 0; i < 4; i++)
+        for (int j = i + 1; j < 4; j++) {
+            if (pairRank(pairId(h[i], h[j]), river) != info.rank) continue;
+            BJState other;
+            for (int c = 0; c < 4; c++) if (c != i && c != j) other.add(h[c]);
+            if (other.total() != info.bj.total() || other.soft() != info.bj.soft()) info.tied = true;
+        }
+    return info;
+}
+
 bool BJPolicy::save(const std::string& path) const {
     FILE* f = fopen(path.c_str(), "wb");
     if (!f) return false;

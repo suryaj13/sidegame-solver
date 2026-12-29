@@ -114,7 +114,7 @@ Each check compares the fast code with something computed a second, slower way.
 | Equity | Known hold'em and PLO numbers; a plain turn-and-river loop for PLO4 (exact match); relabelled suits and reversed seats must give identical answers; sampling must agree with exact |
 | Blackjack payouts | Highest total wins, ties split, a two-card 21 ties a made 21, everybody bust is a table split |
 | Hit/stand phase | Scripted decks: silent busts, one player at a time, cards in stub order |
-| PLO / blackjack card split | Brute force on 200,000 random rivers: the locked pair makes the best PLO hand and the blackjack hand is the other two cards |
+| PLO / blackjack card split | Brute force on 200,000 random rivers: the locked pair makes the best PLO hand and the blackjack hand is the other two cards; the split `sgs advise` prints agrees on all of them and on five hands worked out by hand |
 | Hit/stand charts | Measured stand and hit values at 3 players: no decided situation where the chart plays the worse action, and the same referee catches the rule of thumb |
 | Reference library | Manifest reader on good and broken input; every staleness rule; all 22,100 flops reduce to the 1,755 distinct ones under suit renaming; every shipped entry is usable; stored hit/stand values match a fresh measurement |
 | Starting hands | 169 / 1,755 / 16,432 distinct two-, three- and four-card hands; aces rank first in hold'em at the known 85%; the table is identical on 1 and 2 threads |
@@ -186,6 +186,22 @@ Blackjack half, 4 players at showdown.  You act 2nd, 1 of the 1 before you stood
 
 When the right play turns on whether a player who drew took one card or more, it says so and lists both
 cases (add `--one N`).
+
+Give your four cards and the board instead of `--total` and it works out the split first, which is the easy
+part to get wrong at the table: the two cards that make your best PLO hand are locked, whatever they would
+have been worth in blackjack.
+
+```
+./sgs advise --bj --players 3 --seat 1 --hand AsKd7s5d --board Th9h2h5c3d
+Your cards AsKd7s5d on Th9h2h5c3d:
+  PLO hand: As5d (pair).  Blackjack hand: Kd7s = hard 17.
+Blackjack half, 3 players at showdown.  You act 1st, 0 of the 0 before you stood pat.  You hold hard 17.
+  TOO CLOSE TO CALL.  Hitting wins 20.2% of the half, standing 20.2%: +0.1% for hitting (+/- 0.1).
+```
+
+Here the ace is the kicker to the pair of fives, so it goes to PLO and the blackjack hand is K-7, not A-K.
+If two different pairs make the same PLO hand, it says so and keeps the better blackjack hand (assumption 3
+above).
 
 ### `sgs equity`
 
