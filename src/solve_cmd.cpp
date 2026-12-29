@@ -58,7 +58,7 @@ int cmdSolve(const Args& a) {
         double now = nowSec();
         if (now - last > 10) { last = now; printf("  %3.0f%%  (%.0fs)\n", 100 * frac, now - t0); fflush(stdout); }
     });
-    printf("solved %llu deals in %.1fs\n", (unsigned long long)iters, nowSec() - t0);
+    printf("solved %llu deals in %.2fs\n", (unsigned long long)iters, nowSec() - t0);
     Strategy st = e.finish(t, iters);
     if (!e.save(st, out)) { printf("cannot write %s\n", out.c_str()); return 1; }
     printf("saved %s\n\n", out.c_str());

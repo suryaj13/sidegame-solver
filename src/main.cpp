@@ -92,7 +92,7 @@ static int cmdBjTrain(const Args& a) {
         opt.players = n;
         double t0 = nowSec();
         bjTrain(pol, opt);
-        printf("trained %d players: %llu deals in %.1fs\n", n, (unsigned long long)opt.iters, nowSec() - t0);
+        printf("trained %d players: %llu deals in %.2fs\n", n, (unsigned long long)opt.iters, nowSec() - t0);
         fflush(stdout);
     }
     if (!pol.save(out)) { printf("cannot write %s\n", out.c_str()); return 1; }

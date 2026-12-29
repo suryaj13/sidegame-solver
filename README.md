@@ -173,6 +173,10 @@ Training, the best-response check and the equity calculator all run on every cor
 1 thread to 2 roughly doubled the speed here; more than 2 cores has not been measured. Threads share the
 strategy tables without locks, so expect the gain per core to tail off on very high core counts.
 
+To measure speed on your machine: `python3 tools/bench.py` runs six fixed workloads (fixed spot, iterations
+and seed) and prints deals per second; `--record "label"` appends the run to `BENCHMARKS.md`. Any speed change
+to the solver should come with a before and an after block from the same machine.
+
 ### `sgs query`
 
 Walk a solved hand. Paths are actions joined with `/`: `x` check, `c` call, `f` fold, `b50` / `b100` bets,
@@ -232,6 +236,7 @@ src/solver.*        MCCFR, simulation, files, reports
 src/solve_cmd.cpp   solve / query / check commands
 src/selftest*.cpp   built-in checks
 tools/build_web.py  turns solver output into viewer data
+tools/bench.py      fixed speed benchmark; history in BENCHMARKS.md
 web/                viewer
 data/, out/         trained hit/stand strategy and example solves
 ```
