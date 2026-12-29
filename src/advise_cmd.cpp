@@ -1,0 +1,221 @@
+// `sgs advise` (what do I do here?) and `sgs library` (what is precomputed, and is it still valid?).
+//
+// advise looks the spot up in the reference library first and only computes live when the library
+// has nothing usable.  Either way it says where the answer came from and how approximate it is.
+#include "args.h"
+#include "library.h"
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+
+namespace sg {
+
+bool solveSpecFromArgs(const Args& a, SolveSpec& spec, std::string* err);  // solve_cmd.cpp
+
+static double nowSec() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+int cmdLibrary(const Args& a) {
+    Library lib;
+    std::string err;
+    if (!lib.open(a.str("library", "library"), &err)) { printf("%s\n", err.c_str()); return 1; }
+    printf("reference library in %s/: %zu entries, this build plays rules %s\n\n", lib.dir.c_str(), lib.entries.size(), RULES_VERSION);
+    int stale = 0;
+    for (const LibEntry& e : lib.entries) {
+        std::string why = lib.problem(e);
+        if (!why.empty()) stale++;
+        printf("%-5s %-28s %-7s %s  %s\n", why.empty() ? "ok" : "STALE", e.id.c_str(), e.kind.c_str(), e.date.c_str(), e.file.c_str());
+        if (!why.empty()) printf("      %s\n", why.c_str());
+        if (a.has("verbose")) {
+            printf("      built by: %s\n      commit %s, rules %s, algorithm %s\n", e.generatedBy.c_str(), e.commit.c_str(), e.rules.c_str(),
+                   e.algo.c_str());
+            for (auto& kv : e.accuracy.obj) printf("      accuracy: %s = %s\n", kv.first.c_str(), e.accuracy.text(kv.first).c_str());
+        }
+    }
+    if (stale) printf("\n%d stale: rebuild with `python3 tools/build_library.py`.  Stale entries are never used.\n", stale);
+    return stale ? 2 : 0;
+}
+
+// ---- hit or stand ----
+static int adviseBj(const Args& a, const Library* lib) {
+    const int n = (int)a.integer("players", 3), seat = (int)a.integer("seat", 1), pat = (int)a.integer("pat", 0);
+    const int one = a.has("one") ? (int)a.integer("one", 0) : -1, total = (int)a.integer("total", 0);
+    const bool soft = a.has("soft");
+    if (n < 2 || n > BJ_MAX_PLAYERS) { printf("--players must be 2 to 6 (players still in at showdown)\n"); return 1; }
+    if (seat < 1 || seat > n) { printf("--seat is your place in the hit/stand order, 1 (the button, first) to %d\n", n); return 1; }
+    if (pat < 0 || pat > seat - 1 || (one >= 0 && pat + one > seat - 1)) {
+        printf("--pat / --one count the %d player%s who acted before you: they cannot add up to more than that\n", seat - 1, seat == 2 ? "" : "s");
+        return 1;
+    }
+    if (total < (soft ? 12 : 4) || total > 20) {
+        printf("--total is your two-card blackjack total: 4 to 20, or 12 to 20 with --soft.  (On 21 you just stand.)\n");
+        return 1;
+    }
+    std::string skipped, source;
+    BJActionValues v;
+    const LibEntry* e = lib ? lib->find("bj-ev", {{"players", std::to_string(n)}}, &skipped) : nullptr;
+    if (e) {
+        std::vector<BJActionValues> all;
+        std::string err;
+        if (readBjEvTsv(lib->path(*e), all, &err) && !all[(size_t)n].cell.empty()) {
+            v = all[(size_t)n];
+            source = "library entry " + e->id + " (" + e->params.text("deals") + " deals, built " + e->date + " at " + e->commit + ")";
+        } else {
+            skipped += "  skipped library entry " + e->id + ": " + err + "\n";
+            e = nullptr;
+        }
+    }
+    if (!e) {
+        BJPolicy pol;
+        if (!pol.load(a.str("policy", "data/bj_policy.bin"))) { printf("cannot load hit/stand policy; run `sgs bj-train` first\n"); return 1; }
+        const uint64_t iters = (uint64_t)a.num("live-iters", 2000000);
+        bjActionValues(pol, n, iters, 1, threadArg(a), v);
+        source = "measured live just now (" + std::to_string(v.deals) + " deals); not in the library";
+    }
+    printf("%s", skipped.c_str());
+    BJActionCell c = one >= 0 ? v.at(seat - 1, pat, one, soft, total) : v.byPat(seat - 1, pat, soft, total);
+    printf("Blackjack half, %d players at showdown.  You act %d%s, %d of the %d before you stood pat", n, seat,
+           seat == 1 ? "st" : seat == 2 ? "nd" : seat == 3 ? "rd" : "th", pat, seat - 1);
+    if (one >= 0) printf(", %d took exactly one card", one);
+    printf(".  You hold %s %d.\n", soft ? "soft" : "hard", total);
+    if (c.n < 50) {
+        printf("  This situation came up only %.0f times in the data, too few to measure.  Use `sgs bj-chart --players %d`.\n", c.n, n);
+        printf("  source: %s\n", source.c_str());
+        return 0;
+    }
+    // The right play can turn on how many cards the players who drew took; find out before giving a verdict.
+    std::string lines;
+    bool anyHit = false, anyStand = false;
+    for (int o = 0; one < 0 && pat + o <= seat - 1; o++) {
+        const BJActionCell& q = v.at(seat - 1, pat, o, soft, total);
+        if (q.n < 50) continue;
+        const bool close = std::fabs(q.gap()) < 2 * q.gapSE();
+        if (!close) (q.gap() > 0 ? anyHit : anyStand) = true;
+        char line[160];
+        snprintf(line, sizeof line, "    %d of the %d who drew took exactly one card: %s (%+.1f%%, seen %.1f%% of the time)\n", o,
+                 seat - 1 - pat, close ? "too close to call" : q.gap() > 0 ? "HIT" : "STAND", 100 * q.gap(), 100 * q.n / c.n);
+        lines += line;
+    }
+    const double gap = c.gap(), se = c.gapSE();
+    const char* verdict = anyHit && anyStand ? "IT DEPENDS (see below)" : std::fabs(gap) < 2 * se ? "TOO CLOSE TO CALL" : gap > 0 ? "HIT" : "STAND";
+    printf("  %s.  Hitting wins %.1f%% of the half, standing %.1f%%: %+.1f%% for hitting (+/- %.1f).\n", verdict, 100 * c.evHit(),
+           100 * c.evStand(), 100 * gap, 100 * 2 * se);
+    printf("  The solved chart hits %.0f%% of the time here.\n", 100 * c.polHit / c.n);
+    if (anyHit && anyStand) printf("  It turns on how many cards the players who drew took (add --one N):\n%s", lines.c_str());
+    printf("  source: %s\n", source.c_str());
+    printf("  Assumes everyone else plays the solved chart and reached showdown with random hands.\n");
+    return 0;
+}
+
+// ---- betting ----
+static int adviseBetting(const Args& a, const Library* lib) {
+    SolveSpec want;
+    std::string err;
+    if (!solveSpecFromArgs(a, want, &err)) { printf("%s\n", err.c_str()); return 1; }
+    if (want.game != PLO4 && want.game != PLOJACK) { printf("betting advice covers plo4 and plojack\n"); return 1; }
+    std::vector<Card> hand, tc, rc;
+    if (!parseCards(a.str("hand", ""), hand) || (hand.size() != 0 && hand.size() != 4)) { printf("--hand needs four different cards, e.g. AhKhQsJs\n"); return 1; }
+    if (!parseCards(a.str("turn", ""), tc) || tc.size() > 1 || !parseCards(a.str("river", ""), rc) || rc.size() > 1) {
+        printf("--turn and --river take one card each\n");
+        return 1;
+    }
+    uint64_t seen = 0;
+    std::vector<Card> all(want.flop, want.flop + 3);
+    all.insert(all.end(), hand.begin(), hand.end());
+    all.insert(all.end(), tc.begin(), tc.end());
+    all.insert(all.end(), rc.begin(), rc.end());
+    for (Card c : all) {
+        if (seen >> c & 1) { printf("%s appears twice between the flop, your hand, the turn and the river\n", cardStr(c).c_str()); return 1; }
+        seen |= 1ULL << c;
+    }
+    if (!rc.empty() && tc.empty()) { printf("give --turn as well as --river\n"); return 1; }
+
+    int perm[4] = {0, 1, 2, 3};
+    std::string skipped, source;
+    const LibEntry* e = lib ? lib->findSolve(want, perm, &skipped) : nullptr;
+    printf("%s", skipped.c_str());
+    Engine eng;
+    Strategy st;
+    SolveSpec spec = want;
+    if (e && !Engine::loadSpec(lib->path(*e), spec)) e = nullptr;
+    if (!eng.init(spec, a.str("cache", ""), a.str("policy", "data/bj_policy.bin"), threadArg(a), &err, false)) { printf("error: %s\n", err.c_str()); return 1; }
+    if (e && !eng.load(st, lib->path(*e))) {
+        printf("  skipped library entry %s: the file does not match this build\n", e->id.c_str());
+        e = nullptr;
+        spec = want;
+        if (!eng.init(spec, a.str("cache", ""), a.str("policy", "data/bj_policy.bin"), threadArg(a), &err, false)) { printf("error: %s\n", err.c_str()); return 1; }
+    }
+    char buf[256];
+    if (e) {
+        source = "library entry " + e->id + ": " + std::to_string(st.iterations) + " deals, built " + e->date + " at " + e->commit;
+        std::string gain = e->accuracy.text("max_gain_antes");
+        if (!gain.empty()) source += "\n  checked: the most any seat gains by deviating is " + gain + " antes per hand (inside the solver's simplified game)";
+        else source += "\n  not checked for exploitability";
+        if (cardsStr(want.flop, 3) != cardsStr(spec.flop, 3)) {
+            bool same = true;
+            for (int i = 0; i < 3; i++) if (mapSuit(want.flop[i], perm) != want.flop[i]) same = false;
+            if (!same) {
+                snprintf(buf, sizeof buf, "\n  your flop %s is the stored %s with the suits renamed; the strategy is identical", cardsStr(want.flop, 3).c_str(),
+                         cardsStr(spec.flop, 3).c_str());
+                source += buf;
+            }
+        }
+    } else {
+        const uint64_t iters = (uint64_t)a.num("live-iters", 2000000);
+        if (iters < 1000) { printf("--live-iters must be at least 1000\n"); return 1; }
+        printf("not in the library: solving %s live (%llu deals) ...\n", cardsStr(want.flop, 3).c_str(), (unsigned long long)iters);
+        fflush(stdout);
+        Tables t;
+        eng.allocate(t);
+        const double t0 = nowSec();
+        eng.train(t, nullptr, -1, iters, threadArg(a), 1, 0.1, nullptr);
+        st = eng.finish(t, iters);
+        snprintf(buf, sizeof buf, "solved live in %.0fs: %llu deals, NOT checked for exploitability. Treat as a rough guide;\n"
+                 "  the library solves use 10x the deals or more. `sgs solve` + `sgs check` gives a checked answer.",
+                 nowSec() - t0, (unsigned long long)iters);
+        source = buf;
+    }
+    for (Card& c : hand) c = mapSuit(c, perm);
+    const int turn = tc.empty() ? -1 : mapSuit(tc[0], perm), river = rc.empty() ? -1 : mapSuit(rc[0], perm);
+
+    const int node = eng.tree.walk(a.str("path", ""), &err);
+    if (node < 0) { printf("%s\n", err.c_str()); return 1; }
+    printf("%s bomb pot, flop %s, %s\n", gameName(spec.game), cardsStr(want.flop, 3).c_str(), spec.tree.describe().c_str());
+    printf("%s", eng.describeNode(st, node, hand, turn, river).c_str());
+    const Node& nd = eng.tree.nodes[node];
+    if (nd.type == DECISION && hand.size() == 4) {
+        const int b = eng.handBucket(nd.street, hand, turn, river);
+        if (b >= 0) {
+            const float* p = st.prob.data() + nd.offset + (uint64_t)b * nd.nact;
+            int top = 0;
+            for (int k = 1; k < nd.nact; k++) if (p[k] > p[top]) top = k;
+            printf("\n=> your hand: ");
+            for (int k = 0; k < nd.nact; k++) printf("%s %.0f%%%s", nd.label[k], 100 * p[k], k + 1 < nd.nact ? ", " : "");
+            printf("   (most often: %s)\n", nd.label[top]);
+            if (st.rowWeight[eng.rowBase[node] + b] <= 0) printf("   this hand group never reached this spot in training; the numbers above are a default, not advice\n");
+        }
+    }
+    printf("\nsource: %s\n", source.c_str());
+    printf("abstraction: %d hand groups on the flop and turn, %d on the river; hands in one group play the same.\n", eng.nb[0], eng.nb[2]);
+    return 0;
+}
+
+int cmdAdvise(const Args& a) {
+    Library lib;
+    std::string err;
+    const bool haveLib = !a.has("no-library") && lib.open(a.str("library", "library"), &err);
+    if (!haveLib && !a.has("no-library")) printf("  (no reference library: %s; computing live)\n", err.c_str());
+    if (a.has("bj") || a.has("total")) return adviseBj(a, haveLib ? &lib : nullptr);
+    if (!a.has("flop")) {
+        printf("sgs advise - what do I do here?\n\n"
+               "  betting:      sgs advise --flop Th9h2c [--game plo4|plojack] [--players 3] [--hand AhKhQsJs]\n"
+               "                           [--path x/b50] [--turn 5d] [--river 3h] [--stack 20] [--bets 50,100]\n"
+               "  hit or stand: sgs advise --bj --players 4 --seat 2 --pat 1 --total 16 [--soft] [--one 0]\n\n"
+               "Looks in the reference library first (library/), computes live otherwise, and says which it did.\n");
+        return 1;
+    }
+    return adviseBetting(a, haveLib ? &lib : nullptr);
+}
+
+}  // namespace sg

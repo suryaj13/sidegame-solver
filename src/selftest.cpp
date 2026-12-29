@@ -8,7 +8,8 @@
 
 namespace sg {
 
-int runRuleTests();  // selftest_rules.cpp
+int runRuleTests();     // selftest_rules.cpp
+int runLibraryTests();  // selftest_library.cpp
 
 static int failures = 0;
 #define CHECK(cond, ...) do { if (!(cond)) { failures++; printf("  FAIL: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -231,6 +232,7 @@ int runSelfTest() {
         }
     }
     failures += runRuleTests();
+    failures += runLibraryTests();
     printf("%s\n", failures ? "SELF-TEST FAILED" : "all self-tests passed");
     return failures ? 1 : 0;
 }

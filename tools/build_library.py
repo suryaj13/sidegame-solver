@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""Builds the reference library (library/) and its manifest.
+
+    python3 tools/build_library.py              # build whatever is missing or stale
+    python3 tools/build_library.py --list       # show the plan and the state of each entry
+    python3 tools/build_library.py --only ks8   # only entries whose id contains this text
+    python3 tools/build_library.py --force      # rebuild even entries that are still valid
+
+Every entry is produced by one fixed `sgs` command (fixed seed and thread count), so rebuilding an
+entry from the same code gives the same file byte for byte.  Betting solves are trained on ONE
+thread for that reason (two threads share tables without locks and do not repeat exactly); the
+script runs two of them side by side instead.
+
+An entry is kept as it is when its rules version, algorithm version, file hash and the hashes of
+the files it depends on all still match; otherwise it is rebuilt.  The versions come from
+src/library.h, so bumping RULES_VERSION there and re-running this script regenerates everything.
+
+The three solves that predate the library (out/*.bin) are listed as they are: their files, their
+recorded check logs, and a note that they were trained on two threads.
+"""
+import argparse
+import concurrent.futures
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LIB = os.path.join(ROOT, "library")
+SGS = os.path.join(ROOT, "sgs")
+POLICY = "../data/bj_policy.bin"  # relative to library/
+
+BJ_EV_DEALS = 20_000_000
+SOLVE_DEALS = 20_000_000
+CHECK_DEALS = 20_000_000
+CHECK_SIM = 4_000_000
+
+# Flops to solve three-handed in both games, most common textures first.  Th9h2c (two-tone,
+# connected) already ships in out/.
+FLOPS = [
+    ("Ks8d3c", "rainbow, unpaired, dry"),
+    ("As7d4d", "two-tone, ace high"),
+    ("9s8d6c", "rainbow, connected"),
+    ("Qh7h7c", "paired"),
+    ("Jh8h4h", "monotone"),
+]
+
+LEGACY = [  # id, file, game, players, command from the Makefile
+    ("plo4-3p-Th9h2c", "../out/plo4_3way.bin", "plo4", 3,
+     "./sgs solve --flop Th9h2c --players 3 --iters 20000000 --out out/plo4_3way.bin"),
+    ("plo4-4p-Th9h2c", "../out/plo4_4way.bin", "plo4", 4,
+     "./sgs solve --flop Th9h2c --players 4 --iters 60000000 --out out/plo4_4way.bin"),
+    ("plojack-3p-Th9h2c", "../out/plojack_3way.bin", "plojack", 3,
+     "./sgs solve --game plojack --flop Th9h2c --players 3 --iters 20000000 --out out/plojack_3way.bin"),
+]
+LEGACY_DATE, LEGACY_COMMIT = "2026-12-28", "04c5a2d"
+
+
+def versions():
+    src = open(os.path.join(ROOT, "src", "library.h")).read()
+    def grab(name):
+        m = re.search(name + r'\s*=\s*"([^"]+)"', src)
+        if not m:
+            sys.exit("cannot find %s in src/library.h" % name)
+        return m.group(1)
+    return grab("RULES_VERSION"), {"solve": grab("ALGO_SOLVE"), "bj-ev": grab("ALGO_BJ_EV")}
+
+
+def file_hash(path):
+    """FNV-1a 64 of the file, the same function as fileHash() in src/library.cpp."""
+    h = 0xcbf29ce484222325
+    with open(path, "rb") as f:
+        for b in f.read():
+            h = ((h ^ b) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+    return "fnv1a64:%016x" % h
+
+
+def lib_path(rel):
+    return os.path.normpath(os.path.join(LIB, rel))
+
+
+def run(cmd):
+    p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    if p.returncode != 0:
+        sys.exit("command failed: %s\n%s%s" % (" ".join(cmd), p.stdout[-3000:], p.stderr[-3000:]))
+    return p.stdout
+
+
+def parse_check(text):
+    """Accuracy fields from `sgs check` output."""
+    m = re.search(r"largest gain from deviating: ([\d.]+) antes per hand \(([\d.]+)% of the starting pot\)", text)
+    if not m:
+        sys.exit("could not read the check result:\n" + text[-2000:])
+    seats = re.search(r"\(antes\): ([-+\d. ]+)", text)
+    return {"max_gain_antes": float(m.group(1)), "max_gain_pct_of_starting_pot": float(m.group(2)),
+            "ev_by_seat_antes": seats.group(1).split() if seats else []}
+
+
+def plan():
+    entries = []
+    for n in range(2, 7):
+        entries.append({
+            "id": "bj-ev-%dp" % n, "kind": "bj-ev", "file": "bj_ev_%dp.tsv" % n,
+            "what": "Measured value of hitting vs standing for every fresh two-card blackjack hand, %d players at showdown" % n,
+            "params": {"players": n, "deals": BJ_EV_DEALS, "seed": 1, "threads": 2, "policy": "data/bj_policy.bin"},
+            "depends": [POLICY],
+            "cmd": ["./sgs", "bj-ev", "--players", str(n), "--iters", str(BJ_EV_DEALS), "--seed", "1", "--threads", "2",
+                    "--quiet", "--tsv", "library/bj_ev_%dp.tsv" % n],
+        })
+    for eid, rel, game, players, cmd in LEGACY:
+        entries.append({
+            "id": eid, "kind": "solve", "file": rel, "legacy": True,
+            "what": "Bomb pot betting strategy, %s, %d players, flop Th9h2c (two-tone, connected)" % (game, players),
+            "params": {"game": game, "flop": "Th9h2c", "players": players, "stack": 20, "bets": "50,100", "raises": 1,
+                       "deals": 60_000_000 if players == 4 else 20_000_000, "threads": 2, "reproducible": False},
+            "depends": [POLICY] if game == "plojack" else [],
+            "cmd": cmd.split(),
+        })
+    for game in ("plo4", "plojack"):
+        for flop, texture in FLOPS:
+            eid = "%s-3p-%s" % (game, flop)
+            rel = "solves/%s.bin" % eid
+            entries.append({
+                "id": eid, "kind": "solve", "file": rel,
+                "what": "Bomb pot betting strategy, %s, 3 players, flop %s (%s)" % (game, flop, texture),
+                "params": {"game": game, "flop": flop, "players": 3, "stack": 20, "bets": "50,100", "raises": 1,
+                           "deals": SOLVE_DEALS, "seed": 1, "threads": 1, "reproducible": True},
+                "depends": [POLICY] if game == "plojack" else [],
+                "cmd": ["./sgs", "solve", "--game", game, "--flop", flop, "--players", "3", "--iters", str(SOLVE_DEALS),
+                        "--seed", "1", "--threads", "1", "--out", "library/" + rel],
+            })
+    return entries
+
+
+def valid(old, spec, rules, algos):
+    """Why an existing manifest entry cannot be kept, or '' if it can."""
+    if not old:
+        return "not built yet"
+    if old.get("rules_version") != rules:
+        return "rules version changed"
+    if old.get("algo_version") != algos[spec["kind"]]:
+        return "algorithm version changed"
+    path = lib_path(spec["file"])
+    if not os.path.exists(path):
+        return "file missing"
+    if file_hash(path) != old.get("hash"):
+        return "file changed"
+    for dep, h in (old.get("depends") or {}).items():
+        if not os.path.exists(lib_path(dep)) or file_hash(lib_path(dep)) != h:
+            return "%s changed" % dep
+    if old.get("params") != spec["params"]:
+        return "parameters changed"
+    return ""
+
+
+SOLVE_NOTES = {
+    "meaning": ("max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside "
+                "the solver's bucketed game; it is a lower bound on true exploitability"),
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)",
+}
+
+
+def generate(spec):
+    """Runs the entry's command.  Returns its output."""
+    os.makedirs(os.path.dirname(lib_path(spec["file"])), exist_ok=True)
+    return run(spec["cmd"])
+
+
+def measure(spec, output):
+    """How accurate the freshly generated (or legacy) file is."""
+    path = lib_path(spec["file"])
+    if spec.get("legacy"):
+        if not os.path.exists(path):
+            sys.exit("%s is missing; run `make solves` first" % os.path.relpath(path, ROOT))
+        log = path[:-4] + ".check.log"
+        acc = parse_check(open(log).read())
+        acc.update({"check": "best-response check, 40000000 deals per seat, 6000000 simulated deals, 2 threads",
+                    "source": os.path.relpath(log, ROOT)})
+        return dict(acc, **SOLVE_NOTES)
+    if spec["kind"] == "bj-ev":
+        m = re.search(r"(\d+) situations decided at 3 standard errors, chart agrees in (\d+), disagrees in (\d+); (\d+) too close", output)
+        if not m:
+            sys.exit("could not read the bj-ev audit:\n" + output[-2000:])
+        rows = [r.split("\t") for r in open(path).read().splitlines()[1:]]
+        return {"situations_decided_at_3se": int(m.group(1)), "chart_agrees": int(m.group(2)),
+                "chart_disagrees": int(m.group(3)), "too_close_to_call": int(m.group(4)),
+                "largest_gap_se_in_situations_with_10000_deals": max(float(r[10]) for r in rows if float(r[6]) >= 10000),
+                "unit": "share of the blackjack half"}
+    chk = run(["./sgs", "check", "--solve", "library/" + spec["file"], "--iters", str(CHECK_DEALS), "--sim", str(CHECK_SIM),
+               "--threads", "2"])
+    acc = parse_check(chk)
+    acc["check"] = "best-response check, %d deals per seat, %d simulated deals, 2 threads" % (CHECK_DEALS, CHECK_SIM)
+    return dict(acc, **SOLVE_NOTES)
+
+
+def record(spec, accuracy, rules, algos, commit):
+    """The manifest entry for a file that now exists."""
+    path = lib_path(spec["file"])
+    legacy = spec.get("legacy")
+    return {
+        "id": spec["id"], "kind": spec["kind"], "what": spec["what"], "file": spec["file"], "bytes": os.path.getsize(path),
+        "hash": file_hash(path), "rules_version": rules, "algo_version": algos[spec["kind"]],
+        "generated_by": " ".join(spec["cmd"]), "params": spec["params"], "accuracy": accuracy,
+        "depends": {d: file_hash(lib_path(d)) for d in spec["depends"]},
+        "date": LEGACY_DATE if legacy else datetime.date.today().isoformat(),
+        "code_commit": LEGACY_COMMIT if legacy else commit,
+    }
+
+
+def write_manifest(entries, rules):
+    order = {e["id"]: i for i, e in enumerate(plan())}
+    entries = sorted(entries, key=lambda e: order.get(e["id"], 10 ** 6))
+    with open(os.path.join(LIB, "manifest.json"), "w") as f:
+        json.dump({"format": 1, "rules_version": rules,
+                   "note": "Written by tools/build_library.py. Paths are relative to this folder. See README, 'Reference library'.",
+                   "entries": entries}, f, indent=1)
+        f.write("\n")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--only", default="")
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--jobs", type=int, default=2, help="betting solves to run side by side (each uses one thread)")
+    args = ap.parse_args()
+    rules, algos = versions()
+    os.makedirs(LIB, exist_ok=True)
+    mpath = os.path.join(LIB, "manifest.json")
+    old = {e["id"]: e for e in json.load(open(mpath))["entries"]} if os.path.exists(mpath) else {}
+    todo, keep = [], []
+    for spec in plan():
+        why = valid(old.get(spec["id"]), spec, rules, algos)
+        selected = args.only in spec["id"]
+        if selected and (why or args.force):
+            todo.append((spec, why or "forced"))
+        elif not why:
+            keep.append(old[spec["id"]])
+        if args.list:
+            print("%-8s %-24s %s" % ("ok" if not why else "BUILD", spec["id"], why))
+    if args.list:
+        return
+    if todo and not os.path.exists(SGS):
+        sys.exit("build ./sgs first (make)")
+    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip() or "unknown"
+    if subprocess.run(["git", "status", "--porcelain", "--untracked-files=no", "src"], cwd=ROOT, capture_output=True, text=True).stdout.strip():
+        commit += "+local changes"
+    done = list(keep)
+
+    def finish(spec, why, output=""):
+        entry = record(spec, measure(spec, output), rules, algos, commit)
+        done.append(entry)
+        write_manifest(done, rules)  # after every entry, so an interrupted build keeps its progress
+        print("built %-24s (%s)  %d KB  %s" % (spec["id"], why, entry["bytes"] // 1024, json.dumps(entry["accuracy"])[:100]), flush=True)
+
+    solves = [t for t in todo if t[0]["kind"] == "solve" and not t[0].get("legacy")]
+    for spec, why in todo:
+        if (spec, why) not in solves:
+            finish(spec, why, "" if spec.get("legacy") else generate(spec))
+    # Train single-threaded solves side by side, then check them one at a time (the check uses every core).
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+        list(pool.map(lambda t: generate(t[0]), solves))
+    for spec, why in solves:
+        finish(spec, why)
+    print("library: %d entries in manifest" % len(done))
+
+
+if __name__ == "__main__":
+    main()

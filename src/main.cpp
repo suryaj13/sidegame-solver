@@ -13,6 +13,8 @@ int runSelfTest();
 int cmdSolve(const Args& a);
 int cmdQuery(const Args& a);
 int cmdCheck(const Args& a);
+int cmdAdvise(const Args& a);
+int cmdLibrary(const Args& a);
 }
 using namespace sg;
 
@@ -35,6 +37,9 @@ static int usage() {
         "               [--out out/solve.bin]            (see README for all options)\n"
         "  sgs query    --solve out/solve.bin [--path \"\"] [--hand AsKsQdJd] [--turn 5c] [--river 2d]\n"
         "  sgs check    --solve out/solve.bin [--iters 4000000]            best-response check\n"
+        "  sgs advise   --flop Th9h2c [--hand AhKhQsJs] [--path x/b50] ...  what do I do here? (library first, live otherwise)\n"
+        "  sgs advise   --bj --players 4 --seat 2 --pat 1 --total 16        hit or stand?\n"
+        "  sgs library  [--verbose]                                          list the reference library and what is stale\n"
         "  sgs selftest\n\n"
         "Every command uses all CPU cores by default; pass --threads N to change that.\n");
     return 1;
@@ -209,5 +214,7 @@ int main(int argc, char** argv) {
     if (cmd == "solve") return cmdSolve(a);
     if (cmd == "query") return cmdQuery(a);
     if (cmd == "check") return cmdCheck(a);
+    if (cmd == "advise") return cmdAdvise(a);
+    if (cmd == "library") return cmdLibrary(a);
     return usage();
 }

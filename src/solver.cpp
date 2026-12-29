@@ -407,6 +407,29 @@ std::string Engine::bucketLabel(int street, int b) const {
     return Abstraction::riverLabel(b);
 }
 
+int Engine::handBucket(int street, const std::vector<Card>& hand, int turn, int river) const {
+    if (hand.size() != 4 || street < 0 || street > 2) return -1;
+    uint64_t used = 0;
+    for (int i = 0; i < 3; i++) used |= 1ULL << spec.flop[i];
+    if (street >= 1) { if (turn < 0 || (used >> turn & 1)) return -1; used |= 1ULL << turn; }
+    if (street == 2) { if (river < 0 || (used >> river & 1)) return -1; used |= 1ULL << river; }
+    for (Card c : hand) { if (used >> c & 1) return -1; used |= 1ULL << c; }
+    const uint32_t idx = handIndex4Unsorted(hand.data());
+    int b;
+    if (street == 0) b = abs.flopBucket[idx];
+    else if (street == 1) b = abs.turnBucket[(size_t)turn * NUM_HANDS4 + idx];
+    else {
+        Card board[5] = {spec.flop[0], spec.flop[1], spec.flop[2], (Card)turn, (Card)river};
+        Triples tri;
+        makeTriples(board, 5, tri);
+        BJState bjs;
+        const uint16_t r = spec.game == PLOJACK ? splitHand(hand.data(), tri, bjs) : omahaRank(hand.data(), 4, tri);
+        b = abs.riverB(turn, river, r);
+        if (b != 255 && spec.game == PLOJACK) b = b * 4 + bjClass(bjs);
+    }
+    return b == 255 ? -1 : b;
+}
+
 std::string Engine::describeNode(const Strategy& st, int node, const std::vector<Card>& hand, int turn, int river) const {
     std::ostringstream o;
     const Node& nd = tree.nodes[node];

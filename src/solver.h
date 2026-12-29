@@ -57,6 +57,9 @@ public:
     static bool loadSpec(const std::string& path, SolveSpec& spec);
     bool load(Strategy& st, const std::string& path) const;
 
+    // The hand group a four-card hand falls in on a street (0 flop, 1 turn, 2 river), or -1 if the
+    // hand shares a card with the board or the turn / river needed for that street is not given.
+    int handBucket(int street, const std::vector<Card>& hand, int turn, int river) const;
     std::string bucketLabel(int street, int bucket) const;
     // Describes one decision point.  Hand/turn/river are optional (-1 / empty).
     std::string describeNode(const Strategy& st, int node, const std::vector<Card>& hand, int turn, int river) const;
