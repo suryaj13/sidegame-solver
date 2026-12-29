@@ -348,7 +348,29 @@ static int adviseBetting(const Args& a, const Library* lib) {
     return 0;
 }
 
-int cmdAdvise(const Args& a) {
+// Lets betting advice take the whole board in one go: --board Th9h2c, Th9h2c5d or Th9h2c5d3h becomes
+// --flop / --turn / --river.  Returns false with a message if the board is unusable.
+bool expandBoardArg(Args& a, std::string* err) {
+    if (!a.has("board")) return true;
+    if (a.has("flop") || a.has("turn") || a.has("river")) { *err = "give either --board or --flop / --turn / --river, not both"; return false; }
+    std::vector<Card> b;
+    if (!parseCards(a.str("board"), b) || b.size() < 3 || b.size() > 5) {
+        *err = "--board takes three to five different cards, e.g. --board Th9h2c5d";
+        return false;
+    }
+    a.kv["flop"] = cardsStr(b.data(), 3);
+    if (b.size() >= 4) a.kv["turn"] = cardStr(b[3]);
+    if (b.size() == 5) a.kv["river"] = cardStr(b[4]);
+    a.kv.erase("board");
+    return true;
+}
+
+int cmdAdvise(const Args& args) {
+    Args a = args;
+    if (!(a.has("bj") || a.has("total"))) {  // hit/stand advice reads --board itself (all five cards)
+        std::string boardErr;
+        if (!expandBoardArg(a, &boardErr)) { printf("%s\n", boardErr.c_str()); return 1; }
+    }
     Library lib;
     std::string err;
     const bool haveLib = !a.has("no-library") && lib.open(a.str("library", "library"), &err);
@@ -358,6 +380,7 @@ int cmdAdvise(const Args& a) {
     if (!a.has("flop")) {
         printf("sgs advise - what do I do here?\n\n"
                "  betting:      sgs advise --flop Th9h2c [--game plo4|plojack] [--players 3] [--hand AhKhQsJs]\n"
+               "                (--board Th9h2c5d3h works in place of --flop / --turn / --river)\n"
                "                           [--path x/b50] [--turn 5d] [--river 3h] [--stack 20] [--bets 50,100]\n"
                "  hit or stand: sgs advise --bj --players 4 --seat 2 --pat 1 --total 16 [--soft] [--one 0]\n"
                "                sgs advise --bj --players 4 --seat 2 --pat 1 --hand 5s6d9hKc --board 6h7c8s9dQs\n"
