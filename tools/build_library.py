@@ -51,10 +51,12 @@ FLOPS = [
     ("Jh8h4h", "monotone"),
 ]
 
-# Six-handed solves: what a full bomb pot is.  One pot-sized bet and one raise per street (the
+# Five- and six-handed solves: what a full bomb pot is.  One pot-sized bet and one raise per street (the
 # default tree for five and six players), both games, most common textures first.
 SIX_DEALS = 40_000_000
 SIX_FLOPS = [("Th9h2c", "two-tone, connected")] + FLOPS
+# Five-handed, same tree.  The tree is a quarter of the six-handed one, so half the deals.
+FIVE_DEALS = 20_000_000
 
 LEGACY = [  # id, file, game, players, command from the Makefile
     ("plo4-3p-Th9h2c", "../out/plo4_3way.bin", "plo4", 3,
@@ -161,19 +163,20 @@ def plan():
                 "cmd": ["./sgs", "solve", "--game", game, "--flop", flop, "--players", "3", "--iters", str(SOLVE_DEALS),
                         "--seed", "1", "--threads", "1", "--out", "library/" + rel],
             })
-    for flop, texture in SIX_FLOPS:
-        for game in ("plo4", "plojack"):
-            eid = "%s-6p-%s" % (game, flop)
-            rel = "solves/%s.bin" % eid
-            entries.append({
-                "id": eid, "kind": "solve", "file": rel,
-                "what": "Bomb pot betting strategy, %s, 6 players, flop %s (%s)" % (game, flop, texture),
-                "params": {"game": game, "flop": flop, "players": 6, "stack": 20, "bets": "100", "raises": 1,
-                           "deals": SIX_DEALS, "seed": 1, "threads": 1, "reproducible": True},
-                "depends": [POLICY] if game == "plojack" else [],
-                "cmd": ["./sgs", "solve", "--game", game, "--flop", flop, "--players", "6", "--bets", "100", "--iters", str(SIX_DEALS),
-                        "--seed", "1", "--threads", "1", "--out", "library/" + rel],
-            })
+    for players, deals in ((6, SIX_DEALS), (5, FIVE_DEALS)):
+        for flop, texture in SIX_FLOPS:
+            for game in ("plo4", "plojack"):
+                eid = "%s-%dp-%s" % (game, players, flop)
+                rel = "solves/%s.bin" % eid
+                entries.append({
+                    "id": eid, "kind": "solve", "file": rel,
+                    "what": "Bomb pot betting strategy, %s, %d players, flop %s (%s)" % (game, players, flop, texture),
+                    "params": {"game": game, "flop": flop, "players": players, "stack": 20, "bets": "100", "raises": 1,
+                               "deals": deals, "seed": 1, "threads": 1, "reproducible": True},
+                    "depends": [POLICY] if game == "plojack" else [],
+                    "cmd": ["./sgs", "solve", "--game", game, "--flop", flop, "--players", str(players), "--bets", "100",
+                            "--iters", str(deals), "--seed", "1", "--threads", "1", "--out", "library/" + rel],
+                })
     return entries
 
 
@@ -241,7 +244,7 @@ def measure(spec, output):
                "--threads", "2"])
     acc = parse_check(chk)
     acc["check"] = "best-response check, %d deals per seat, %d simulated deals, 2 threads" % (CHECK_DEALS, CHECK_SIM)
-    if spec["params"]["players"] == 6:
+    if spec["params"]["players"] >= 5:
         acc["betting_tree"] = SIX_NOTE
     return dict(acc, **SOLVE_NOTES)
 
