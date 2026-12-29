@@ -33,6 +33,7 @@ SGS = os.path.join(ROOT, "sgs")
 POLICY = "../data/bj_policy.bin"  # relative to library/
 
 BJ_EV_DEALS = 20_000_000
+BJ_EV_HIT_DEALS = 40_000_000  # decisions after a card are rarer than fresh hands, so more deals
 SOLVE_DEALS = 20_000_000
 CHECK_DEALS = 20_000_000
 CHECK_SIM = 4_000_000
@@ -73,7 +74,8 @@ def versions():
         if not m:
             sys.exit("cannot find %s in src/library.h" % name)
         return m.group(1)
-    return grab("RULES_VERSION"), {"solve": grab("ALGO_SOLVE"), "bj-ev": grab("ALGO_BJ_EV"), "hand-rank": grab("ALGO_HAND_RANK")}
+    return grab("RULES_VERSION"), {"solve": grab("ALGO_SOLVE"), "bj-ev": grab("ALGO_BJ_EV"), "hand-rank": grab("ALGO_HAND_RANK"),
+                                   "bj-ev-hit": grab("ALGO_BJ_EV_HIT")}
 
 
 def file_hash(path):
@@ -116,6 +118,16 @@ def plan():
             "depends": [POLICY],
             "cmd": ["./sgs", "bj-ev", "--players", str(n), "--iters", str(BJ_EV_DEALS), "--seed", "1", "--threads", "2",
                     "--quiet", "--tsv", "library/bj_ev_%dp.tsv" % n],
+        })
+    for n in range(2, 7):
+        entries.append({
+            "id": "bj-ev-hit-%dp" % n, "kind": "bj-ev-hit", "file": "bj_ev_hit_%dp.tsv" % n,
+            "what": ("Measured value of taking another card vs standing for a blackjack hand that has already taken cards, "
+                     "%d players at showdown" % n),
+            "params": {"players": n, "deals": BJ_EV_HIT_DEALS, "seed": 1, "threads": 2, "policy": "data/bj_policy.bin"},
+            "depends": [POLICY],
+            "cmd": ["./sgs", "bj-ev", "--after-hit", "--players", str(n), "--iters", str(BJ_EV_HIT_DEALS), "--seed", "1", "--threads", "2",
+                    "--tsv", "library/bj_ev_hit_%dp.tsv" % n],
         })
     for eid, rel, game, players, cmd in LEGACY:
         entries.append({
@@ -211,14 +223,15 @@ def measure(spec, output):
         acc.update({"check": "best-response check, 40000000 deals per seat, 6000000 simulated deals, 2 threads",
                     "source": os.path.relpath(log, ROOT)})
         return dict(acc, **SOLVE_NOTES)
-    if spec["kind"] == "bj-ev":
+    if spec["kind"] in ("bj-ev", "bj-ev-hit"):
+        deals_col, se_col = (6, 10) if spec["kind"] == "bj-ev" else (7, 11)
         m = re.search(r"(\d+) situations decided at 3 standard errors, chart agrees in (\d+), disagrees in (\d+); (\d+) too close", output)
         if not m:
             sys.exit("could not read the bj-ev audit:\n" + output[-2000:])
         rows = [r.split("\t") for r in open(path).read().splitlines()[1:]]
         return {"situations_decided_at_3se": int(m.group(1)), "chart_agrees": int(m.group(2)),
                 "chart_disagrees": int(m.group(3)), "too_close_to_call": int(m.group(4)),
-                "largest_gap_se_in_situations_with_10000_deals": max(float(r[10]) for r in rows if float(r[6]) >= 10000),
+                "largest_gap_se_in_situations_with_10000_deals": max(float(r[se_col]) for r in rows if float(r[deals_col]) >= 10000),
                 "unit": "share of the blackjack half"}
     if spec["kind"] == "hand-rank":
         rows = [r.split("\t") for r in open(path).read().splitlines()[1:]]
