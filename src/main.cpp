@@ -30,6 +30,7 @@ static int usage() {
         "  sgs bj-train [--players 2-6] [--iters 20000000] [--out data/bj_policy.bin]\n"
         "  sgs bj-chart [--players 3] [--policy data/bj_policy.bin] [--json out.json]\n"
         "  sgs bj-check [--players 3] [--policy ...] [--iters 4000000]   best-response check\n"
+        "  sgs bj-ev    [--players 3] [--iters 4000000] [--tsv out.tsv]    measured gain from hitting, per situation\n"
         "  sgs solve    --flop Th9h2c [--game plo4|plojack] [--players 3] [--stack 20] [--iters 20000000]\n"
         "               [--out out/solve.bin]            (see README for all options)\n"
         "  sgs query    --solve out/solve.bin [--path \"\"] [--hand AsKsQdJd] [--turn 5c] [--river 2d]\n"
@@ -159,6 +160,41 @@ static int cmdBjCheck(const Args& a) {
     return 0;
 }
 
+// Measured value of hitting vs standing in every situation, and how the chart compares.
+static int cmdBjEv(const Args& a) {
+    BJPolicy pol;
+    if (a.str("policy") != "naive" && !pol.load(a.str("policy", DEFAULT_BJ))) { printf("cannot load policy\n"); return 1; }
+    int lo, hi;
+    if (!parseRange(a.str("players", "3"), lo, hi)) { printf("players must be within 2-6\n"); return 1; }
+    const uint64_t iters = (uint64_t)a.num("iters", 4000000);
+    if (iters < 1000) { printf("--iters must be at least 1000\n"); return 1; }
+    std::string tsv;
+    int disagreements = 0;
+    for (int n = lo; n <= hi; n++) {
+        BJActionValues v;
+        double t0 = nowSec();
+        bjActionValues(pol, n, iters, (uint64_t)a.integer("seed", 1), threadArg(a), v);
+        if (!a.has("quiet")) printf("%s", bjActionReport(v).c_str());
+        BJActionAudit au = bjAudit(v);
+        printf("%d players: %d situations decided at 3 standard errors, chart agrees in %d, disagrees in %d; %d too close to call  (%.1fs)\n",
+               n, au.decided, au.agree, au.disagree, au.tooClose, nowSec() - t0);
+        printf("%s", au.detail.c_str());
+        printf("  given up by the chart in decided situations, %% of the half per deal by seat:");
+        for (int s = 0; s < n; s++) printf(" %.3f", 100 * au.lossPerDeal[s]);
+        printf("\n\n");
+        disagreements += au.disagree;
+        std::string t = bjActionTsv(v);
+        tsv += tsv.empty() ? t : t.substr(t.find('\n') + 1);
+    }
+    if (a.has("tsv")) {
+        std::ofstream f(a.str("tsv"));
+        if (!f) { printf("cannot write %s\n", a.str("tsv").c_str()); return 1; }
+        f << tsv;
+        printf("wrote %s\n", a.str("tsv").c_str());
+    }
+    return a.has("strict") && disagreements ? 2 : 0;
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) return usage();
     std::string cmd = argv[1];
@@ -169,6 +205,7 @@ int main(int argc, char** argv) {
     if (cmd == "bj-train") return cmdBjTrain(a);
     if (cmd == "bj-chart") return cmdBjChart(a);
     if (cmd == "bj-check") return cmdBjCheck(a);
+    if (cmd == "bj-ev") return cmdBjEv(a);
     if (cmd == "solve") return cmdSolve(a);
     if (cmd == "query") return cmdQuery(a);
     if (cmd == "check") return cmdCheck(a);

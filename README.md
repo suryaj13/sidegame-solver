@@ -16,7 +16,7 @@ What it does today:
 
 ```
 make            # builds ./sgs  (needs g++ with C++17)
-make test       # runs the built-in checks, about 17 seconds on 2 cores
+make test       # runs the built-in checks, about 18 seconds on 2 cores
 ```
 
 ```
@@ -112,6 +112,7 @@ Each check compares the fast code with something computed a second, slower way.
 | Blackjack payouts | Highest total wins, ties split, a two-card 21 ties a made 21, everybody bust is a table split |
 | Hit/stand phase | Scripted decks: silent busts, one player at a time, cards in stub order |
 | PLO / blackjack card split | Brute force on 200,000 random rivers: the locked pair makes the best PLO hand and the blackjack hand is the other two cards |
+| Hit/stand charts | Measured stand and hit values at 3 players: no decided situation where the chart plays the worse action, and the same referee catches the rule of thumb |
 | Betting tree | Chips conserved, folded players never act |
 | Betting solver | Learns a heads-up pot; the best-response checker separates solved play from random play; a checked-down 3-way split-game pot pays what the equity calculator says |
 
@@ -148,6 +149,27 @@ hand, and the betting solver does not cover pineapple yet.
 ./sgs bj-chart --players 3
 ./sgs bj-check --players 2-6                       # best-response check
 ```
+
+### `sgs bj-ev`
+
+```
+./sgs bj-ev --players 3                  # what hitting gains over standing, every seat and situation
+./sgs bj-ev --players 2-6 --quiet        # just the audit of the charts
+```
+
+Measures, by plain simulation with everyone else on the charts, the share of the blackjack half you win by
+standing and by taking a card, for every fresh two-card hand in every seat and situation. Two uses:
+
+- **How much a decision matters.** First to act of three, hitting hard 16 gains 1.3% of the half; hitting
+  hard 18 costs 6.2%; hard 17 is a coin flip (−0.2%, inside the noise). From 4 million deals, seed 1.
+- **A referee for the charts.** No regrets or learning are involved, so it checks the trained strategy from
+  the outside. With 8 million deals per table size, the charts play the better action in every situation the
+  measurement can decide (101, 251, 509, 883 and 1,381 situations for 2 to 6 players; 3, 9, 11, 27 and 75
+  more are too close to call). The rule of thumb "hit 14 or less" fails 23 of 250 at three players.
+
+The printed tables sum over one detail the strategy does use: whether an earlier player who drew took exactly
+one card or more. `--tsv file` writes every situation with that detail, the two values and their standard
+error.
 
 ### `sgs solve`
 
