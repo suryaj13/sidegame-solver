@@ -51,6 +51,11 @@ bool Engine::init(const SolveSpec& s, const std::string& cacheDir, const std::st
     }
     nb[0] = nb[1] = Abstraction::FT_BUCKETS;
     nb[2] = spec.game == PLOJACK ? Abstraction::RIVER_BINS * 4 : Abstraction::RIVER_BINS;
+    indexTree();
+    return true;
+}
+
+void Engine::indexTree() {
     entries = rows = 0;
     rowBase.assign(tree.nodes.size(), 0);
     for (size_t i = 0; i < tree.nodes.size(); i++) {
@@ -61,7 +66,24 @@ bool Engine::init(const SolveSpec& s, const std::string& cacheDir, const std::st
         entries += (uint64_t)nb[nd.street] * nd.nact;
         rows += (uint64_t)nb[nd.street];
     }
-    return true;
+    hot.assign(tree.nodes.size(), HotNode());
+    for (size_t i = 0; i < tree.nodes.size(); i++) {
+        const Node& nd = tree.nodes[i];
+        HotNode& h = hot[i];
+        h.offset = nd.offset;
+        h.type = nd.type;
+        h.player = nd.player;
+        h.street = nd.street;
+        h.nact = nd.nact;
+        h.alive = nd.alive;
+        h.pot = nd.pot;
+        for (int p = 0; p < MAX_PLAYERS; p++) h.contrib[p] = nd.contrib[p];
+        for (int a = 0; a < MAX_ACTIONS; a++) {
+            int c = a < nd.nact ? nd.child[a] : -1;
+            while (c >= 0 && tree.nodes[(size_t)c].type == CHANCE) c = tree.nodes[(size_t)c].child[0];
+            h.child[a] = c;
+        }
+    }
 }
 
 bool Engine::initToy(const ToyGame& g, std::string* err) {
@@ -88,17 +110,8 @@ bool Engine::initToy(const ToyGame& g, std::string* err) {
     for (const ToyDeal& d : toyDeals) toyCdf.push_back(acc += d.prob);
     toyCdf.back() = 2.0;  // rounding can never fall off the end
     tree.build(spec.tree);
-    entries = rows = 0;
-    rowBase.assign(tree.nodes.size(), 0);
     for (int s = 0; s < 3; s++) nb[s] = g.nb[s];
-    for (size_t i = 0; i < tree.nodes.size(); i++) {
-        Node& nd = tree.nodes[i];
-        if (nd.type != DECISION) continue;
-        nd.offset = entries;
-        rowBase[i] = rows;
-        entries += (uint64_t)nb[nd.street] * nd.nact;
-        rows += (uint64_t)nb[nd.street];
-    }
+    indexTree();
     return true;
 }
 
@@ -112,7 +125,7 @@ namespace {
 struct Iter {
     const Engine* e;
     Tables* learn;
-    const std::vector<float>* frozen;
+    const float* frozen;  // the other seats' fixed strategy, or nullptr in self-play
     int trav;
     bool accumulate;
     Rng* rng;
@@ -186,7 +199,8 @@ inline void ensureBJ(Iter& it, int alive) {
     for (int i = 0; i < m; i++) it.bjShare[alive][order[i]] = (float)out[i];
 }
 
-inline double terminalValue(Iter& it, const Node& nd, int who) {
+template <class N>
+inline double terminalValue(Iter& it, const N& nd, int who) {
     if (!(nd.alive >> who & 1)) return -nd.contrib[who];
     if (nd.type == FOLD_END) return nd.pot - nd.contrib[who];
     const int n = it.e->spec.tree.players;
@@ -214,44 +228,62 @@ inline int sampleAction(const double* p, int n, Rng& rng) {
     return n - 1;
 }
 
-double traverse(Iter& it, int nodeId, double ownReach) {
-    const Node& nd = it.e->tree.nodes[nodeId];
-    if (nd.type == CHANCE) return traverse(it, nd.child[0], ownReach);
-    if (nd.type != DECISION) return terminalValue(it, nd, it.trav);
-    const int p = nd.player, na = nd.nact;
-    const uint64_t off = nd.offset + (uint64_t)it.bucket[nd.street][p] * na;
-    double sigma[MAX_ACTIONS];
-
-    if (p != it.trav && it.frozen) {
-        const float* fp = it.frozen->data() + off;
-        for (int a = 0; a < na; a++) sigma[a] = fp[a];
-        return traverse(it, nd.child[sampleAction(sigma, na, *it.rng)], ownReach);
-    }
-
-    float* R = it.learn->regret.data() + off;
+// Regret matching: play each action in proportion to its positive regret, or evenly if none is positive.
+inline void regretMatch(const float* R, int na, double* sigma) {
     double sum = 0;
     for (int a = 0; a < na; a++) { sigma[a] = R[a] > 0 ? R[a] : 0; sum += sigma[a]; }
     if (sum > 0) for (int a = 0; a < na; a++) sigma[a] /= sum;
     else for (int a = 0; a < na; a++) sigma[a] = 1.0 / na;
+}
 
-    if (p == it.trav) {
-        double v[MAX_ACTIONS], ev = 0;
-        for (int a = 0; a < na; a++) {
-            v[a] = traverse(it, nd.child[a], ownReach * sigma[a]);
-            ev += sigma[a] * v[a];
+// One external-sampling pass for `it.trav`: every action at its own nodes, one sampled action at
+// everyone else's.  The other seats' nodes are walked in a loop, so the recursion is only as deep
+// as the traverser's own decisions.
+double traverse(Iter& it, int nodeId, double ownReach) {
+    const HotNode* const nodes = it.e->hot.data();
+    double sigma[MAX_ACTIONS];
+    for (;;) {
+        const HotNode& nd = nodes[nodeId];
+        if (nd.type != DECISION) return terminalValue(it, nd, it.trav);
+        const int p = nd.player, na = nd.nact;
+        const uint64_t off = nd.offset + (uint64_t)it.bucket[nd.street][p] * na;
+        // Most of the time here is spent waiting for memory, so ask for the children early.
+        for (int a = 0; a < na; a++) __builtin_prefetch(&nodes[nd.child[a]]);
+        if (p == it.trav) {
+            float* R = it.learn->regret.data() + off;
+            // Every child is about to be visited: fetch the strategy rows they will read.
+            for (int a = 0; a < na; a++) {
+                const HotNode& c = nodes[nd.child[a]];
+                if (c.type != DECISION) continue;
+                const uint64_t co = c.offset + (uint64_t)it.bucket[c.street][c.player] * c.nact;
+                if (c.player == it.trav || !it.frozen) __builtin_prefetch(it.learn->regret.data() + co, 1);
+                if (c.player != it.trav) __builtin_prefetch(it.frozen ? (const void*)(it.frozen + co) : (const void*)(it.learn->strat.data() + co), 1);
+            }
+            regretMatch(R, na, sigma);
+            double v[MAX_ACTIONS], ev = 0;
+            for (int a = 0; a < na; a++) {
+                v[a] = traverse(it, nd.child[a], ownReach * sigma[a]);
+                ev += sigma[a] * v[a];
+            }
+            for (int a = 0; a < na; a++) R[a] += (float)(v[a] - ev);
+            if (it.frozen && it.accumulate) {
+                double* S = it.learn->strat.data() + off;
+                for (int a = 0; a < na; a++) S[a] += ownReach * sigma[a];
+            }
+            return ev;
         }
-        for (int a = 0; a < na; a++) R[a] += (float)(v[a] - ev);
-        if (it.frozen && it.accumulate) {
-            double* S = it.learn->strat.data() + off;
-            for (int a = 0; a < na; a++) S[a] += ownReach * sigma[a];
+        if (it.frozen) {
+            const float* fp = it.frozen + off;
+            for (int a = 0; a < na; a++) sigma[a] = fp[a];
+        } else {
+            regretMatch(it.learn->regret.data() + off, na, sigma);
+            if (it.accumulate) {
+                double* S = it.learn->strat.data() + off;
+                for (int a = 0; a < na; a++) S[a] += sigma[a];
+            }
         }
-        return ev;
+        nodeId = nd.child[sampleAction(sigma, na, *it.rng)];
     }
-    if (it.accumulate) {
-        double* S = it.learn->strat.data() + off;
-        for (int a = 0; a < na; a++) S[a] += sigma[a];
-    }
-    return traverse(it, nd.child[sampleAction(sigma, na, *it.rng)], ownReach);
 }
 
 }  // namespace
@@ -264,7 +296,7 @@ void Engine::train(Tables& t, const std::vector<float>* frozen, int devSeat, uin
         Iter it;
         it.e = this;
         it.learn = &t;
-        it.frozen = frozen;
+        it.frozen = frozen ? frozen->data() : nullptr;
         it.rng = &rng;
         Dealer dealer(spec.flop);
         const uint64_t per = iters / (uint64_t)threads;
