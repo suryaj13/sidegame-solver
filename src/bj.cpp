@@ -109,6 +109,10 @@ static inline double payoff(const int* finals, int n, int who) {
     return finals[who] == best ? 1.0 / cnt : 0.0;
 }
 
+void bjShares(const int* finals, int n, double* shareOut) {
+    for (int p = 0; p < n; p++) shareOut[p] = payoff(finals, n, p);
+}
+
 // Traversal context for training.
 struct Ctx {
     const Deal* d;
@@ -259,7 +263,9 @@ void bjSimulate(const BJPolicy* const* pols, const bool* purify, int n, uint64_t
         for (uint64_t it = 0; it < per; it++) {
             dealRandom(d, n, rng);
             simulateSeatwise(pols, purify, d, rng, finals);
-            for (int p = 0; p < n; p++) sum[p] += payoff(finals, n, p);
+            double share[BJ_MAX_PLAYERS];
+            bjShares(finals, n, share);
+            for (int p = 0; p < n; p++) sum[p] += share[p];
         }
     };
     std::vector<std::thread> th;
@@ -283,7 +289,7 @@ void bjPlayOut(const BJPolicy& pol, int n, const BJState* start, const Card* stu
     for (int i = 0; i < n; i++) pols[i] = &pol;
     int finals[BJ_MAX_PLAYERS];
     simulateSeatwise(pols, nullptr, d, rng, finals);
-    for (int p = 0; p < n; p++) shareOut[p] = payoff(finals, n, p);
+    bjShares(finals, n, shareOut);
 }
 
 // ---------------------------------------------------------------------------------------------
