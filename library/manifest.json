@@ -276,6 +276,114 @@
    "code_commit": "04c5a2d"
   },
   {
+   "id": "rank-plojack-3p",
+   "kind": "hand-rank",
+   "what": "Every distinct plojack starting hand ranked by its share of the pot against 2 random hands",
+   "file": "rank_plojack_3p.tsv",
+   "bytes": 771309,
+   "hash": "fnv1a64:ba123bce364d9531",
+   "rules_version": "house-1",
+   "algo_version": "hand-rank-1",
+   "generated_by": "./sgs rank-hands --game plojack --players 3 --samples 20000 --seed 1 --threads 2 --out library/rank_plojack_3p.tsv",
+   "params": {
+    "game": "plojack",
+    "players": 3,
+    "samples_per_hand": 20000,
+    "seed": 1
+   },
+   "accuracy": {
+    "hands": 16432,
+    "largest_se": 0.0035,
+    "unit": "share of the pot",
+    "note": "se is the binomial bound sqrt(p(1-p)/samples), slightly pessimistic for split pots"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
+   },
+   "date": "2026-12-29",
+   "code_commit": "b9cf194"
+  },
+  {
+   "id": "rank-plojack-6p",
+   "kind": "hand-rank",
+   "what": "Every distinct plojack starting hand ranked by its share of the pot against 5 random hands",
+   "file": "rank_plojack_6p.tsv",
+   "bytes": 771309,
+   "hash": "fnv1a64:6436bd0ad0d536bd",
+   "rules_version": "house-1",
+   "algo_version": "hand-rank-1",
+   "generated_by": "./sgs rank-hands --game plojack --players 6 --samples 20000 --seed 1 --threads 2 --out library/rank_plojack_6p.tsv",
+   "params": {
+    "game": "plojack",
+    "players": 6,
+    "samples_per_hand": 20000,
+    "seed": 1
+   },
+   "accuracy": {
+    "hands": 16432,
+    "largest_se": 0.0035,
+    "unit": "share of the pot",
+    "note": "se is the binomial bound sqrt(p(1-p)/samples), slightly pessimistic for split pots"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
+   },
+   "date": "2026-12-29",
+   "code_commit": "b9cf194"
+  },
+  {
+   "id": "rank-plo4-3p",
+   "kind": "hand-rank",
+   "what": "Every distinct plo4 starting hand ranked by its share of the pot against 2 random hands",
+   "file": "rank_plo4_3p.tsv",
+   "bytes": 541244,
+   "hash": "fnv1a64:bebead6d53e280df",
+   "rules_version": "house-1",
+   "algo_version": "hand-rank-1",
+   "generated_by": "./sgs rank-hands --game plo4 --players 3 --samples 20000 --seed 1 --threads 2 --out library/rank_plo4_3p.tsv",
+   "params": {
+    "game": "plo4",
+    "players": 3,
+    "samples_per_hand": 20000,
+    "seed": 1
+   },
+   "accuracy": {
+    "hands": 16432,
+    "largest_se": 0.0035,
+    "unit": "share of the pot",
+    "note": "se is the binomial bound sqrt(p(1-p)/samples), slightly pessimistic for split pots"
+   },
+   "depends": {},
+   "date": "2026-12-29",
+   "code_commit": "b9cf194"
+  },
+  {
+   "id": "rank-plo4-6p",
+   "kind": "hand-rank",
+   "what": "Every distinct plo4 starting hand ranked by its share of the pot against 5 random hands",
+   "file": "rank_plo4_6p.tsv",
+   "bytes": 541244,
+   "hash": "fnv1a64:582ed5d26f893027",
+   "rules_version": "house-1",
+   "algo_version": "hand-rank-1",
+   "generated_by": "./sgs rank-hands --game plo4 --players 6 --samples 20000 --seed 1 --threads 2 --out library/rank_plo4_6p.tsv",
+   "params": {
+    "game": "plo4",
+    "players": 6,
+    "samples_per_hand": 20000,
+    "seed": 1
+   },
+   "accuracy": {
+    "hands": 16432,
+    "largest_se": 0.0034,
+    "unit": "share of the pot",
+    "note": "se is the binomial bound sqrt(p(1-p)/samples), slightly pessimistic for split pots"
+   },
+   "depends": {},
+   "date": "2026-12-29",
+   "code_commit": "b9cf194"
+  },
+  {
    "id": "plo4-3p-Ks8d3c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 3 players, flop Ks8d3c (rainbow, unpaired, dry)",
