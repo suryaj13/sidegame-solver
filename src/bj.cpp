@@ -511,6 +511,34 @@ std::string bjChart(const BJPolicy& pol, int n) {
                 o << "\n";
             }
         }
+        // A mixed cell is often not a mix at all: the play turns on whether the players who drew
+        // took exactly one card or more, which everyone at the table can see.  Spell those out.
+        std::string notes;
+        for (int soft = 0; soft < 2; soft++)
+            for (int total = 20; total >= (soft ? 12 : 4); total--)
+                for (int pat = 0; pat < seat; pat++) {
+                    double p, w;
+                    aggregate(pol, n, seat, pat, 0, soft, total, p, w);
+                    if (p < 0 || w < wtot * 2e-6 || p >= 0.95 || p <= 0.05) continue;
+                    std::string line;
+                    bool allPure = true, anyHit = false, anyStand = false;
+                    for (int one = 0; pat + one <= seat; one++) {
+                        const int k = BJPolicy::key(n, seat, pat, one, 0, soft != 0, total);
+                        const double sw = pol.strat[(size_t)k * 2] + pol.strat[(size_t)k * 2 + 1];
+                        if (sw < w * 0.01) continue;  // this sub-case hardly ever happens
+                        const double ph = pol.strat[(size_t)k * 2 + 1] / sw;
+                        if (ph > 0.1 && ph < 0.9) allPure = false;
+                        (ph >= 0.5 ? anyHit : anyStand) = true;
+                        char b[64];
+                        snprintf(b, sizeof b, "%s%d took one card: %s", line.empty() ? "" : ";  ", one, ph >= 0.9 ? "HIT" : ph <= 0.1 ? "stand" : "mix");
+                        line += b;
+                    }
+                    if (!allPure || !anyHit || !anyStand) continue;
+                    char head[64];
+                    snprintf(head, sizeof head, "    %s %d, %dpat (%d drew):  ", soft ? "soft" : "hard", total, pat, seat - pat);
+                    notes += head + line + "\n";
+                }
+        if (!notes.empty()) o << "  Mixed cells that are really a rule about the players who drew:\n" << notes;
         o << "\n";
     }
     return o.str();
