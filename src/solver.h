@@ -10,6 +10,10 @@
 
 namespace sg {
 
+// From this many players up, the command line defaults to one pot-sized bet per street (see
+// solveSpecFromArgs); below it, to half pot and pot.
+static const int BIG_TABLE_PLAYERS = 5;
+
 struct SolveSpec {
     Game game = PLO4;  // PLO4 or PLOJACK
     TreeConfig tree;
@@ -89,9 +93,9 @@ public:
     void simulate(const std::vector<float>* const* seatProb, const bool* purify, uint64_t iters, uint64_t seed,
                   double* ev, int threads = 1) const;
 
-    // compact = true writes 8-bit probabilities (each row rounded to steps of 1/255 that still sum
-    // to one) and 16-bit log-scale row weights, about a third of the size of the 32-bit format.
-    // load() reads both.
+    // compact = true writes 16-bit log-scale row weights and 8-bit probabilities (each row rounded
+    // to steps of 1/255 that still sum to one), leaving out rows that were never seen in training:
+    // those read back as "every action equally often".  load() also reads the two older formats.
     bool save(const Strategy& st, const std::string& path, bool compact = true) const;
     static bool loadSpec(const std::string& path, SolveSpec& spec);
     bool load(Strategy& st, const std::string& path) const;

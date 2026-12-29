@@ -21,7 +21,7 @@ namespace sg {
 // Bump when a house rule changes (card split, hit/stand order, payouts): every entry goes stale.
 static const char* const RULES_VERSION = "house-1";
 // Bump the one whose algorithm, abstraction or file format changes.
-static const char* const ALGO_SOLVE = "mccfr-buckets-1";  // betting solves (SGSOLV2 files)
+static const char* const ALGO_SOLVE = "mccfr-buckets-1";  // betting solves (SGSOLV2/3/4 files; all three still load)
 static const char* const ALGO_BJ_EV = "bj-ev-1";          // measured hit/stand values (TSV)
 static const char* const ALGO_HAND_RANK = "hand-rank-1";  // starting-hand rankings (TSV)
 // Current algorithm version for an entry kind, or "" if this build does not know the kind.

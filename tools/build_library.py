@@ -50,6 +50,11 @@ FLOPS = [
     ("Jh8h4h", "monotone"),
 ]
 
+# Six-handed solves: what a full bomb pot is.  One pot-sized bet and one raise per street (the
+# default tree for five and six players), both games, most common textures first.
+SIX_DEALS = 40_000_000
+SIX_FLOPS = [("Th9h2c", "two-tone, connected")] + FLOPS
+
 LEGACY = [  # id, file, game, players, command from the Makefile
     ("plo4-3p-Th9h2c", "../out/plo4_3way.bin", "plo4", 3,
      "./sgs solve --flop Th9h2c --players 3 --iters 20000000 --out out/plo4_3way.bin"),
@@ -144,6 +149,19 @@ def plan():
                 "cmd": ["./sgs", "solve", "--game", game, "--flop", flop, "--players", "3", "--iters", str(SOLVE_DEALS),
                         "--seed", "1", "--threads", "1", "--out", "library/" + rel],
             })
+    for flop, texture in SIX_FLOPS:
+        for game in ("plo4", "plojack"):
+            eid = "%s-6p-%s" % (game, flop)
+            rel = "solves/%s.bin" % eid
+            entries.append({
+                "id": eid, "kind": "solve", "file": rel,
+                "what": "Bomb pot betting strategy, %s, 6 players, flop %s (%s)" % (game, flop, texture),
+                "params": {"game": game, "flop": flop, "players": 6, "stack": 20, "bets": "100", "raises": 1,
+                           "deals": SIX_DEALS, "seed": 1, "threads": 1, "reproducible": True},
+                "depends": [POLICY] if game == "plojack" else [],
+                "cmd": ["./sgs", "solve", "--game", game, "--flop", flop, "--players", "6", "--bets", "100", "--iters", str(SIX_DEALS),
+                        "--seed", "1", "--threads", "1", "--out", "library/" + rel],
+            })
     return entries
 
 
@@ -173,6 +191,7 @@ SOLVE_NOTES = {
                 "the solver's bucketed game; it is a lower bound on true exploitability"),
     "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)",
 }
+SIX_NOTE = "one bet size (pot) and one raise per street: a coarser betting tree than the three-handed solves"
 
 
 def generate(spec):
@@ -209,6 +228,8 @@ def measure(spec, output):
                "--threads", "2"])
     acc = parse_check(chk)
     acc["check"] = "best-response check, %d deals per seat, %d simulated deals, 2 threads" % (CHECK_DEALS, CHECK_SIM)
+    if spec["params"]["players"] == 6:
+        acc["betting_tree"] = SIX_NOTE
     return dict(acc, **SOLVE_NOTES)
 
 
@@ -276,11 +297,15 @@ def main():
     for spec, why in todo:
         if (spec, why) not in solves:
             finish(spec, why, "" if spec.get("legacy") else generate(spec))
-    # Train single-threaded solves side by side, then check them one at a time (the check uses every core).
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        list(pool.map(lambda t: generate(t[0]), solves))
-    for spec, why in solves:
-        finish(spec, why)
+    # Train single-threaded solves side by side, then check them one at a time (the check uses every
+    # core).  One batch at a time, so an interrupted build keeps every entry it finished.
+    jobs = max(1, args.jobs)
+    for i in range(0, len(solves), jobs):
+        batch = solves[i:i + jobs]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            list(pool.map(lambda t: generate(t[0]), batch))
+        for spec, why in batch:
+            finish(spec, why)
     print("library: %d entries in manifest" % len(done))
 
 

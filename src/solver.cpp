@@ -445,7 +445,7 @@ bool Engine::save(const Strategy& st, const std::string& path, bool compact) con
     if (!f) return false;
     FileHeader h;
     memset(&h, 0, sizeof h);
-    memcpy(h.magic, compact ? "SGSOLV3" : "SGSOLV2", 7);
+    memcpy(h.magic, compact ? "SGSOLV4" : "SGSOLV2", 7);
     h.game = spec.game;
     h.players = spec.tree.players;
     h.bjButtonFirst = spec.bjButtonFirst;
@@ -463,17 +463,23 @@ bool Engine::save(const Strategy& st, const std::string& path, bool compact) con
     h.rows = rows;
     bool ok = fwrite(&h, sizeof h, 1, f) == 1;
     if (compact) {
-        std::vector<uint8_t> q(entries);
-        for (const Node& nd : tree.nodes) {
-            if (nd.type != DECISION) continue;
-            for (int b = 0; b < nb[nd.street]; b++) {
-                const uint64_t off = nd.offset + (uint64_t)b * nd.nact;
-                quantizeRow(st.prob.data() + off, nd.nact, q.data() + off);
-            }
-        }
+        // Row weights first, then the probabilities of the rows that were seen at least once.
+        // A row never seen in training holds no information (it reads back as "every action
+        // equally often"), and on big tables such rows are half the file or more.
         std::vector<uint16_t> w(rows);
         for (uint64_t i = 0; i < rows; i++) w[i] = packWeight(st.rowWeight[i]);
-        ok = ok && fwrite(q.data(), 1, q.size(), f) == q.size() && fwrite(w.data(), sizeof(uint16_t), w.size(), f) == w.size();
+        std::vector<uint8_t> q;
+        q.reserve(entries);
+        for (size_t i = 0; i < tree.nodes.size(); i++) {
+            const Node& nd = tree.nodes[i];
+            if (nd.type != DECISION) continue;
+            for (int b = 0; b < nb[nd.street]; b++) {
+                if (w[rowBase[i] + b] == 0) continue;
+                q.resize(q.size() + nd.nact);
+                quantizeRow(st.prob.data() + nd.offset + (uint64_t)b * nd.nact, nd.nact, q.data() + q.size() - nd.nact);
+            }
+        }
+        ok = ok && fwrite(w.data(), sizeof(uint16_t), w.size(), f) == w.size() && fwrite(q.data(), 1, q.size(), f) == q.size();
     } else {
         ok = ok && fwrite(st.prob.data(), sizeof(float), st.prob.size(), f) == st.prob.size() &&
              fwrite(st.rowWeight.data(), sizeof(float), st.rowWeight.size(), f) == st.rowWeight.size();
@@ -485,7 +491,7 @@ bool Engine::loadSpec(const std::string& path, SolveSpec& spec) {
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) return false;
     FileHeader h;
-    bool ok = fread(&h, sizeof h, 1, f) == 1 && (memcmp(h.magic, "SGSOLV2", 7) == 0 || memcmp(h.magic, "SGSOLV3", 7) == 0);
+    bool ok = fread(&h, sizeof h, 1, f) == 1 && (memcmp(h.magic, "SGSOLV2", 7) == 0 || memcmp(h.magic, "SGSOLV3", 7) == 0 || memcmp(h.magic, "SGSOLV4", 7) == 0);
     fclose(f);
     if (!ok) return false;
     spec.game = (Game)h.game;
@@ -511,7 +517,26 @@ bool Engine::load(Strategy& st, const std::string& path) const {
         st.iterations = h.iterations;
         st.prob.resize(entries);
         st.rowWeight.resize(rows);
-        if (memcmp(h.magic, "SGSOLV3", 7) == 0) {
+        if (memcmp(h.magic, "SGSOLV4", 7) == 0) {
+            std::vector<uint16_t> w(rows);
+            ok = fread(w.data(), sizeof(uint16_t), rows, f) == rows;
+            uint8_t q[MAX_ACTIONS];
+            for (size_t i = 0; ok && i < tree.nodes.size(); i++) {
+                const Node& nd = tree.nodes[i];
+                if (nd.type != DECISION) continue;
+                for (int b = 0; ok && b < nb[nd.street]; b++) {
+                    float* p = st.prob.data() + nd.offset + (uint64_t)b * nd.nact;
+                    st.rowWeight[rowBase[i] + b] = unpackWeight(w[rowBase[i] + b]);
+                    if (w[rowBase[i] + b] == 0) {
+                        for (int a = 0; a < nd.nact; a++) p[a] = 1.f / nd.nact;
+                        continue;
+                    }
+                    ok = fread(q, 1, nd.nact, f) == nd.nact;
+                    for (int a = 0; ok && a < nd.nact; a++) p[a] = (float)q[a] / 255.f;
+                }
+            }
+            ok = ok && fgetc(f) == EOF;  // nothing may follow the last row
+        } else if (memcmp(h.magic, "SGSOLV3", 7) == 0) {
             std::vector<uint8_t> q(entries);
             std::vector<uint16_t> w(rows);
             ok = fread(q.data(), 1, entries, f) == entries && fread(w.data(), sizeof(uint16_t), rows, f) == rows;
