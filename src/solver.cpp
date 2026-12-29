@@ -187,10 +187,8 @@ inline void ensureBJ(Iter& it, int alive) {
     if (it.bjDone[alive]) return;
     it.bjDone[alive] = true;
     const int n = it.e->spec.tree.players;
-    int order[MAX_PLAYERS], m = 0;
-    if (it.e->spec.bjButtonFirst && (alive >> (n - 1) & 1)) order[m++] = n - 1;
-    for (int p = 0; p < n; p++)
-        if ((alive >> p & 1) && !(it.e->spec.bjButtonFirst && p == n - 1)) order[m++] = p;
+    int order[MAX_PLAYERS];
+    const int m = bjOrder((unsigned)alive, n, it.e->spec.bjButtonFirst, order);
     BJState st[MAX_PLAYERS];
     double out[MAX_PLAYERS];
     for (int i = 0; i < m; i++) st[i] = it.bjs[order[i]];

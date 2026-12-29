@@ -154,6 +154,39 @@ static void testPlayOut() {
     RCHECK(same(play({"2s3d", "9h5c"}, "4s6sKd7c"), {1, 0}), "seat 1 draws 4 and 6 for 15, seat 2 then draws the K and busts");
 }
 
+// Hit/stand order: the house rule is "starting from the dealer button".  Checked against a plain
+// walk round the table from the button for every table size and every set of players still in.
+static void testOrder() {
+    printf("[23] hit/stand order starts at the button and skips folded players\n");
+    auto is = [](unsigned alive, int n, bool buttonFirst, std::vector<int> want) {
+        int order[BJ_MAX_PLAYERS];
+        const int m = bjOrder(alive, n, buttonFirst, order);
+        return std::vector<int>(order, order + m) == want;
+    };
+    RCHECK(is(0b1111, 4, true, {3, 0, 1, 2}), "four players, all in: button, then the betting order");
+    RCHECK(is(0b0111, 4, true, {0, 1, 2}), "button folded: the first live seat after the button starts");
+    RCHECK(is(0b1010, 4, true, {3, 1}), "button and seat 2 left: button first");
+    RCHECK(is(0b1100, 4, true, {3, 2}), "button and the seat on its right: button first");
+    RCHECK(is(0b1000, 4, true, {3}), "a lone button");
+    RCHECK(is(0b1111, 4, false, {0, 1, 2, 3}), "left-of-button variant: the button acts last");
+    RCHECK(is(0b1010, 4, false, {1, 3}), "left-of-button variant with folds");
+    int bad = 0, cases = 0;
+    for (int n = 2; n <= BJ_MAX_PLAYERS; n++)
+        for (unsigned alive = 1; alive < (1u << n); alive++)
+            for (int first = 0; first < 2; first++) {
+                // Walk the table one seat at a time, from the button or from the seat after it.
+                std::vector<int> want;
+                for (int k = 0; k < n; k++) {
+                    const int p = (n - 1 + k + (first ? 0 : 1)) % n;
+                    if (alive >> p & 1) want.push_back(p);
+                }
+                cases++;
+                if (!is(alive, n, first != 0, want)) bad++;
+            }
+    RCHECK(bad == 0, "%d of %d (table size, players in, variant) cases disagree with a walk round the table", bad, cases);
+    printf("    %d cases\n", cases);
+}
+
 static void testSplitHand() {
     printf("[10] PLO / blackjack card split vs brute force, 200k random rivers\n");
     Rng rng(2026);
@@ -433,6 +466,22 @@ static void testSolverShowdown() {
                3 * r.equity[p] - 1);
     printf("    checked-down result by seat (antes): solver %+.4f %+.4f %+.4f, equity calculator %+.4f %+.4f %+.4f\n", ev[0], ev[1],
            ev[2], 3 * r.equity[0] - 1, 3 * r.equity[1] - 1, 3 * r.equity[2] - 1);
+    // Who hits or stands first is the only thing that tells the seats apart in a checked-down pot
+    // (acting first is a small disadvantage).  So the two order variants must give the same three
+    // results, moved round by one seat: button, seat 1, seat 2 against seat 1, seat 2, button.
+    double bf[3], lf[3];
+    const uint64_t M = 4000000;
+    e.simulate(seats, nullptr, M, 6, bf, 2);
+    e.spec.bjButtonFirst = false;
+    e.simulate(seats, nullptr, M, 7, lf, 2);
+    e.spec.bjButtonFirst = true;
+    for (int k = 0; k < 3; k++)
+        RCHECK(std::fabs(lf[k] - bf[(k + 2) % 3]) < 0.004, "%d%s to hit or stand: %.4f antes with the button first, %.4f with the button last",
+               k + 1, k == 0 ? "st" : k == 1 ? "nd" : "rd", bf[(k + 2) % 3], lf[k]);
+    RCHECK(bf[2] < bf[1] - 0.005 && bf[2] < bf[0], "button-first: the button acts first and should do worst (%.4f %.4f %.4f)", bf[0], bf[1], bf[2]);
+    RCHECK(lf[0] < lf[2] - 0.005 && lf[0] < lf[1], "button-last: seat 1 acts first and should do worst (%.4f %.4f %.4f)", lf[0], lf[1], lf[2]);
+    printf("    by hit/stand position, 1st 2nd 3rd (antes): button first %+.4f %+.4f %+.4f, button last %+.4f %+.4f %+.4f\n", bf[2], bf[0],
+           bf[1], lf[0], lf[1], lf[2]);
 }
 
 // The measured hit/stand values are plain simulation, so they can referee the trained charts.
@@ -474,6 +523,7 @@ static void testActionValues(const BJPolicy& pol) {
 int runRuleTests() {
     testShares();
     testPlayOut();
+    testOrder();
     testSplitHand();
     BJPolicy pol;
     bool havePol = pol.load("data/bj_policy.bin");
