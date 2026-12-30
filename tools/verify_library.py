@@ -391,25 +391,27 @@ def check_showdown(chart, dealt, deals, seed, min_count):
                    % (dealt, count))
 
 
-CARD_SPOTS = [  # players, seat (1 = first to act), pat, hand, board
-    (3, 1, 0, "AsKd7s5d", "Th9h2h5c3d"),  # hard 17, small cards gone
-    (3, 1, 0, "2s3d7s9d", "2h3h4h5c3c"),  # hard 16, table says hit, cards say stand
-    (4, 3, 1, "KsKd7s9d", "ThJhQh5cTd"),  # hard 17, third to act, one of two before stood pat
-    (6, 2, 1, "Ah6c9d9s", "9h4c4dKsQd"),  # soft 17 six-handed behind a pat button
-    (2, 2, 0, "Td8cJsJh", "Jd7c2s2h5d"),  # heads up behind a player who drew
+CARD_SPOTS = [  # players, seat (1 = first to act), pat, hand, board, cards already taken
+    (3, 1, 0, "AsKd7s5d", "Th9h2h5c3d", ""),  # hard 17, small cards gone
+    (3, 1, 0, "2s3d7s9d", "2h3h4h5c3c", ""),  # hard 16, table says hit, cards say stand
+    (4, 3, 1, "KsKd7s9d", "ThJhQh5cTd", ""),  # hard 17, third to act, one of two before stood pat
+    (6, 2, 1, "Ah6c9d9s", "9h4c4dKsQd", ""),  # soft 17 six-handed behind a pat button
+    (2, 2, 0, "Td8cJsJh", "Jd7c2s2h5d", ""),  # heads up behind a player who drew
+    (3, 1, 0, "Ts9s5c3d", "TdTc9h2s2h", "4h4d"),  # 5-3, took two fours: hard 16 after two cards
+    (4, 2, 0, "Ac2c8d8h", "8s8cKdQd3h", "3s"),    # A-2 behind a player who drew, took a three: soft 16 after one card
 ]
 
 
-def measure_cards(chart, n, seat, pat, hand, board, deals, rng):
+def measure_cards(chart, n, seat, pat, hand, board, took, deals, rng):
     """[matched, sum stand, sum hit, sum diff^2, dealt] for one player's exact cards.
 
     The others are dealt from the 43 cards the player cannot see; a deal counts when exactly `pat`
     of the players before took no card.  Seat is 0-based here.
     """
     triples = [tuple(t) for t in combinations(board, 3)]
-    mine = split(hand, triples)[1]
+    mine = split(hand, triples)[1] + tuple(took)  # cards already taken are known and gone from the deck
     total, _ = bj_total(mine)
-    deck = [c for c in range(52) if c not in hand and c not in board]
+    deck = [c for c in range(52) if c not in hand and c not in board and c not in took]
     out = [0, 0.0, 0.0, 0.0, 0]
     while out[0] < deals and out[4] < 40 * deals:
         out[4] += 1
@@ -437,8 +439,8 @@ def measure_cards(chart, n, seat, pat, hand, board, deals, rng):
                 fin.append(f)
             return share(fin, seat)
 
-        v_stand = finish(total, cursor, seen_pat + 1, one)
-        f, c2, p2, o2 = play_seat(chart, rng, n, seat, mine + (stub[cursor],), 1, stub, cursor + 1, seen_pat, one)
+        v_stand = finish(total, cursor, seen_pat + (len(took) == 0), one + (len(took) == 1))
+        f, c2, p2, o2 = play_seat(chart, rng, n, seat, mine + (stub[cursor],), len(took) + 1, stub, cursor + 1, seen_pat, one)
         v_hit = finish(f, c2, p2, o2)
         out[0] += 1
         out[1] += v_stand
@@ -450,9 +452,9 @@ def measure_cards(chart, n, seat, pat, hand, board, deals, rng):
 def check_cards(chart, deals, seed):
     """`sgs advise --bj --hand ... --board ...` (values for the exact cards) against the same question answered here."""
     ok, worst = True, 0.0
-    for i, (n, seat, pat, hand, board) in enumerate(CARD_SPOTS):
+    for i, (n, seat, pat, hand, board, took) in enumerate(CARD_SPOTS):
         out = subprocess.run([os.path.join(ROOT, "sgs"), "advise", "--bj", "--players", str(n), "--seat", str(seat), "--pat", str(pat),
-                              "--hand", hand, "--board", board, "--raw", "--cards-deals", "400000", "--seed", "1"],
+                              "--hand", hand, "--board", board, "--raw", "--cards-deals", "400000", "--seed", "1"] + (["--took", took] if took else []),
                              cwd=ROOT, capture_output=True, text=True).stdout
         m = re.search(r"raw: stand ([\d.]+) hit ([\d.]+) gap ([-\d.]+) se ([\d.]+) matched (\d+) tried (\d+)", out)
         if not m:
@@ -460,7 +462,8 @@ def check_cards(chart, deals, seed):
             ok = False
             continue
         c_stand, c_hit, c_gap, c_se = (float(m.group(j)) for j in range(1, 5))
-        cnt, s_stand, s_hit, s_d2, dealt = measure_cards(chart, n, seat - 1, pat, parse_hand(hand), parse_hand(board), deals, random.Random(seed + i))
+        cnt, s_stand, s_hit, s_d2, dealt = measure_cards(chart, n, seat - 1, pat, parse_hand(hand), parse_hand(board), parse_hand(took), deals,
+                                                         random.Random(seed + i))
         gap = (s_hit - s_stand) / cnt
         se = math.sqrt(max(s_d2 / cnt - gap * gap, 0.0) / cnt)
         z = abs(gap - c_gap) / math.sqrt(se * se + c_se * c_se + 1e-12)
@@ -468,8 +471,8 @@ def check_cards(chart, deals, seed):
         rate, c_rate = cnt / dealt, int(m.group(5)) / int(m.group(6))
         z_rate = abs(rate - c_rate) / math.sqrt(rate * (1 - rate) / dealt + c_rate * (1 - c_rate) / int(m.group(6)) + 1e-12)
         worst = max(worst, z, z_rate)
-        print("  exact cards, %d players, seat %d, %d pat, %s on %s: hitting %+.4f here (stand %.4f), %+.4f in sgs (stand %.4f): %.2f standard errors;"
-              " deals matching %.3f here, %.3f in sgs" % (n, seat, pat, hand, board, gap, s_stand / cnt, c_gap, c_stand, z, rate, c_rate))
+        print("  exact cards, %d players, seat %d, %d pat, %s on %s%s: hitting %+.4f here (stand %.4f), %+.4f in sgs (stand %.4f): %.2f standard errors;"
+              " deals matching %.3f here, %.3f in sgs" % (n, seat, pat, hand, board, " after taking " + took if took else "", gap, s_stand / cnt, c_gap, c_stand, z, rate, c_rate))
         if z > 4.5 or z_rate > 4.5:
             print("  MISMATCH")
             ok = False

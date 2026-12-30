@@ -163,19 +163,22 @@ void bjMeasureDeal(const BJPolicy& pol, int n, const BJState* start, const Card*
 // the 43 unseen cards and split on the real board; the players before the hero play the policy, and
 // a deal counts only if they did what the hero saw (`pat` of them took no card and, when `one` >= 0,
 // `one` took exactly one).  On each counted deal the hero stands, and takes one card and then
-// follows the policy, against the same cards.
+// follows the policy, against the same cards.  A hero who has already taken cards knows those too:
+// `took` lists them, they leave the deck as well, and the question becomes "stand now, or one more".
 struct BJCardsValues {
     BJActionCell cell;     // sums over the deals that matched what the hero saw
     uint64_t tried = 0;    // deals dealt, matching or not
     double bustFirst = 0;  // matching deals on which the first card taken busts the hero
-    int bustCards = 0;     // of the 43 unseen cards, how many bust the hero as a first card
-    BJState start;         // the hero's two-card blackjack hand after the split
+    int unseen = 0;        // cards the hero cannot see: 43 less the cards already taken
+    int bustCards = 0;     // of those, how many bust the hero as the next card
+    BJState start;         // the hero's blackjack hand now: the two cards left by the split plus any cards taken
 };
 // seat is the hero's place in the hit/stand order, 0 first.  Deals until `wanted` deals matched or
 // `maxTries` were dealt.  Deterministic for a given (wanted, maxTries, seed, threads).  Returns
 // false, measuring nothing, on input that is not a possible situation.
 bool bjValuesForCards(const BJPolicy& pol, int n, int seat, int pat, int one, const Card* hand4, const Card* board5,
-                      uint64_t wanted, uint64_t maxTries, uint64_t seed, int threads, BJCardsValues& out);
+                      uint64_t wanted, uint64_t maxTries, uint64_t seed, int threads, BJCardsValues& out,
+                      const Card* took = nullptr, int ntook = 0);
 // How much seeing your cards is worth over the chart.  Random deals are played on the chart; for
 // every player with a decision the values for their exact cards are measured twice from different
 // deals.  The first measurement picks the play (the better action if the gap is at least `sigmas`

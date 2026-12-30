@@ -791,6 +791,7 @@ static void testCardsValues(const BJPolicy& pol) {
     // K-7 against a deck with T 9 2 5 3 A K 7 5 gone: 43 unseen, of which A 2 3 4 do not bust.
     RCHECK(bjValuesForCards(pol, 3, 0, 0, -1, h.data(), b.data(), 200000, 200000, 3, 2, cv), "a legal spot must be measured");
     RCHECK(cv.start.total() == 17 && !cv.start.soft(), "A-5 goes to PLO, K-7 is the blackjack hand (got %d)", cv.start.total());
+    RCHECK(cv.unseen == 43, "nine cards seen leave 43 (%d)", cv.unseen);
     RCHECK(cv.bustCards == 43 - (3 + 3 + 3 + 4), "bust cards for hard 17 with A, 2, 3 seen once each: %d", cv.bustCards);
     RCHECK(cv.cell.n == 200000 && cv.tried == 200000, "first to act every deal matches (%.0f of %llu)", cv.cell.n, (unsigned long long)cv.tried);
     const double pb = cv.bustCards / 43.0, got = cv.bustFirst / cv.cell.n;
@@ -798,6 +799,23 @@ static void testCardsValues(const BJPolicy& pol) {
     BJCardsValues again;
     bjValuesForCards(pol, 3, 0, 0, -1, h.data(), b.data(), 200000, 200000, 3, 2, again);
     RCHECK(again.cell.hit == cv.cell.hit && again.cell.stand == cv.cell.stand, "same seed and threads must reproduce the measurement exactly");
+    // After taking cards: the cards taken leave the deck too and the next card busts by the count again.
+    std::vector<Card> h4, b4, t4;
+    parseCards("Ts9s5c3d", h4);
+    parseCards("TdTc9h2s2h", b4);   // T-9 makes tens full; 5-3 is the blackjack hand
+    parseCards("4h4d", t4);         // 8, then 12, then 16
+    BJCardsValues after;
+    RCHECK(bjValuesForCards(pol, 3, 0, 0, -1, h4.data(), b4.data(), 200000, 200000, 3, 2, after, t4.data(), 2), "a hand that took two cards must be measured");
+    RCHECK(after.start.total() == 16 && after.unseen == 41, "5-3 plus two fours is 16 with 41 cards unseen (%d, %d)", after.start.total(), after.unseen);
+    // Bust cards for 16 are 6 and up: 32 in a full deck, less T T T 9 9 seen.
+    RCHECK(after.bustCards == 32 - 5, "bust cards after two fours: %d", after.bustCards);
+    const double pa = after.bustCards / 41.0, ga = after.bustFirst / after.cell.n;
+    RCHECK(std::fabs(ga - pa) < 4 * std::sqrt(pa * (1 - pa) / after.cell.n), "after two cards the next one busts %.4f of the time, the count says %.4f", ga, pa);
+    RCHECK(!bjValuesForCards(pol, 3, 0, 0, -1, h4.data(), b4.data(), 1000, 1000, 1, 1, cv, h4.data(), 1), "a taken card that is already in the hand must be refused");
+    std::vector<Card> bustTook;
+    parseCards("KhKdQh", bustTook);
+    RCHECK(!bjValuesForCards(pol, 3, 0, 0, -1, h4.data(), b4.data(), 1000, 1000, 1, 1, cv, bustTook.data(), 2), "a bust hand has no decision and must be refused");
+    RCHECK(!bjValuesForCards(pol, 3, 0, 0, -1, h4.data(), b4.data(), 1000, 1000, 1, 1, cv, bustTook.data(), 3), "cards taken after busting must be refused");
     // Hard 16 (9-7 left over) with the small cards gone, against hard 16 with the big cards gone.
     std::vector<Card> h2, b2, h3, b3;
     parseCards("2s3d7s9d", h2);

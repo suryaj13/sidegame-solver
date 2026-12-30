@@ -367,6 +367,30 @@ from the 43 cards you cannot see and split on the real board, the players before
 deals where they did what you saw (`--pat`, `--one`) count; on each you stand, and you take a card and then
 follow the chart. 400,000 matching deals by default (`--cards-deals`), at most ten times that dealt; `--no-cards`
 leaves it out. It keeps the table answer's other assumptions: the others play the chart and hold random hands.
+Once you have taken a card you know that one too. Add `--took` with the cards you were dealt, in order, and the
+question becomes "stand now, or one more":
+
+```
+./sgs advise --bj --players 3 --seat 1 --hand Ts9s5c3d --board TdTc9h2s2h --took 4h4d
+Your cards Ts9s5c3d on TdTc9h2s2h:
+  PLO hand: Ts9s (full house).  Blackjack hand: 5c3d = hard 8.
+  You took 4h4d: now hard 16.
+Blackjack half, 3 players at showdown.  You act 1st, 0 of the 0 before you stood pat.  You have taken 2 cards and hold hard 16.
+  HIT.  Taking another card wins 19.9% of the half, standing 10.8%: +9.1% for hitting (+/- 0.1).
+  The solved chart hits 100% of the time here.
+  source: library entry bj-ev-hit-3p (40000000 deals, built 2026-12-29 at 6baa69c)
+  Assumes everyone else plays the solved chart and reached showdown with random hands.
+
+With the eleven cards you can see taken out of the deck:
+  HIT.  Taking another card wins 17.4% of the half, standing 10.2%: +7.2% for hitting (+/- 0.1).
+  27 of the 41 cards you cannot see bust you (65.9%); going by your four blackjack cards alone it would be 32 of 48 (66.7%).
+  Same play as the answer above.
+  source: measured live just now in 0.3s: 400000 deals that matched what you saw, of 400000 dealt
+  Assumes everyone else plays the solved chart and holds random hands from the cards you cannot see.
+```
+
+A bust hand is told to say "stand", as the house rule has it.
+
 `python3 tools/verify_library.py --only-cards` repeats five such spots (2 to 6 players, first and later seats) in
 its independent Python implementation: largest difference 1.58 standard errors with 60,000 deals each (seed 2026).
 
@@ -434,6 +458,45 @@ with two more seeds and 700,000 Python deals each against 32 million solver deal
 differences average −0.13 and +0.01 standard errors with a spread of 0.97 and 1.05 (1.0 is what pure chance
 gives), largest 2.71 and 3.90. No sign of a systematic difference; the cells that stood out the first time
 did not repeat.
+
+`--cards-study N` measures what the chart leaves on the table by knowing only your total. It plays N random
+deals on the chart and, for every player with a decision, measures standing and hitting for that player's exact
+cards (the measurement behind `sgs advise --bj --hand`), twice, from different deals. The first measurement
+picks the play: the better action when the gap is at least 3 standard errors, the chart's own play otherwise.
+The second, which the choice never saw, says what that play gains, so picking winners out of noise cannot
+flatter the number.
+
+```
+./sgs bj-ev --players 3 --cards-study 2000 --per-hand 50000
+```
+
+Three players, 2,000 deals, 50,000 matching deals per hand and measurement, seed 1 (5,877 decisions):
+
+- **The cards change the play in 5.2% of decisions,** and following them gains 0.15% of the blackjack half per
+  hand (+/- 0.02) over the chart. For scale, the best responder that sees only what the chart sees gains at
+  most 0.08% (`sgs bj-check`), which is inside that check's noise. So the cards you can see are the largest
+  known leak in the chart, and it is still a small one on average.
+- **It is concentrated in the stiff hands.** The play changes for 7.7% of hard 14s, 17.0% of hard 15s, 22.1% of
+  hard 16s, 32.9% of hard 17s and 9.3% of hard 18s, worth 0.20%, 0.42%, 0.58%, 1.09% and 0.39% of the half each
+  time you hold one. Hard 12 and below, hard 20, and soft hands up to 18: never, in this sample.
+- **Counting bust cards gets most of it.** First to act of three, by how many of the 43 cards you cannot see
+  would bust you (rows with at least 20 hands; a small sample, so read it as a direction, not a chart):
+
+| Hard total | Bust cards among the 43 unseen | Hands | Hitting gains (% of the half) | Hitting was better in |
+|---|---|---|---|---|
+| 15 | 22 | 22 | +3.29 (+/- 0.35) | 100% |
+| 15 | 23 | 37 | +1.54 (+/- 0.34) | 97% |
+| 15 | 24 | 20 | −0.33 (+/- 0.41) | 50% |
+| 16 | 25 | 23 | +2.89 (+/- 0.36) | 100% |
+| 16 | 26 | 23 | +1.18 (+/- 0.41) | 83% |
+| 16 | 27 | 35 | −0.53 (+/- 0.49) | 29% |
+| 17 | 28 | 23 | +2.71 (+/- 0.30) | 100% |
+| 17 | 29 | 28 | +1.28 (+/- 0.33) | 96% |
+
+  Outside a hard 16 there are 30 cards that bust it (sixes and up). Each one you can see in your PLO pair or on
+  the board is one fewer among the 43. With five or four of them in view (25 or 26 left) hitting gained 2.9% and
+  1.2%; with three (27 left) it lost 0.5% (+/- 0.5). In these rows one more bust card costs hitting 1.4 to 1.9% of
+  the half.
 
 `--solve file.bin` asks a different question: the charts were trained on random hands, but the players at a real
 showdown bet their way there. It plays deals with every seat on a solved split-game strategy and runs the same
