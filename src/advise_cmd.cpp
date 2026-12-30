@@ -44,8 +44,9 @@ int cmdLibrary(const Args& a) {
 // nine cards the player can see out of the deck (see bjValuesForCards).  `tableDecided` and
 // `tableHit` are the verdict of the table answer printed just before, for the comparison line.
 static void adviseBjCards(const Args& a, int n, int seat, int pat, int one, const std::vector<Card>& hand, const std::vector<Card>& board,
-                          bool tableDecided, bool tableHit) {
-    printf("\nWith the nine cards you can see taken out of the deck:\n");
+                          const std::vector<Card>& took, bool tableDecided, bool tableHit) {
+    const int known = 9 + (int)took.size();
+    printf("\nWith the %s cards you can see taken out of the deck:\n", known == 9 ? "nine" : known == 10 ? "ten" : known == 11 ? "eleven" : known == 12 ? "twelve" : "thirteen");
     BJPolicy pol;
     if (!pol.load(a.str("policy", "data/bj_policy.bin"))) {
         printf("  not measured: cannot load the hit/stand policy (data/bj_policy.bin, or --policy); the answer above stands.\n");
@@ -55,17 +56,20 @@ static void adviseBjCards(const Args& a, int n, int seat, int pat, int one, cons
     if (wanted < 1000) { printf("  not measured: --cards-deals must be at least 1000\n"); return; }
     BJCardsValues cv;
     const double t0 = nowSec();
-    bjValuesForCards(pol, n, seat - 1, pat, one, hand.data(), board.data(), wanted, 10 * wanted, (uint64_t)a.integer("seed", 1), threadArg(a), cv);
+    bjValuesForCards(pol, n, seat - 1, pat, one, hand.data(), board.data(), wanted, 10 * wanted, (uint64_t)a.integer("seed", 1), threadArg(a), cv,
+                     took.data(), (int)took.size());
     const BJActionCell& c = cv.cell;
     // What the two blackjack cards alone say about the first hit, for comparison.
-    int bust50 = 0;
+    int bustOwn = 0;
+    const int own = 2 + (int)took.size();
+    const SplitInfo sp = describeSplit(hand.data(), board.data());
     for (int r = 0; r < 13; r++) {
         BJState nx = cv.start;
         nx.add(r * 4);
         int left = 4;
-        const SplitInfo sp = describeSplit(hand.data(), board.data());
         for (int k = 0; k < 2; k++) left -= rankOf(sp.bjCards[k]) == r;
-        if (nx.total() > 21) bust50 += left;
+        for (Card t : took) left -= rankOf(t) == r;
+        if (nx.total() > 21) bustOwn += left;
     }
     if (c.n < 2000) {
         printf("  not measured: only %.0f of %llu deals matched what the players before you did, too few.  Check --pat and --one,\n"
@@ -74,10 +78,12 @@ static void adviseBjCards(const Args& a, int n, int seat, int pat, int one, cons
     }
     const double gap = c.gap(), se = c.gapSE();
     const bool decided = std::fabs(gap) >= 2 * se;
-    printf("  %s.  Hitting wins %.1f%% of the half, standing %.1f%%: %+.1f%% for hitting (+/- %.1f).\n",
-           !decided ? "TOO CLOSE TO CALL" : gap > 0 ? "HIT" : "STAND", 100 * c.evHit(), 100 * c.evStand(), 100 * gap, 100 * 2 * se);
-    printf("  %d of the 43 cards you cannot see bust you (%.1f%%); going by your two blackjack cards alone it would be %d of 50 (%.1f%%).\n",
-           cv.bustCards, 100.0 * cv.bustCards / 43, bust50, 100.0 * bust50 / 50);
+    printf("  %s.  %s wins %.1f%% of the half, standing %.1f%%: %+.1f%% for hitting (+/- %.1f).\n",
+           !decided ? "TOO CLOSE TO CALL" : gap > 0 ? "HIT" : "STAND", took.empty() ? "Hitting" : "Taking another card", 100 * c.evHit(), 100 * c.evStand(),
+           100 * gap, 100 * 2 * se);
+    printf("  %d of the %d cards you cannot see bust you (%.1f%%); going by your %s blackjack cards alone it would be %d of %d (%.1f%%).\n",
+           cv.bustCards, cv.unseen, 100.0 * cv.bustCards / cv.unseen, own == 2 ? "two" : own == 3 ? "three" : own == 4 ? "four" : "five", bustOwn, 52 - own,
+           100.0 * bustOwn / (52 - own));
     if (decided && tableDecided && (gap > 0) != tableHit)
         printf("  This is the opposite of the answer above.  Follow this one: it is the same measurement, but it knows which cards are gone.\n");
     else if (decided && tableDecided)
@@ -96,10 +102,17 @@ static void adviseBjCards(const Args& a, int n, int seat, int pat, int one, cons
 static int adviseBj(const Args& a, const Library* lib) {
     const int n = (int)a.integer("players", 3), seat = (int)a.integer("seat", 1), pat = (int)a.integer("pat", 0);
     const int one = a.has("one") ? (int)a.integer("one", 0) : -1;
-    const int drawn = (int)a.integer("drawn", 0);  // cards you have already taken
-    if (drawn < 0 || drawn >= BJ_MAX_HITS) { printf("--drawn is how many cards you have already taken: 0 to %d\n", BJ_MAX_HITS - 1); return 1; }
-    if (drawn > 0 && (a.has("hand") || a.has("board"))) {
-        printf("with --drawn, give your current --total (and --soft if an ace still counts as 11)\n");
+    int drawn = (int)a.integer("drawn", 0);  // cards you have already taken
+    std::vector<Card> took;                  // which cards, when the hand is given card by card
+    if (a.has("took")) {
+        if (!a.has("hand")) { printf("--took lists the cards you have taken and goes with --hand and --board; with --total use --drawn N\n"); return 1; }
+        if (!parseCards(a.str("took"), took) || took.empty()) { printf("--took needs the cards you have taken, e.g. --took 4c or --took 4c2d\n"); return 1; }
+        if (a.has("drawn") && drawn != (int)took.size()) { printf("--drawn %d does not match the %d card%s in --took\n", drawn, (int)took.size(), took.size() == 1 ? "" : "s"); return 1; }
+        drawn = (int)took.size();
+    }
+    if (drawn < 0 || drawn >= BJ_MAX_HITS) { printf("%s: 0 to %d\n", took.empty() ? "--drawn is how many cards you have already taken" : "--took holds the cards you have already taken", BJ_MAX_HITS - 1); return 1; }
+    if (drawn > 0 && took.empty() && (a.has("hand") || a.has("board"))) {
+        printf("with --hand, say which cards you took (--took 4c); or give your current --total with --drawn (and --soft if an ace still counts as 11)\n");
         return 1;
     }
     int total = (int)a.integer("total", 0);
@@ -115,6 +128,9 @@ static int adviseBj(const Args& a, const Library* lib) {
         for (Card h : hand)
             for (Card b : board)
                 if (h == b) { printf("%s is both in your hand and on the board\n", cardStr(h).c_str()); return 1; }
+        for (Card t : took)
+            for (int i = 0; i < 9; i++)
+                if (t == (i < 4 ? hand[(size_t)i] : board[(size_t)i - 4])) { printf("%s cannot be a card you took: it is in your hand or on the board\n", cardStr(t).c_str()); return 1; }
         initEval();
         const SplitInfo sp = describeSplit(hand.data(), board.data());
         total = sp.bj.total();
@@ -127,6 +143,22 @@ static int adviseBj(const Args& a, const Library* lib) {
         if (sp.tied)
             splitLines += "  Another two of your cards make the same PLO hand and would leave a different blackjack hand; this assumes\n"
                           "  you keep the better one (an open house-rule question, see the README).\n";
+        BJState now = sp.bj;
+        for (Card t : took) {
+            if (now.total() >= 21) { printf("%s  You had 21 before taking %s; check --took.\n", splitLines.c_str(), cardStr(t).c_str()); return 1; }
+            now.add(t);
+        }
+        if (!took.empty()) {
+            total = now.total();
+            soft = now.soft();
+            snprintf(line, sizeof line, "  You took %s: now %s%d.\n", cardsStr(took.data(), (int)took.size()).c_str(),
+                     total > 21 ? "bust on " : soft && total < 21 ? "soft " : total < 21 ? "hard " : "", total);
+            splitLines += line;
+        }
+        if (total > 21) {
+            printf("%s  You are bust.  Say \"stand\": nobody can tell, and if everyone else busts too the blackjack half is split.\n", splitLines.c_str());
+            return 0;
+        }
         if (total == 21) {
             printf("%s  STAND: you have 21, the best possible total.\n", splitLines.c_str());
             return 0;
@@ -235,7 +267,7 @@ static int adviseBj(const Args& a, const Library* lib) {
     if (anyHit && anyStand) printf("  It turns on how many cards the players who drew took (add --one N):\n%s", lines.c_str());
     printf("  source: %s\n", source.c_str());
     printf("  Assumes everyone else plays the solved chart and reached showdown with random hands.\n");
-    if (hand.size() == 4 && !a.has("no-cards")) adviseBjCards(a, n, seat, pat, one, hand, board, std::fabs(gap) >= 2 * se && !(anyHit && anyStand), gap > 0);
+    if (hand.size() == 4 && !a.has("no-cards")) adviseBjCards(a, n, seat, pat, one, hand, board, took, std::fabs(gap) >= 2 * se && !(anyHit && anyStand), gap > 0);
     if (!wantShowdown) return 0;
 
     // The same question at the showdowns solved betting strategies reach, where hands are not random.

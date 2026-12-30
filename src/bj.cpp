@@ -376,12 +376,14 @@ void bjMeasureDeal(const BJPolicy& pol, int n, const BJState* start, const Card*
 }
 
 bool bjValuesForCards(const BJPolicy& pol, int n, int seat, int pat, int one, const Card* hand4, const Card* board5,
-                      uint64_t wanted, uint64_t maxTries, uint64_t seed, int threads, BJCardsValues& out) {
+                      uint64_t wanted, uint64_t maxTries, uint64_t seed, int threads, BJCardsValues& out,
+                      const Card* took, int ntook) {
     out = BJCardsValues();
     if (n < 2 || n > BJ_MAX_PLAYERS || seat < 0 || seat >= n || pat < 0 || pat > seat || one > seat - pat) return false;
+    if (ntook < 0 || ntook >= BJ_MAX_HITS || (ntook > 0 && !took)) return false;
     uint64_t seen = 0;
-    for (int i = 0; i < 9; i++) {
-        const int c = i < 4 ? hand4[i] : board5[i - 4];
+    for (int i = 0; i < 9 + ntook; i++) {
+        const int c = i < 4 ? hand4[i] : i < 9 ? board5[i - 4] : took[i - 9];
         if (c > 51 || (seen >> c & 1)) return false;
         seen |= 1ULL << c;
     }
@@ -393,7 +395,13 @@ bool bjValuesForCards(const BJPolicy& pol, int n, int seat, int pat, int one, co
     makeTriples(board5, 5, river);
     BJState hero;
     splitHand(hand4, river, hero);
+    for (int i = 0; i < ntook; i++) {
+        if (hero.total() >= 21) return false;  // nobody takes a card on 21 or after busting
+        hero.add(took[i]);
+    }
+    if (hero.total() > 21) return false;  // bust: there is nothing left to decide
     out.start = hero;
+    out.unseen = nu;
     for (int i = 0; i < nu; i++) {
         BJState nx = hero;
         nx.add(unseen[i]);
@@ -430,18 +438,18 @@ bool bjValuesForCards(const BJPolicy& pol, int n, int seat, int pat, int one, co
             };
             memcpy(alt, finals, sizeof(int) * (size_t)seat);
             alt[seat] = hero.total();
-            const double vStand = finish(cursor, seenPat + 1, seenOne);
+            const double vStand = finish(cursor, seenPat + (ntook == 0), seenOne + (ntook == 1));
             BJState nx = hero;
             nx.add(d.stub[cursor]);
             acc.bustFirst += nx.total() > 21;
             int c2 = cursor + 1, p2 = seenPat, o2 = seenOne;
-            alt[seat] = playOneSeat(pol, false, d, seat, nx, 1, c2, p2, o2, rng);
+            alt[seat] = playOneSeat(pol, false, d, seat, nx, ntook + 1, c2, p2, o2, rng);
             const double vHit = finish(c2, p2, o2);
             acc.cell.n += 1;
             acc.cell.stand += vStand;
             acc.cell.hit += vHit;
             acc.cell.diff2 += (vHit - vStand) * (vHit - vStand);
-            acc.cell.polHit += pol.hitProb(BJPolicy::key(n, seat, seenPat, seenOne, 0, hero.soft(), hero.total()), hero.soft(), hero.total());
+            acc.cell.polHit += pol.hitProb(BJPolicy::key(n, seat, seenPat, seenOne, ntook, hero.soft(), hero.total()), hero.soft(), hero.total());
         }
     };
     if (threads == 1) {
