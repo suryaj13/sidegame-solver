@@ -14,6 +14,7 @@ int runSelfTest();
 int cmdSolve(const Args& a);
 int cmdQuery(const Args& a);
 int cmdCheck(const Args& a);
+int cmdRepack(const Args& a);
 int cmdAdvise(const Args& a);
 int cmdLibrary(const Args& a);
 }
@@ -39,6 +40,7 @@ static int usage() {
         "               [--out out/solve.bin]            (see README for all options)\n"
         "  sgs query    --solve out/solve.bin [--path \"\"] [--hand AsKsQdJd] [--turn 5c] [--river 2d]\n"
         "  sgs check    --solve out/solve.bin [--iters 4000000]            best-response check\n"
+        "  sgs repack   --solve old.bin --out new.bin                      rewrite a solve file in the packed format\n"
         "  sgs advise   --flop Th9h2c [--hand AhKhQsJs] [--path x/b50] ...  what do I do here? (library first, live otherwise)\n"
         "  sgs advise   --bj --players 4 --seat 2 --pat 1 --total 16        hit or stand?\n"
         "  sgs advise   --hand AhKhTsTd [--game plojack] [--players 4]       how good is this starting hand?\n"
@@ -276,6 +278,7 @@ int main(int argc, char** argv) {
     if (cmd == "solve") return cmdSolve(a);
     if (cmd == "query") return cmdQuery(a);
     if (cmd == "check") return cmdCheck(a);
+    if (cmd == "repack") return cmdRepack(a);
     if (cmd == "advise") return cmdAdvise(a);
     if (cmd == "library") return cmdLibrary(a);
     return usage();

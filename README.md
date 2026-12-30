@@ -139,7 +139,8 @@ Each check compares the fast code with something computed a second, slower way.
 | Hit/stand phase | Scripted decks: silent busts, one player at a time, cards in stub order |
 | PLO / blackjack card split | Brute force on 200,000 random rivers: the locked pair makes the best PLO hand and the blackjack hand is the other two cards; the split `sgs advise` prints agrees on all of them and on five hands worked out by hand |
 | Hit/stand charts | Measured stand and hit values at 3 players: no decided situation where the chart plays the worse action, and the same referee catches the rule of thumb; the same for decisions after taking a card |
-| Reference library | Manifest reader on good and broken input; every staleness rule; all 22,100 flops reduce to the 1,755 distinct ones under suit renaming; every shipped entry is usable; stored hit/stand values match a fresh measurement |
+| Reference library | Manifest reader on good and broken input; every staleness rule; all 22,100 flops reduce to the 1,755 distinct ones under suit renaming; every shipped entry is usable; every stored solve opens, passes its checksum and is the spot its manifest entry says; stored hit/stand values match a fresh measurement |
+| Solve files | 32-bit files read back exactly, 8-bit files within one step of 1/255 with rows still summing to one, packed files exactly as the 8-bit file; a file cut short, a file with a byte appended and a packed file with any one byte changed are all refused; the range coder on its own returns what was written |
 | Starting hands | 169 / 1,755 / 16,432 distinct two-, three- and four-card hands; aces rank first in hold'em at the known 85%; the table is identical on 1 and 2 threads |
 | Hand groups | Groups for T♠ 9♠ 2♦ are exactly the groups for T♥ 9♥ 2♣ with suits renamed, on flop, turn and river |
 | Betting tree | Chips conserved, folded players never act; default bet sizes by table size, and that `--bets` overrides them |
@@ -338,15 +339,33 @@ Nobody folds in these numbers, so they say how a hand does when the pot is check
 | `--iters` | 20000000 | deals to train on |
 | `--cache` | off | folder to keep hand buckets in (36 MB per flop and table size) |
 | `--threads` | all cores | worker threads (every `sgs` command takes this) |
-| `--float` | off | write the 32-bit file instead of the compact one |
+| `--float` | off | write the 32-bit file instead of the packed 8-bit one (`--bytes`: 8-bit, not packed) |
 
 Solve files store each probability in 8 bits (rows are rounded to steps of 1/255 and still sum to one) and
-each row's "how often seen" weight in 16 bits on a log scale. A three-handed PLO4 solve was 300,143 bytes
-that way instead of 919,208 in 32 bits, and the same 4M-deal solve of K♠ 8♦ 3♣ stored both ways and simulated
-for 40 million deals gave seat results within 0.003 antes of each other. Since 2026-12-29 rows that were never
-seen in training are left out as well (they read back as "every action equally often", which is all they ever
-said): the same 10M-deal six-handed PLO4 solve is 1,494,383 bytes instead of 2,014,886, and a 300k-deal
-three-handed split-game solve answered every `sgs query` identically from both files. Older files still load.
+each row's "how often seen" weight in 16 bits on a log scale, and leave out rows that were never seen in
+training (they read back as "every action equally often", which is all they ever said). Since 2026-12-30 that
+content is also packed: an adaptive range coder (`src/rangecoder.h`, no outside library) predicts each number
+from the ones around it, for example a row's probabilities from the row of the next-weaker hand group. The
+packed file carries its own length and a checksum, so a damaged file is refused instead of misread. Sizes of
+the same K♠ 8♦ 3♣ solves, unpacked and packed:
+
+| Solve | 8-bit file | Packed (default) | gzip -9 of the 8-bit file, for comparison |
+|---|---|---|---|
+| PLO4, 3 players, 20M deals | 300,143 | 108,210 | 154,576 |
+| PLO + blackjack, 3 players, 20M deals | 913,988 | 279,120 | 410,669 |
+| PLO4, 6 players, 40M deals | 1,488,539 | 354,305 | 537,930 |
+| PLO + blackjack, 6 players, 40M deals | 3,199,820 | 570,339 | 865,256 |
+
+Rounding to 8 bits was checked on 2026-12-29: a three-handed PLO4 solve was 300,143 bytes that way instead of
+919,208 in 32 bits, and the same 4M-deal solve of K♠ 8♦ 3♣ stored both ways and simulated for 40 million deals
+gave seat results within 0.003 antes of each other. Packing changes nothing further: it is lossless.
+
+`sgs repack --solve old.bin --out new.bin` rewrites any older file and refuses unless the strategy reads back
+identical; `--bytes` on `solve` or `repack` writes the unpacked 8-bit file and `--float` on `solve` the 32-bit
+one. All of them load. The 34 solves in `library/solves/` were repacked this way (41,673,443 bytes down to
+9,430,740), and the viewer data and five `sgs query` answers per solve were dumped before and after: no
+difference in any of the 34. Re-running the stored command for K♠ 8♦ 3♣ three-handed PLO4 (20M deals, one
+thread, seed 1) with today's build wrote the repacked library file byte for byte.
 
 Speed on a 2-core machine: about 220,000 deals per second 3-handed, 160,000 4-handed, 100,000 6-handed with
 two bet sizes; six-handed with the default single bet size, 10 million deals took 43 to 44 seconds (about
@@ -466,6 +485,7 @@ src/bj.*            blackjack rules and hit/stand solver
 src/abstraction.*   hand buckets for one flop
 src/tree.*          pot-limit betting tree
 src/solver.*        MCCFR, simulation, files, reports
+src/rangecoder.h    adaptive range coder behind the packed solve files
 src/solve_cmd.cpp   solve / query / check commands
 src/handrank.*      starting-hand classes and rankings
 src/library.*       reference library: manifest, staleness, suit-relabelled lookup

@@ -43,7 +43,8 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
   - four-handed and up: a four-handed solve takes 60M deals; not started
 - [x] Smaller solve files: 8-bit probabilities and 16-bit log-scale row weights, about a third of the 32-bit size
   - also leaves out rows never seen in training (2026-12-29)
-- [ ] Library size: `library/` is 45 MB after the five- and six-handed solves, and each further six-handed flop adds about 4.8 MB for the two games. Before adding more, either compress the solve files (a 10M-deal six-handed file gzips from 2.0 MB to 0.58 MB) or move solves out of git (release assets fetched by `tools/build_library.py`)
+- [x] Library size: solve files are packed with a built-in range coder (2026-12-30). `library/` went from 45.0 MB to 12.7 MB with every strategy unchanged; a six-handed flop now adds about 0.9 MB for the two games instead of 4.8 MB
+  - when it grows past what git should hold again: move solves to release assets fetched by `tools/build_library.py`
 - [ ] PLO4 and pineapple equity and hand-strength tables, starting-hand rankings per game
   - done: starting-hand rankings (`sgs rank-hands`) for PLO4 and the split game, 3 and 6 players
   - not done: pineapple (waiting on the discard rule), per-flop hand-strength tables

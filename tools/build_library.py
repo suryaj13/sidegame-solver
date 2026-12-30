@@ -5,6 +5,7 @@
     python3 tools/build_library.py --list       # show the plan and the state of each entry
     python3 tools/build_library.py --only ks8   # only entries whose id contains this text
     python3 tools/build_library.py --force      # rebuild even entries that are still valid
+    python3 tools/build_library.py --repack     # rewrite stored solves in the packed file format
 
 Every entry is produced by one fixed `sgs` command (fixed seed and thread count), so rebuilding an
 entry from the same code gives the same file byte for byte.  Betting solves are trained on ONE
@@ -273,17 +274,55 @@ def write_manifest(entries, rules):
         f.write("\n")
 
 
+def repack(old, rules):
+    """Rewrites every library solve that is not yet in the packed format (SGSOLV5), in place.
+
+    `sgs repack` reads the old file, writes the new one, reads it back and refuses unless every
+    row seen in training is identical, so the strategy, its accuracy figures and the command
+    that built it all stay as recorded; only the file's size and hash change.
+    """
+    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip() or "unknown"
+    before = after = count = 0
+    for e in old.values():
+        path = lib_path(e["file"])
+        if e["kind"] != "solve" or not e["file"].startswith("solves/") or not os.path.exists(path):
+            continue
+        if open(path, "rb").read(8) == b"SGSOLV5\0":
+            continue
+        if file_hash(path) != e["hash"]:
+            sys.exit("%s does not have its recorded hash; rebuild it instead of repacking" % e["file"])
+        tmp = path + ".repack"
+        out = run(["./sgs", "repack", "--solve", path, "--out", tmp])
+        if "identical strategy" not in out:
+            os.remove(tmp)
+            sys.exit("repack of %s did not confirm an identical strategy:\n%s" % (e["file"], out))
+        before += os.path.getsize(path)
+        os.replace(tmp, path)
+        after += os.path.getsize(path)
+        count += 1
+        e["container"] = ("packed (SGSOLV5); rewritten %s at %s from the 8-bit file of %d bytes (hash %s) with `sgs repack`, "
+                          "which confirmed an identical strategy" % (datetime.date.today().isoformat(), commit, e["bytes"], e["hash"]))
+        e["bytes"], e["hash"] = os.path.getsize(path), file_hash(path)
+        write_manifest(list(old.values()), rules)
+    print("repacked %d solves: %d -> %d bytes" % (count, before, after))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--only", default="")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--repack", action="store_true", help="rewrite stored solves in the packed format, keeping their records")
     ap.add_argument("--jobs", type=int, default=2, help="betting solves to run side by side (each uses one thread)")
     args = ap.parse_args()
     rules, algos = versions()
     os.makedirs(LIB, exist_ok=True)
     mpath = os.path.join(LIB, "manifest.json")
     old = {e["id"]: e for e in json.load(open(mpath))["entries"]} if os.path.exists(mpath) else {}
+    if args.repack:
+        if not os.path.exists(SGS):
+            sys.exit("build ./sgs first (make)")
+        return repack(old, rules)
     todo, keep = [], []
     for spec in plan():
         why = valid(old.get(spec["id"]), spec, rules, algos)

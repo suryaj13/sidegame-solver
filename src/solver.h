@@ -75,6 +75,9 @@ public:
     // Sets the engine up for a toy game instead of a real flop: same tree builder, trainer, simulator
     // and tables, but deals are drawn from the list.  Returns false with a message on bad input.
     bool initToy(const ToyGame& g, std::string* err);
+    // Only the betting tree and the table sizes, without hand buckets or the hit/stand policy:
+    // enough to read, compare and rewrite solve files, not to train or to look hands up.
+    bool initShape(const SolveSpec& s, std::string* err);
     std::vector<ToyDeal> toyDeals;  // empty for a real game
     std::vector<double> toyCdf;
 
@@ -93,10 +96,19 @@ public:
     void simulate(const std::vector<float>* const* seatProb, const bool* purify, uint64_t iters, uint64_t seed,
                   double* ev, int threads = 1) const;
 
-    // compact = true writes 16-bit log-scale row weights and 8-bit probabilities (each row rounded
-    // to steps of 1/255 that still sum to one), leaving out rows that were never seen in training:
-    // those read back as "every action equally often".  load() also reads the two older formats.
-    bool save(const Strategy& st, const std::string& path, bool compact = true) const;
+    // Three file formats, all of which load():
+    //   SOLVE_FLOAT32  every probability and row weight as a 32-bit float;
+    //   SOLVE_BYTES    16-bit log-scale row weights and 8-bit probabilities (each row rounded to
+    //                  steps of 1/255 that still sum to one), leaving out rows that were never
+    //                  seen in training: those read back as "every action equally often";
+    //   SOLVE_PACKED   exactly the SOLVE_BYTES content, squeezed through an adaptive range coder
+    //                  and protected by a length and a checksum (the default; about a third of
+    //                  the SOLVE_BYTES size on the shipped library).
+    // load() also reads the older 8-bit format that kept unseen rows.
+    enum SolveFormat { SOLVE_FLOAT32, SOLVE_BYTES, SOLVE_PACKED };
+    bool save(const Strategy& st, const std::string& path, SolveFormat format = SOLVE_PACKED) const;
+    // "float32", "bytes", "packed", or "" if the file is not a solve file.
+    static std::string fileFormat(const std::string& path);
     static bool loadSpec(const std::string& path, SolveSpec& spec);
     bool load(Strategy& st, const std::string& path) const;
 

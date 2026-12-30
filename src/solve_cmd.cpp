@@ -72,8 +72,9 @@ int cmdSolve(const Args& a) {
     });
     printf("solved %llu deals in %.2fs\n", (unsigned long long)iters, nowSec() - t0);
     Strategy st = e.finish(t, iters);
-    // --float keeps the old 32-bit file; the default 8-bit file is about a third of the size.
-    if (!e.save(st, out, !a.has("float"))) { printf("cannot write %s\n", out.c_str()); return 1; }
+    // --float keeps the 32-bit file and --bytes the unpacked 8-bit one; the default is 8-bit and packed.
+    const Engine::SolveFormat fmt = a.has("float") ? Engine::SOLVE_FLOAT32 : a.has("bytes") ? Engine::SOLVE_BYTES : Engine::SOLVE_PACKED;
+    if (!e.save(st, out, fmt)) { printf("cannot write %s\n", out.c_str()); return 1; }
     printf("saved %s\n\n", out.c_str());
     printf("%s", e.describeNode(st, 0, {}, -1, -1).c_str());
     if (a.has("json")) {
@@ -117,6 +118,62 @@ int cmdQuery(const Args& a) {
            e.spec.tree.describe().c_str(), (unsigned long long)st.iterations);
     printf("%s", e.describeNode(st, node, hand, tc.empty() ? -1 : tc[0], rc.empty() ? -1 : rc[0]).c_str());
     return 0;
+}
+
+// Rewrites a solve file in the packed format and proves the strategy did not change.
+int cmdRepack(const Args& a) {
+    const std::string in = a.str("solve", ""), out = a.str("out", "");
+    if (in.empty() || out.empty()) { printf("usage: sgs repack --solve old.bin --out new.bin  [--bytes for the unpacked 8-bit format]\n"); return 1; }
+    if (in == out) { printf("--out must be a different file from --solve (move it into place afterwards)\n"); return 1; }
+    const std::string was = Engine::fileFormat(in);
+    SolveSpec spec;
+    if (was.empty() || !Engine::loadSpec(in, spec)) { printf("cannot read %s as a solve file\n", in.c_str()); return 1; }
+    Engine e;
+    std::string err;
+    if (!e.initShape(spec, &err)) { printf("error: %s\n", err.c_str()); return 1; }
+    Strategy st, back;
+    if (!e.load(st, in)) { printf("%s is damaged or does not match this build\n", in.c_str()); return 1; }
+    if (!e.save(st, out, a.has("bytes") ? Engine::SOLVE_BYTES : Engine::SOLVE_PACKED)) { printf("cannot write %s\n", out.c_str()); return 1; }
+    if (!e.load(back, out)) { printf("error: %s does not read back\n", out.c_str()); return 1; }
+    // Rows seen in training must come back exactly.  A row never seen carries no information: it
+    // reads back as an even split, which the oldest 8-bit files stored rounded to steps of 1/255.
+    double worst = 0, worstUnseen = 0;
+    uint64_t unseen = 0;
+    const bool fromFloat = was == "float32";  // 32-bit input is rounded: weights to 0.1%, probabilities to 1/255
+    bool same = back.iterations == st.iterations && back.prob.size() == st.prob.size() && back.rowWeight.size() == st.rowWeight.size();
+    for (size_t i = 0; same && i < st.rowWeight.size(); i++) {
+        const float x = st.rowWeight[i], y = back.rowWeight[i];
+        same = fromFloat ? (x > 0) == (y > 0) && (x <= 0 || std::fabs((double)y / x - 1) < 1e-3) : x == y;
+    }
+    for (size_t i = 0; same && i < e.tree.nodes.size(); i++) {
+        const Node& nd = e.tree.nodes[i];
+        if (nd.type != DECISION) continue;
+        for (int b = 0; b < e.nb[nd.street]; b++) {
+            const bool seen = st.rowWeight[e.rowBase[i] + b] != 0;
+            unseen += !seen;
+            for (int k = 0; k < nd.nact; k++) {
+                const uint64_t at = nd.offset + (uint64_t)b * nd.nact + k;
+                const double d = std::fabs((double)st.prob[at] - (double)back.prob[at]);
+                if (seen) worst = std::max(worst, d);
+                else worstUnseen = std::max(worstUnseen, std::max(d, std::fabs((double)back.prob[at] - (double)(1.f / nd.nact))));
+            }
+        }
+    }
+    auto size = [](const std::string& p) { std::ifstream f(p, std::ios::binary | std::ios::ate); return (long long)f.tellg(); };
+    printf("%s (%s, %lld bytes) -> %s (%s, %lld bytes)\n", in.c_str(), was.c_str(), size(in), out.c_str(),
+           Engine::fileFormat(out).c_str(), size(out));
+    if (fromFloat && same && worst <= 1.0 / 255 + 1e-6) {
+        printf("rounded to 8 bits: the largest change in any probability is %.5f (one step is %.5f); row weights within 0.1%%\n", worst, 1.0 / 255);
+        return 0;
+    }
+    if (!fromFloat && same && worst == 0 && worstUnseen <= 1.0 / 255 + 1e-6) {
+        printf("identical strategy: every row seen in training reads back the same, weights included");
+        if (worstUnseen > 0) printf("; the %llu rows never seen were stored rounded and are now an exact even split", (unsigned long long)unseen);
+        printf("\n");
+        return 0;
+    }
+    printf("error: the strategy changed (largest difference %.5f); %s should not be used\n", std::max(worst, worstUnseen), out.c_str());
+    return 1;
 }
 
 // Best-response check: freeze everyone, let one seat re-learn against them, and see what it gains.
