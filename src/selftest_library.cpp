@@ -137,6 +137,44 @@ static void testShippedLibrary() {
     }
     LCHECK(stale == 0, "%d of %zu library entries are stale: rebuild with tools/build_library.py", stale, lib.entries.size());
 
+    // Every stored solve must actually open: the file's own header has to describe the spot the
+    // manifest says it is, the data has to decode (the packed format checks a length and a
+    // checksum), and every row has to be a probability distribution.
+    int solves = 0, packed = 0;
+    for (const LibEntry& e : lib.entries) {
+        if (e.kind != "solve") continue;
+        SolveSpec spec;
+        Engine eng;
+        Strategy st;
+        std::string why;
+        const bool opened = Engine::loadSpec(lib.path(e), spec) && eng.initShape(spec, &why) && eng.load(st, lib.path(e));
+        LCHECK(opened, "library solve %s does not load", e.id.c_str());
+        if (!opened) continue;
+        solves++;
+        packed += Engine::fileFormat(lib.path(e)) == "packed";
+        std::vector<Card> flop;
+        LCHECK(e.params.text("game") == (spec.game == PLOJACK ? "plojack" : "plo4") && (int)e.params.number("players", 0) == spec.tree.players &&
+               parseCards(e.params.text("flop"), flop) && flop.size() == 3 && flop[0] == spec.flop[0] && flop[1] == spec.flop[1] &&
+               flop[2] == spec.flop[2] && (uint64_t)e.params.number("deals", 0) == st.iterations &&
+               std::fabs(e.params.number("stack", 0) - spec.tree.stack) < 1e-9,
+               "library solve %s: the manifest and the file header describe different spots", e.id.c_str());
+        double worstSum = 0;
+        uint64_t seen = 0;
+        for (size_t i = 0; i < eng.tree.nodes.size(); i++) {
+            const Node& nd = eng.tree.nodes[i];
+            if (nd.type != DECISION) continue;
+            for (int b = 0; b < eng.nb[nd.street]; b++) {
+                double sum = 0;
+                for (int a = 0; a < nd.nact; a++) sum += st.prob[nd.offset + (uint64_t)b * nd.nact + a];
+                worstSum = std::max(worstSum, std::fabs(sum - 1));
+                seen += st.rowWeight[eng.rowBase[i] + b] > 0;
+            }
+        }
+        LCHECK(worstSum < 1e-5 && seen > 0 && st.rowWeight[0] > 0, "library solve %s: rows do not sum to one or nothing was seen", e.id.c_str());
+    }
+    LCHECK(solves >= 37, "only %d library solves opened", solves);
+    printf("    %d stored solves open and match their manifest entries (%d in the packed format)\n", solves, packed);
+
     SolveSpec want;
     std::vector<Card> f;
     parseCards("Ts9s2d", f);

@@ -7,6 +7,7 @@
 #include "bj.h"
 #include "equity.h"
 #include "solver.h"
+#include "rangecoder.h"
 #include <cstdio>
 #include <cmath>
 #include <set>
@@ -419,8 +420,8 @@ static void testSolverShowdown() {
         }
         const std::string base = "/tmp/sgs-selftest-" + std::to_string((long)getpid());
         Strategy f32, u8;
-        RCHECK(e.save(st, base + ".f32", false) && e.load(f32, base + ".f32"), "32-bit solve file round trip");
-        RCHECK(e.save(st, base + ".u8", true) && e.load(u8, base + ".u8"), "8-bit solve file round trip");
+        RCHECK(e.save(st, base + ".f32", Engine::SOLVE_FLOAT32) && e.load(f32, base + ".f32"), "32-bit solve file round trip");
+        RCHECK(e.save(st, base + ".u8", Engine::SOLVE_BYTES) && e.load(u8, base + ".u8"), "8-bit solve file round trip");
         RCHECK(!e.save(st, "/nonexistent-folder/x.bin"), "saving to a missing folder must fail");
         double worst8 = 0, worstSum = 0;
         bool unseenEven = true;
@@ -468,6 +469,73 @@ static void testSolverShowdown() {
             writeBytes(bytes.size(), true);
             RCHECK(!e.load(bad, base + ".bad"), "a solve file with a stray byte at the end must not load");
             unlink((base + ".bad").c_str());
+        }
+        {
+            // The packed format holds exactly what the 8-bit format holds: both must read back
+            // the same, number for number.  Any damage must be refused: a file cut short, a
+            // file with something appended, and a single changed byte anywhere in the data.
+            Strategy pk;
+            RCHECK(e.save(st, base + ".pk") && e.load(pk, base + ".pk"), "packed solve file round trip");
+            RCHECK(Engine::fileFormat(base + ".pk") == "packed" && Engine::fileFormat(base + ".u8") == "bytes" &&
+                   Engine::fileFormat(base + ".f32") == "float32" && Engine::fileFormat(base + ".missing") == "",
+                   "solve file format names");
+            RCHECK(pk.prob == u8.prob && pk.rowWeight == u8.rowWeight && pk.iterations == 123,
+                   "the packed file must read back exactly as the 8-bit file does");
+            FILE* f = fopen((base + ".pk").c_str(), "rb");
+            std::vector<uint8_t> bytes;
+            for (int c; f && (c = fgetc(f)) != EOF;) bytes.push_back((uint8_t)c);
+            if (f) fclose(f);
+            auto writeBytes = [&](const std::vector<uint8_t>& v) {
+                FILE* g = fopen((base + ".bad").c_str(), "wb");
+                if (!g) return;
+                fwrite(v.data(), 1, v.size(), g);
+                fclose(g);
+            };
+            Strategy bad;
+            std::vector<uint8_t> v(bytes.begin(), bytes.end() - (bytes.empty() ? 0 : 1));
+            writeBytes(v);
+            RCHECK(bytes.size() > 300 && !e.load(bad, base + ".bad"), "a packed file cut short by one byte must not load");
+            v = bytes;
+            v.push_back(0);
+            writeBytes(v);
+            RCHECK(!e.load(bad, base + ".bad"), "a packed file with a stray byte at the end must not load");
+            int accepted = 0, tried = 0;
+            for (size_t at = 200; at < bytes.size(); at += std::max<size_t>(1, bytes.size() / 64)) {  // past the spot header
+                v = bytes;
+                v[at] ^= (uint8_t)(1 + rng.below(255));
+                writeBytes(v);
+                tried++;
+                accepted += e.load(bad, base + ".bad");
+            }
+            RCHECK(tried >= 60 && accepted == 0, "a packed file with one changed byte must not load (%d of %d did)", accepted, tried);
+            unlink((base + ".bad").c_str());
+            unlink((base + ".pk").c_str());
+        }
+        {
+            // The coder underneath, on its own: bits that are mostly 0, mostly 1 and coin flips,
+            // plus whole bytes, must come back as written, and the decoder must use every byte.
+            for (int trial = 0; trial < 20; trial++) {
+                const int nsym = 1 + (int)rng.below(5000);
+                std::vector<int> bit((size_t)nsym), ctx((size_t)nsym), byt((size_t)nsym);
+                const double skew[3] = {0.02, 0.5, 0.97};
+                for (int i = 0; i < nsym; i++) {
+                    ctx[i] = (int)rng.below(3);
+                    bit[i] = rng.uniform() < skew[ctx[i]];
+                    byt[i] = rng.below(4) ? 255 : (int)rng.below(256);
+                }
+                RangeEncoder enc;
+                uint16_t p[3] = {RC_PROB_INIT, RC_PROB_INIT, RC_PROB_INIT};
+                std::vector<uint16_t> tree(256, RC_PROB_INIT);
+                for (int i = 0; i < nsym; i++) { enc.bit(p[ctx[i]], bit[i]); enc.byte(tree.data(), byt[i]); }
+                enc.finish();
+                RangeDecoder dec(enc.out.data(), enc.out.size());
+                uint16_t dp[3] = {RC_PROB_INIT, RC_PROB_INIT, RC_PROB_INIT};
+                std::vector<uint16_t> dtree(256, RC_PROB_INIT);
+                bool same = true;
+                for (int i = 0; i < nsym; i++) same = same && dec.bit(dp[ctx[i]]) == bit[i] && dec.byte(dtree.data()) == byt[i];
+                RCHECK(same && !dec.overrun() && dec.atEnd(), "range coder round trip, %d symbols", nsym);
+                RCHECK(enc.out.size() < (size_t)nsym * 9 / 8 + 16, "range coder output is %zu bytes for %d bits and %d bytes", enc.out.size(), nsym, nsym);
+            }
         }
         RCHECK(u8.prob.size() == st.prob.size() && worst8 <= 1.0 / 255 + 1e-6 && worstSum < 1e-5,
                "8-bit file: worst error %.5f (limit %.5f), worst row sum error %.2g", worst8, 1.0 / 255, worstSum);
