@@ -2499,32 +2499,500 @@
    "code_commit": "3a603e7"
   },
   {
+   "id": "plo4-3p-AsKd6c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plo4, 3 players, flop AsKd6c (rainbow, ace-king high)",
+   "file": "solves/plo4-3p-AsKd6c.bin",
+   "bytes": 109347,
+   "hash": "fnv1a64:391391101e904b60",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plo4 --flop AsKd6c --players 3 --bets 50,100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plo4-3p-AsKd6c.bin",
+   "params": {
+    "game": "plo4",
+    "flop": "AsKd6c",
+    "players": 3,
+    "stack": 20,
+    "bets": "50,100",
+    "raises": 1,
+    "deals": 20000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.02,
+    "max_gain_pct_of_starting_pot": 0.7,
+    "ev_by_seat_antes": [
+     "-0.109",
+     "-0.025",
+     "+0.134"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {},
+   "date": "2026-12-30",
+   "code_commit": "936c29b"
+  },
+  {
+   "id": "plojack-3p-AsKd6c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plojack, 3 players, flop AsKd6c (rainbow, ace-king high)",
+   "file": "solves/plojack-3p-AsKd6c.bin",
+   "bytes": 260590,
+   "hash": "fnv1a64:e082b08eb7b67a6f",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plojack --flop AsKd6c --players 3 --bets 50,100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plojack-3p-AsKd6c.bin",
+   "params": {
+    "game": "plojack",
+    "flop": "AsKd6c",
+    "players": 3,
+    "stack": 20,
+    "bets": "50,100",
+    "raises": 1,
+    "deals": 20000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.01,
+    "max_gain_pct_of_starting_pot": 0.3,
+    "ev_by_seat_antes": [
+     "-0.095",
+     "-0.001",
+     "+0.095"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
+   },
+   "date": "2026-12-30",
+   "code_commit": "936c29b"
+  },
+  {
+   "id": "plo4-3p-KhQh5c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plo4, 3 players, flop KhQh5c (two-tone, two broadway cards)",
+   "file": "solves/plo4-3p-KhQh5c.bin",
+   "bytes": 111012,
+   "hash": "fnv1a64:23f55d554a0490cd",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plo4 --flop KhQh5c --players 3 --bets 50,100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plo4-3p-KhQh5c.bin",
+   "params": {
+    "game": "plo4",
+    "flop": "KhQh5c",
+    "players": 3,
+    "stack": 20,
+    "bets": "50,100",
+    "raises": 1,
+    "deals": 20000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.019,
+    "max_gain_pct_of_starting_pot": 0.6,
+    "ev_by_seat_antes": [
+     "-0.116",
+     "-0.029",
+     "+0.145"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {},
+   "date": "2026-12-30",
+   "code_commit": "936c29b"
+  },
+  {
+   "id": "plojack-3p-KhQh5c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plojack, 3 players, flop KhQh5c (two-tone, two broadway cards)",
+   "file": "solves/plojack-3p-KhQh5c.bin",
+   "bytes": 264289,
+   "hash": "fnv1a64:ed501eebccd14556",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plojack --flop KhQh5c --players 3 --bets 50,100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plojack-3p-KhQh5c.bin",
+   "params": {
+    "game": "plojack",
+    "flop": "KhQh5c",
+    "players": 3,
+    "stack": 20,
+    "bets": "50,100",
+    "raises": 1,
+    "deals": 20000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.006,
+    "max_gain_pct_of_starting_pot": 0.2,
+    "ev_by_seat_antes": [
+     "-0.090",
+     "-0.009",
+     "+0.099"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
+   },
+   "date": "2026-12-30",
+   "code_commit": "936c29b"
+  },
+  {
+   "id": "plo4-3p-7s5d2c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plo4, 3 players, flop 7s5d2c (rainbow, low)",
+   "file": "solves/plo4-3p-7s5d2c.bin",
+   "bytes": 113440,
+   "hash": "fnv1a64:f65098eb78784168",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plo4 --flop 7s5d2c --players 3 --bets 50,100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plo4-3p-7s5d2c.bin",
+   "params": {
+    "game": "plo4",
+    "flop": "7s5d2c",
+    "players": 3,
+    "stack": 20,
+    "bets": "50,100",
+    "raises": 1,
+    "deals": 20000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.017,
+    "max_gain_pct_of_starting_pot": 0.6,
+    "ev_by_seat_antes": [
+     "-0.130",
+     "-0.031",
+     "+0.161"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {},
+   "date": "2026-12-30",
+   "code_commit": "936c29b"
+  },
+  {
+   "id": "plojack-3p-7s5d2c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plojack, 3 players, flop 7s5d2c (rainbow, low)",
+   "file": "solves/plojack-3p-7s5d2c.bin",
+   "bytes": 275252,
+   "hash": "fnv1a64:039e977fb0ba7f7c",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plojack --flop 7s5d2c --players 3 --bets 50,100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plojack-3p-7s5d2c.bin",
+   "params": {
+    "game": "plojack",
+    "flop": "7s5d2c",
+    "players": 3,
+    "stack": 20,
+    "bets": "50,100",
+    "raises": 1,
+    "deals": 20000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.005,
+    "max_gain_pct_of_starting_pot": 0.2,
+    "ev_by_seat_antes": [
+     "-0.074",
+     "+0.022",
+     "+0.052"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
+   },
+   "date": "2026-12-30",
+   "code_commit": "936c29b"
+  },
+  {
+   "id": "plo4-3p-QsJdTc",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plo4, 3 players, flop QsJdTc (rainbow, three to a straight)",
+   "file": "solves/plo4-3p-QsJdTc.bin",
+   "bytes": 104451,
+   "hash": "fnv1a64:e6bca7b660cf22df",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plo4 --flop QsJdTc --players 3 --bets 50,100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plo4-3p-QsJdTc.bin",
+   "params": {
+    "game": "plo4",
+    "flop": "QsJdTc",
+    "players": 3,
+    "stack": 20,
+    "bets": "50,100",
+    "raises": 1,
+    "deals": 20000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.016,
+    "max_gain_pct_of_starting_pot": 0.5,
+    "ev_by_seat_antes": [
+     "-0.093",
+     "-0.011",
+     "+0.103"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {},
+   "date": "2026-12-30",
+   "code_commit": "936c29b"
+  },
+  {
+   "id": "plojack-3p-QsJdTc",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plojack, 3 players, flop QsJdTc (rainbow, three to a straight)",
+   "file": "solves/plojack-3p-QsJdTc.bin",
+   "bytes": 253785,
+   "hash": "fnv1a64:1e12c6365c8a07ed",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plojack --flop QsJdTc --players 3 --bets 50,100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plojack-3p-QsJdTc.bin",
+   "params": {
+    "game": "plojack",
+    "flop": "QsJdTc",
+    "players": 3,
+    "stack": 20,
+    "bets": "50,100",
+    "raises": 1,
+    "deals": 20000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.006,
+    "max_gain_pct_of_starting_pot": 0.2,
+    "ev_by_seat_antes": [
+     "-0.088",
+     "-0.002",
+     "+0.090"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
+   },
+   "date": "2026-12-30",
+   "code_commit": "936c29b"
+  },
+  {
+   "id": "plo4-3p-6h5h4c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plo4, 3 players, flop 6h5h4c (two-tone, low and connected)",
+   "file": "solves/plo4-3p-6h5h4c.bin",
+   "bytes": 110348,
+   "hash": "fnv1a64:229a119727aefc57",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plo4 --flop 6h5h4c --players 3 --bets 50,100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plo4-3p-6h5h4c.bin",
+   "params": {
+    "game": "plo4",
+    "flop": "6h5h4c",
+    "players": 3,
+    "stack": 20,
+    "bets": "50,100",
+    "raises": 1,
+    "deals": 20000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.017,
+    "max_gain_pct_of_starting_pot": 0.6,
+    "ev_by_seat_antes": [
+     "-0.106",
+     "-0.019",
+     "+0.125"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {},
+   "date": "2026-12-30",
+   "code_commit": "936c29b"
+  },
+  {
+   "id": "plojack-3p-6h5h4c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plojack, 3 players, flop 6h5h4c (two-tone, low and connected)",
+   "file": "solves/plojack-3p-6h5h4c.bin",
+   "bytes": 272309,
+   "hash": "fnv1a64:bc43f6d253ed9c5d",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plojack --flop 6h5h4c --players 3 --bets 50,100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plojack-3p-6h5h4c.bin",
+   "params": {
+    "game": "plojack",
+    "flop": "6h5h4c",
+    "players": 3,
+    "stack": 20,
+    "bets": "50,100",
+    "raises": 1,
+    "deals": 20000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.007,
+    "max_gain_pct_of_starting_pot": 0.2,
+    "ev_by_seat_antes": [
+     "-0.106",
+     "+0.003",
+     "+0.103"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
+   },
+   "date": "2026-12-30",
+   "code_commit": "936c29b"
+  },
+  {
+   "id": "plo4-3p-8s8d3c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plo4, 3 players, flop 8s8d3c (paired, rainbow)",
+   "file": "solves/plo4-3p-8s8d3c.bin",
+   "bytes": 95275,
+   "hash": "fnv1a64:19748f1495692d00",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plo4 --flop 8s8d3c --players 3 --bets 50,100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plo4-3p-8s8d3c.bin",
+   "params": {
+    "game": "plo4",
+    "flop": "8s8d3c",
+    "players": 3,
+    "stack": 20,
+    "bets": "50,100",
+    "raises": 1,
+    "deals": 20000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.014,
+    "max_gain_pct_of_starting_pot": 0.5,
+    "ev_by_seat_antes": [
+     "-0.085",
+     "-0.009",
+     "+0.093"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {},
+   "date": "2026-12-30",
+   "code_commit": "936c29b"
+  },
+  {
+   "id": "plojack-3p-8s8d3c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plojack, 3 players, flop 8s8d3c (paired, rainbow)",
+   "file": "solves/plojack-3p-8s8d3c.bin",
+   "bytes": 244560,
+   "hash": "fnv1a64:b913f6dcf3e7d460",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plojack --flop 8s8d3c --players 3 --bets 50,100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plojack-3p-8s8d3c.bin",
+   "params": {
+    "game": "plojack",
+    "flop": "8s8d3c",
+    "players": 3,
+    "stack": 20,
+    "bets": "50,100",
+    "raises": 1,
+    "deals": 20000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.005,
+    "max_gain_pct_of_starting_pot": 0.2,
+    "ev_by_seat_antes": [
+     "-0.091",
+     "-0.005",
+     "+0.097"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
+   },
+   "date": "2026-12-30",
+   "code_commit": "936c29b"
+  },
+  {
    "id": "bj-showdown-3p",
    "kind": "bj-ev-showdown",
    "what": "Measured value of hitting vs standing at the showdowns the solved betting strategies reach, 3 players dealt in, by whether anyone bet and how many players are left",
    "file": "bj_showdown_3p.tsv",
-   "bytes": 39625,
-   "hash": "fnv1a64:493a2bc17fc3fe76",
+   "bytes": 39807,
+   "hash": "fnv1a64:1b42958d6d520951",
    "rules_version": "house-1",
    "algo_version": "bj-showdown-1",
-   "generated_by": "./sgs bj-ev --solve out/plojack_3way.bin,library/solves/plojack-3p-Ks8d3c.bin,library/solves/plojack-3p-As7d4d.bin,library/solves/plojack-3p-9s8d6c.bin,library/solves/plojack-3p-Qh7h7c.bin,library/solves/plojack-3p-Jh8h4h.bin --iters 20000000 --seed 1 --threads 2 --tsv library/bj_showdown_3p.tsv",
+   "generated_by": "./sgs bj-ev --solve out/plojack_3way.bin,library/solves/plojack-3p-Ks8d3c.bin,library/solves/plojack-3p-As7d4d.bin,library/solves/plojack-3p-9s8d6c.bin,library/solves/plojack-3p-Qh7h7c.bin,library/solves/plojack-3p-Jh8h4h.bin,library/solves/plojack-3p-AsKd6c.bin,library/solves/plojack-3p-KhQh5c.bin,library/solves/plojack-3p-7s5d2c.bin,library/solves/plojack-3p-QsJdTc.bin,library/solves/plojack-3p-6h5h4c.bin,library/solves/plojack-3p-8s8d3c.bin --iters 20000000 --seed 1 --threads 2 --tsv library/bj_showdown_3p.tsv",
    "params": {
     "players": 3,
-    "solves": 6,
-    "flops": "Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h",
+    "solves": 12,
+    "flops": "Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h AsKd6c KhQh5c 7s5d2c QsJdTc 6h5h4c 8s8d3c",
     "deals_per_solve": 20000000,
     "seed": 1,
     "threads": 2,
     "policy": "data/bj_policy.bin"
    },
    "accuracy": {
-    "situations_decided_at_4se_with_400_showdowns": 591,
-    "chart_plays_the_worse_action_in": 6,
-    "chart_gives_up_pct_of_half_per_showdown": 0.0287,
-    "pct_holding_20_or_21_dealt": 9.6,
-    "pct_holding_20_or_21_showdown_nobody_bet": 3.5,
-    "pct_holding_20_or_21_showdown_bets_went_in": 14.8,
-    "largest_gap_se_in_situations_with_10000_showdowns": 0.00569,
+    "situations_decided_at_4se_with_400_showdowns": 607,
+    "chart_plays_the_worse_action_in": 5,
+    "chart_gives_up_pct_of_half_per_showdown": 0.0224,
+    "pct_holding_20_or_21_dealt": 9.7,
+    "pct_holding_20_or_21_showdown_nobody_bet": 4.0,
+    "pct_holding_20_or_21_showdown_bets_went_in": 14.3,
+    "largest_gap_se_in_situations_with_10000_showdowns": 0.00576,
     "unit": "share of the blackjack half",
     "meaning": "the other players stay on the hit/stand chart; showdown hands are the ones the solver's own betting strategy brings there, which is not how every table plays"
    },
@@ -2535,10 +3003,16 @@
     "solves/plojack-3p-As7d4d.bin": "fnv1a64:d65a4768b5975aa7",
     "solves/plojack-3p-9s8d6c.bin": "fnv1a64:40667602f2b06042",
     "solves/plojack-3p-Qh7h7c.bin": "fnv1a64:2408d246c10b4960",
-    "solves/plojack-3p-Jh8h4h.bin": "fnv1a64:f008a592c4948272"
+    "solves/plojack-3p-Jh8h4h.bin": "fnv1a64:f008a592c4948272",
+    "solves/plojack-3p-AsKd6c.bin": "fnv1a64:e082b08eb7b67a6f",
+    "solves/plojack-3p-KhQh5c.bin": "fnv1a64:ed501eebccd14556",
+    "solves/plojack-3p-7s5d2c.bin": "fnv1a64:039e977fb0ba7f7c",
+    "solves/plojack-3p-QsJdTc.bin": "fnv1a64:1e12c6365c8a07ed",
+    "solves/plojack-3p-6h5h4c.bin": "fnv1a64:bc43f6d253ed9c5d",
+    "solves/plojack-3p-8s8d3c.bin": "fnv1a64:b913f6dcf3e7d460"
    },
    "date": "2026-12-30",
-   "code_commit": "2630a2f"
+   "code_commit": "936c29b"
   },
   {
    "id": "bj-showdown-5p",
