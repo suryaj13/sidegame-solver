@@ -137,6 +137,44 @@ static void testShippedLibrary() {
     }
     LCHECK(stale == 0, "%d of %zu library entries are stale: rebuild with tools/build_library.py", stale, lib.entries.size());
 
+    // Every stored solve must actually open: the file's own header has to describe the spot the
+    // manifest says it is, the data has to decode (the packed format checks a length and a
+    // checksum), and every row has to be a probability distribution.
+    int solves = 0, packed = 0;
+    for (const LibEntry& e : lib.entries) {
+        if (e.kind != "solve") continue;
+        SolveSpec spec;
+        Engine eng;
+        Strategy st;
+        std::string why;
+        const bool opened = Engine::loadSpec(lib.path(e), spec) && eng.initShape(spec, &why) && eng.load(st, lib.path(e));
+        LCHECK(opened, "library solve %s does not load", e.id.c_str());
+        if (!opened) continue;
+        solves++;
+        packed += Engine::fileFormat(lib.path(e)) == "packed";
+        std::vector<Card> flop;
+        LCHECK(e.params.text("game") == (spec.game == PLOJACK ? "plojack" : "plo4") && (int)e.params.number("players", 0) == spec.tree.players &&
+               parseCards(e.params.text("flop"), flop) && flop.size() == 3 && flop[0] == spec.flop[0] && flop[1] == spec.flop[1] &&
+               flop[2] == spec.flop[2] && (uint64_t)e.params.number("deals", 0) == st.iterations &&
+               std::fabs(e.params.number("stack", 0) - spec.tree.stack) < 1e-9,
+               "library solve %s: the manifest and the file header describe different spots", e.id.c_str());
+        double worstSum = 0;
+        uint64_t seen = 0;
+        for (size_t i = 0; i < eng.tree.nodes.size(); i++) {
+            const Node& nd = eng.tree.nodes[i];
+            if (nd.type != DECISION) continue;
+            for (int b = 0; b < eng.nb[nd.street]; b++) {
+                double sum = 0;
+                for (int a = 0; a < nd.nact; a++) sum += st.prob[nd.offset + (uint64_t)b * nd.nact + a];
+                worstSum = std::max(worstSum, std::fabs(sum - 1));
+                seen += st.rowWeight[eng.rowBase[i] + b] > 0;
+            }
+        }
+        LCHECK(worstSum < 1e-5 && seen > 0 && st.rowWeight[0] > 0, "library solve %s: rows do not sum to one or nothing was seen", e.id.c_str());
+    }
+    LCHECK(solves >= 37, "only %d library solves opened", solves);
+    printf("    %d stored solves open and match their manifest entries (%d in the packed format)\n", solves, packed);
+
     SolveSpec want;
     std::vector<Card> f;
     parseCards("Ts9s2d", f);
@@ -228,6 +266,166 @@ static void testShippedLibrary() {
         close(fd);
         unlink(tmpl);
     }
+}
+
+// Showdown hit/stand tables (`sgs bj-ev --solve ... --tsv`): the writer and the reader agree, broken
+// files are refused, and the tables that ship are keyed the way the hit/stand policy is.
+static void testShowdownTables() {
+    printf("[27] showdown hit/stand tables\n");
+    ShowdownBJ sb;
+    BJState h18, h17;  // which hands does not matter, only that some cells fill
+    h18.add(8 * 4);      // ten
+    h18.add(6 * 4);      // eight
+    h17.add(9 * 4 + 1);  // jack
+    h17.add(5 * 4 + 1);  // seven
+    BJPolicy pol;
+    Rng rng(4);
+    Card stub[24];
+    for (int i = 0; i < 24; i++) stub[i] = (Card)(i * 2 + 2);
+    const BJState two[2] = {h18, h17}, three[3] = {h17, h18, h17};
+    for (int i = 0; i < 500; i++) {
+        dealFront(stub, 24, 24, rng);
+        bjMeasureDeal(pol, 2, two, stub, 24, rng, sb.values[1][2]);
+        bjMeasureDeal(pol, 3, three, stub, 24, rng, sb.values[0][3]);
+    }
+    const std::string text = sb.tsv();
+    char tmpl[] = "/tmp/sgs-showdown-XXXXXX";
+    const int fd = mkstemp(tmpl);
+    if (fd < 0) { LCHECK(false, "cannot create a temporary file"); return; }
+    auto put = [&](const std::string& t) {
+        FILE* f = fopen(tmpl, "w");
+        if (!f) return;
+        fputs(t.c_str(), f);
+        fclose(f);
+    };
+    BJShowdownTable back;
+    std::string err;
+    put(text);
+    LCHECK(readBjShowdownTsv(tmpl, back, &err), "a written showdown table must read back: %s", err.c_str());
+    int cells = 0, off = 0;
+    for (int line = 0; line < 2; line++)
+        for (int m = 2; m <= BJ_MAX_PLAYERS; m++) {
+            const BJActionValues& a = sb.values[line][m];
+            const BJActionValues& b = back.v[line][m];
+            if (a.cell.empty()) { if (!b.cell.empty()) off++; continue; }
+            if (b.cell.empty()) { off++; continue; }
+            for (int i = 0; i < BJActionValues::CELLS; i++) {
+                const BJActionCell& x = a.cell[(size_t)i];
+                const BJActionCell& y = b.cell[(size_t)i];
+                if (x.n != y.n) { off++; continue; }
+                if (x.n < 1) continue;
+                cells++;
+                // five decimals in the file
+                if (std::fabs(x.gap() - y.gap()) > 2e-5 || std::fabs(x.gapSE() - y.gapSE()) > 2e-5 || std::fabs(x.polHit / x.n - y.polHit / y.n) > 1e-3) off++;
+            }
+        }
+    LCHECK(cells >= 3 && off == 0, "showdown table round trip: %d of %d situations changed", off, cells);
+    LCHECK(back.v[0][2].cell.empty() && back.v[1][3].cell.empty(), "lines and table sizes must not leak into each other");
+    const std::string head = text.substr(0, text.find('\n') + 1);
+    const char* good = "bet\t3\t2\t1\t0\t0\t15\t1000\t0.10000\t0.20000\t+0.10000\t0.01000\t1.000\n";
+    put(head + good);
+    LCHECK(readBjShowdownTsv(tmpl, back, &err) && std::fabs(back.v[1][3].at(1, 1, 0, false, 15).gap() - 0.1) < 1e-9 &&
+           std::fabs(back.v[1][3].at(1, 1, 0, false, 15).gapSE() - 0.01) < 1e-9, "a good row must load with its gap and standard error");
+    put(head + "raised\t3\t2\t1\t0\t0\t15\t1000\t0.1\t0.2\t+0.1\t0.01\t1.000\n");
+    LCHECK(!readBjShowdownTsv(tmpl, back, &err) && err.find("line 2") != std::string::npos, "an unknown line name must be refused with its line number (%s)", err.c_str());
+    put(head + good + "bet\t3\t4\t1\t0\t0\t15\t1000\t0.1\t0.2\t+0.1\t0.01\t1.000\n");
+    LCHECK(!readBjShowdownTsv(tmpl, back, &err) && err.find("line 3") != std::string::npos, "a seat beyond the players at showdown must be refused");
+    put(head + "bet\t3\t2\t1\n");
+    LCHECK(!readBjShowdownTsv(tmpl, back, &err), "a short row must be refused");
+    put(std::string("players\tseat\tpat\tone\tsoft\ttotal\tdeals\tev_stand\tev_hit\tgap\tgap_se\tchart_hit\n"));
+    LCHECK(!readBjShowdownTsv(tmpl, back, &err), "a fresh-hand table must not load as a showdown table");
+    LCHECK(!readBjShowdownTsv("/nonexistent/x.tsv", back, &err), "a missing file must be refused");
+    close(fd);
+    unlink(tmpl);
+
+    // Shipped tables: the chart column is not sampled, so every row must show exactly what the
+    // policy does for (players at showdown, seat, pat, one-card, soft, total).  A row filed under
+    // the wrong line, seat or table size would not.
+    Library lib;
+    if (!lib.open("library", &err) || !pol.load("data/bj_policy.bin")) return;
+    int tables = 0, rows = 0, wrong = 0;
+    for (const LibEntry& e : lib.entries) {
+        if (e.kind != "bj-ev-showdown" || !lib.problem(e).empty()) continue;
+        BJShowdownTable t;
+        LCHECK(readBjShowdownTsv(lib.path(e), t, &err), "%s: %s", e.id.c_str(), err.c_str());
+        const int dealt = (int)e.params.number("players", 0);
+        tables++;
+        for (int line = 0; line < 2; line++)
+            for (int m = 2; m <= BJ_MAX_PLAYERS; m++) {
+                const BJActionValues& v = t.v[line][m];
+                if (v.cell.empty()) continue;
+                if (m > dealt || (line == 0 && m != dealt)) wrong++;  // nobody folds in a pot nobody bet into
+                for (int seat = 0; seat < m; seat++)
+                    for (int pat = 0; pat <= seat; pat++)
+                        for (int one = 0; pat + one <= seat; one++)
+                            for (int soft = 0; soft < 2; soft++)
+                                for (int total = 4; total <= 20; total++) {
+                                    const BJActionCell& c = v.at(seat, pat, one, soft != 0, total);
+                                    if (c.n < 1) continue;
+                                    rows++;
+                                    const double want = pol.hitProb(BJPolicy::key(m, seat, pat, one, 0, soft != 0, total), soft != 0, total);
+                                    if (std::fabs(c.polHit / c.n - want) > 6e-4) wrong++;  // three decimals in the file
+                                }
+            }
+    }
+    LCHECK(tables >= 3, "expected showdown tables for 3, 5 and 6 players dealt in, found %d usable", tables);
+    LCHECK(wrong == 0 && rows > 3000, "%d of %d shipped showdown rows do not match the hit/stand policy", wrong, rows);
+    printf("    %d shipped tables, %d rows match the policy's own chart\n", tables, rows);
+}
+
+// Flop texture: the features, the distance, and which stored solves it shortlists.
+static void testTexture() {
+    printf("[28] flop texture and stand-in solves\n");
+    auto tex = [](const char* s) { std::vector<Card> c; parseCards(s, c); return flopTexture(c.data()); };
+    FlopTexture t = tex("Ks8d3c");
+    LCHECK(t.suits == 3 && t.ranks == 3 && t.hi == 11 && t.mid == 6 && t.lo == 1 && t.two == 0 && t.three == 0, "Ks8d3c: rainbow, unpaired, K 8 3, no straight windows");
+    t = tex("QsJdTc");  // 8-Q, 9-K and T-A hold all three; 7-J holds two
+    LCHECK(t.two == 4 && t.three == 3, "QsJdTc: %d windows with two ranks (want 4), %d with three (want 3)", t.two, t.three);
+    t = tex("Ah2d3c");  // the ace plays low: A-5 holds all three, 2-6 holds two
+    LCHECK(t.hi == 12 && t.two == 2 && t.three == 1, "Ah2d3c: %d windows with two ranks (want 2), %d with three (want 1)", t.two, t.three);
+    t = tex("Qh7h7c");
+    LCHECK(t.suits == 2 && t.ranks == 2 && t.hi == 10 && t.mid == 5 && t.lo == 5, "Qh7h7c: two-tone and paired");
+    LCHECK(tex("Jh8h4h").suits == 1 && tex("7c7d7h").ranks == 1, "monotone and trips");
+    LCHECK(describeTexture(tex("Ks8d3c")) == "rainbow, unpaired, king high, unconnected", "describe Ks8d3c: %s", describeTexture(tex("Ks8d3c")).c_str());
+    LCHECK(describeTexture(tex("QsJdTc")) == "rainbow, unpaired, queen high, three to a straight", "describe QsJdTc: %s", describeTexture(tex("QsJdTc")).c_str());
+    LCHECK(describeTexture(tex("Qh7h7c")) == "two-tone, paired, queen high, unconnected", "describe Qh7h7c: %s", describeTexture(tex("Qh7h7c")).c_str());
+    LCHECK(textureDistance(tex("Ks8d3c"), tex("Kh8c3d")) == 0, "renaming suits does not change the texture");
+    LCHECK(textureDistance(tex("Ks8d3c"), tex("Ks8s3c")) < 0 && textureDistance(tex("Ks8d3c"), tex("Ks8d8c")) < 0 &&
+           textureDistance(tex("Jh8h4h"), tex("Jh8h4c")) < 0, "a different suit pattern or pairing is never a stand-in");
+    const double near = textureDistance(tex("Kd7s2h"), tex("Ks8d3c")), far = textureDistance(tex("Kd7s2h"), tex("9s8d6c"));
+    LCHECK(near > 0 && near < far && near == textureDistance(tex("Ks8d3c"), tex("Kd7s2h")), "K72 is nearer to K83 than to 986 (%.1f against %.1f), both ways round", near, far);
+
+    Library lib;
+    std::string err;
+    if (!lib.open("library", &err)) { LCHECK(false, "%s", err.c_str()); return; }
+    SolveSpec want;
+    std::vector<Card> f;
+    parseCards("Kd7s2h", f);
+    for (int i = 0; i < 3; i++) want.flop[i] = f[i];
+    int perm[4];
+    LCHECK(lib.findSolve(want, perm) == nullptr, "Kd7s2h is not expected in the library");
+    const std::vector<const LibEntry*> got = lib.similarSolves(want, 3);
+    LCHECK(!got.empty() && got[0]->id == "plo4-3p-Ks8d3c", "the nearest stand-in for Kd7s2h three-handed should be the Ks8d3c solve (got %s)",
+           got.empty() ? "nothing" : got[0]->id.c_str());
+    double last = 0;
+    for (const LibEntry* e : got) {
+        SolveSpec have;
+        LCHECK(Engine::loadSpec(lib.path(*e), have) && have.game == PLO4 && have.tree.players == 3, "%s is not a three-handed PLO4 solve", e->id.c_str());
+        const double d = textureDistance(flopTexture(want.flop), flopTexture(have.flop));
+        LCHECK(d >= last, "stand-ins must come nearest first (%s at %.1f after %.1f)", e->id.c_str(), d, last);
+        last = d;
+    }
+    LCHECK(lib.similarSolves(want, 1).size() == 1 && lib.similarSolves(want, 0).empty(), "the shortlist respects its size limit");
+    SolveSpec other = want;
+    other.tree.stack = 33;
+    LCHECK(lib.similarSolves(other, 3).empty(), "a different stack depth has no stand-ins");
+    other = want;
+    parseCards("7c7d7h", f);
+    for (int i = 0; i < 3; i++) other.flop[i] = f[i];
+    LCHECK(lib.similarSolves(other, 3).empty(), "no trips flop is stored, so trips have no stand-ins");
+    printf("    stand-ins for Kd7s2h, nearest first:");
+    for (const LibEntry* e : got) printf(" %s", e->id.c_str());
+    printf("\n");
 }
 
 // The suit-relabelled lookup rests on this: hand groups for Ts9s2d are exactly the groups for
@@ -327,6 +525,8 @@ int runLibraryTests() {
     testSuitMaps();
     testHandRanks();
     testShippedLibrary();
+    testShowdownTables();
+    testTexture();
     testBucketSymmetry();
     return libFailures;
 }

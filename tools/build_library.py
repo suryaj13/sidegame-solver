@@ -5,6 +5,7 @@
     python3 tools/build_library.py --list       # show the plan and the state of each entry
     python3 tools/build_library.py --only ks8   # only entries whose id contains this text
     python3 tools/build_library.py --force      # rebuild even entries that are still valid
+    python3 tools/build_library.py --repack     # rewrite stored solves in the packed file format
 
 Every entry is produced by one fixed `sgs` command (fixed seed and thread count), so rebuilding an
 entry from the same code gives the same file byte for byte.  Betting solves are trained on ONE
@@ -38,6 +39,7 @@ SOLVE_DEALS = 20_000_000
 CHECK_DEALS = 20_000_000
 CHECK_SIM = 4_000_000
 RANK_SAMPLES = 20_000
+SHOWDOWN_DEALS = 20_000_000  # per solve, for the hit/stand values at solved-strategy showdowns
 # Starting-hand rankings: (game, players).  Bomb pots are multiway, so the big tables matter most.
 RANKS = [("plojack", 3), ("plojack", 6), ("plo4", 3), ("plo4", 6)]
 
@@ -58,6 +60,17 @@ SIX_FLOPS = [("Th9h2c", "two-tone, connected")] + FLOPS
 # Five-handed, same tree.  The tree is a quarter of the six-handed one, so half the deals.
 FIVE_DEALS = 20_000_000
 
+# A second set of textures, added 2026-12-30 once packed solve files made room for them.  Built
+# six-handed first (a full bomb pot), then three-handed, then five-handed.
+MORE_FLOPS = [
+    ("AsKd6c", "rainbow, ace-king high"),
+    ("KhQh5c", "two-tone, two broadway cards"),
+    ("7s5d2c", "rainbow, low"),
+    ("QsJdTc", "rainbow, three to a straight"),
+    ("6h5h4c", "two-tone, low and connected"),
+    ("8s8d3c", "paired, rainbow"),
+]
+
 LEGACY = [  # id, file, game, players, command from the Makefile
     ("plo4-3p-Th9h2c", "../out/plo4_3way.bin", "plo4", 3,
      "./sgs solve --flop Th9h2c --players 3 --iters 20000000 --out out/plo4_3way.bin"),
@@ -77,7 +90,7 @@ def versions():
             sys.exit("cannot find %s in src/library.h" % name)
         return m.group(1)
     return grab("RULES_VERSION"), {"solve": grab("ALGO_SOLVE"), "bj-ev": grab("ALGO_BJ_EV"), "hand-rank": grab("ALGO_HAND_RANK"),
-                                   "bj-ev-hit": grab("ALGO_BJ_EV_HIT")}
+                                   "bj-ev-hit": grab("ALGO_BJ_EV_HIT"), "bj-ev-showdown": grab("ALGO_BJ_SHOWDOWN")}
 
 
 def file_hash(path):
@@ -177,6 +190,40 @@ def plan():
                     "cmd": ["./sgs", "solve", "--game", game, "--flop", flop, "--players", str(players), "--bets", "100",
                             "--iters", str(deals), "--seed", "1", "--threads", "1", "--out", "library/" + rel],
                 })
+    for players, deals in ((6, SIX_DEALS), (3, SOLVE_DEALS), (5, FIVE_DEALS)):
+        bets = "50,100" if players < 5 else "100"  # the command-line defaults for that table size
+        for flop, texture in MORE_FLOPS:
+            for game in ("plo4", "plojack"):
+                eid = "%s-%dp-%s" % (game, players, flop)
+                rel = "solves/%s.bin" % eid
+                entries.append({
+                    "id": eid, "kind": "solve", "file": rel,
+                    "what": "Bomb pot betting strategy, %s, %d players, flop %s (%s)" % (game, players, flop, texture),
+                    "params": {"game": game, "flop": flop, "players": players, "stack": 20, "bets": bets, "raises": 1,
+                               "deals": deals, "seed": 1, "threads": 1, "reproducible": True},
+                    "depends": [POLICY] if game == "plojack" else [],
+                    "cmd": ["./sgs", "solve", "--game", game, "--flop", flop, "--players", str(players), "--bets", bets,
+                            "--iters", str(deals), "--seed", "1", "--threads", "1", "--out", "library/" + rel],
+                })
+    # Hit/stand values at the showdowns the split-game solves reach, one table per table size, added
+    # up over every solve of that size that exists.  Built after the solves; a new or rebuilt solve
+    # changes the parameters or a dependency hash, so the table is rebuilt with it.
+    for players in (3, 5, 6):
+        have = [e for e in entries if e["kind"] == "solve" and e["params"]["game"] == "plojack" and e["params"]["players"] == players
+                and os.path.exists(lib_path(e["file"]))]
+        if not have:
+            continue
+        rel = "bj_showdown_%dp.tsv" % players
+        entries.append({
+            "id": "bj-showdown-%dp" % players, "kind": "bj-ev-showdown", "file": rel,
+            "what": ("Measured value of hitting vs standing at the showdowns the solved betting strategies reach, %d players dealt in, "
+                     "by whether anyone bet and how many players are left" % players),
+            "params": {"players": players, "solves": len(have), "flops": " ".join(e["params"]["flop"] for e in have),
+                       "deals_per_solve": SHOWDOWN_DEALS, "seed": 1, "threads": 2, "policy": "data/bj_policy.bin"},
+            "depends": [POLICY] + [e["file"] for e in have],
+            "cmd": ["./sgs", "bj-ev", "--solve", ",".join(os.path.relpath(lib_path(e["file"]), ROOT) for e in have),
+                    "--iters", str(SHOWDOWN_DEALS), "--seed", "1", "--threads", "2", "--tsv", "library/" + rel],
+        })
     return entries
 
 
@@ -236,6 +283,24 @@ def measure(spec, output):
                 "chart_disagrees": int(m.group(3)), "too_close_to_call": int(m.group(4)),
                 "largest_gap_se_in_situations_with_10000_deals": max(float(r[se_col]) for r in rows if float(r[deals_col]) >= 10000),
                 "unit": "share of the blackjack half"}
+    if spec["kind"] == "bj-ev-showdown":
+        m = re.search(r"All showdowns together: (\d+) situations decided, the chart plays the worse action in (\d+) of them; a player following "
+                      r"the chart\s+gives up ([\d.]+)% of the blackjack half", output)
+        if not m:
+            sys.exit("could not read the showdown audit:\n" + output[-2000:])
+        acc = {"situations_decided_at_4se_with_400_showdowns": int(m.group(1)), "chart_plays_the_worse_action_in": int(m.group(2)),
+               "chart_gives_up_pct_of_half_per_showdown": float(m.group(3))}
+        for label, key in (("every hand dealt", "dealt"), ("at showdown, nobody bet", "showdown_nobody_bet"),
+                           ("at showdown, bets went in", "showdown_bets_went_in")):
+            c = re.search(re.escape(label) + r"\s+([\d.]+)%", output)
+            if c:
+                acc["pct_holding_20_or_21_" + key] = float(c.group(1))
+        rows = [r.split("\t") for r in open(path).read().splitlines()[1:]]
+        acc["largest_gap_se_in_situations_with_10000_showdowns"] = max(float(r[11]) for r in rows if float(r[7]) >= 10000)
+        acc["unit"] = "share of the blackjack half"
+        acc["meaning"] = ("the other players stay on the hit/stand chart; showdown hands are the ones the solver's own betting "
+                          "strategy brings there, which is not how every table plays")
+        return acc
     if spec["kind"] == "hand-rank":
         rows = [r.split("\t") for r in open(path).read().splitlines()[1:]]
         return {"hands": len(rows), "largest_se": max(float(r[3]) for r in rows), "unit": "share of the pot",
@@ -273,17 +338,55 @@ def write_manifest(entries, rules):
         f.write("\n")
 
 
+def repack(old, rules):
+    """Rewrites every library solve that is not yet in the packed format (SGSOLV5), in place.
+
+    `sgs repack` reads the old file, writes the new one, reads it back and refuses unless every
+    row seen in training is identical, so the strategy, its accuracy figures and the command
+    that built it all stay as recorded; only the file's size and hash change.
+    """
+    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip() or "unknown"
+    before = after = count = 0
+    for e in old.values():
+        path = lib_path(e["file"])
+        if e["kind"] != "solve" or not e["file"].startswith("solves/") or not os.path.exists(path):
+            continue
+        if open(path, "rb").read(8) == b"SGSOLV5\0":
+            continue
+        if file_hash(path) != e["hash"]:
+            sys.exit("%s does not have its recorded hash; rebuild it instead of repacking" % e["file"])
+        tmp = path + ".repack"
+        out = run(["./sgs", "repack", "--solve", path, "--out", tmp])
+        if "identical strategy" not in out:
+            os.remove(tmp)
+            sys.exit("repack of %s did not confirm an identical strategy:\n%s" % (e["file"], out))
+        before += os.path.getsize(path)
+        os.replace(tmp, path)
+        after += os.path.getsize(path)
+        count += 1
+        e["container"] = ("packed (SGSOLV5); rewritten %s at %s from the 8-bit file of %d bytes (hash %s) with `sgs repack`, "
+                          "which confirmed an identical strategy" % (datetime.date.today().isoformat(), commit, e["bytes"], e["hash"]))
+        e["bytes"], e["hash"] = os.path.getsize(path), file_hash(path)
+        write_manifest(list(old.values()), rules)
+    print("repacked %d solves: %d -> %d bytes" % (count, before, after))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--only", default="")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--repack", action="store_true", help="rewrite stored solves in the packed format, keeping their records")
     ap.add_argument("--jobs", type=int, default=2, help="betting solves to run side by side (each uses one thread)")
     args = ap.parse_args()
     rules, algos = versions()
     os.makedirs(LIB, exist_ok=True)
     mpath = os.path.join(LIB, "manifest.json")
     old = {e["id"]: e for e in json.load(open(mpath))["entries"]} if os.path.exists(mpath) else {}
+    if args.repack:
+        if not os.path.exists(SGS):
+            sys.exit("build ./sgs first (make)")
+        return repack(old, rules)
     todo, keep = [], []
     for spec in plan():
         why = valid(old.get(spec["id"]), spec, rules, algos)
@@ -304,6 +407,11 @@ def main():
     done = list(keep)
 
     def finish(spec, why, output=""):
+        if spec["kind"] == "bj-ev-showdown":
+            # The printed report is worth keeping next to the table: it lists every situation in
+            # which the chart plays the worse action.  It is for reading; nothing depends on it.
+            with open(lib_path(spec["file"])[:-4] + ".report.txt", "w") as f:
+                f.write("$ " + " ".join(spec["cmd"]) + "\n\n" + re.sub(r" \(\d+\.\ds\)", "", output))
         entry = record(spec, measure(spec, output), rules, algos, commit)
         done.append(entry)
         write_manifest(done, rules)  # after every entry, so an interrupted build keeps its progress
@@ -311,7 +419,7 @@ def main():
 
     solves = [t for t in todo if t[0]["kind"] == "solve" and not t[0].get("legacy")]
     for spec, why in todo:
-        if (spec, why) not in solves:
+        if (spec, why) not in solves and spec["kind"] != "bj-ev-showdown":
             finish(spec, why, "" if spec.get("legacy") else generate(spec))
     # Train single-threaded solves side by side, then check them one at a time (the check uses every
     # core).  One batch at a time, so an interrupted build keeps every entry it finished.
@@ -322,6 +430,16 @@ def main():
             list(pool.map(lambda t: generate(t[0]), batch))
         for spec, why in batch:
             finish(spec, why)
+    # Showdown tables last: they are measured on the solves, including the ones just built, so the
+    # plan is drawn up again now that those files exist.
+    now = {e["id"]: e for e in done}
+    for spec in plan():
+        if spec["kind"] != "bj-ev-showdown" or args.only not in spec["id"]:
+            continue
+        why = valid(now.get(spec["id"]), spec, rules, algos)
+        if why or args.force:
+            done[:] = [e for e in done if e["id"] != spec["id"]]
+            finish(spec, why or "forced", generate(spec))
     print("library: %d entries in manifest" % len(done))
 
 

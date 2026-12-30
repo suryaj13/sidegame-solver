@@ -543,8 +543,8 @@
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 3 players, flop Ks8d3c (rainbow, unpaired, dry)",
    "file": "solves/plo4-3p-Ks8d3c.bin",
-   "bytes": 300143,
-   "hash": "fnv1a64:6de161cd7c70da15",
+   "bytes": 108210,
+   "hash": "fnv1a64:b89aca6f9cc445cd",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plo4 --flop Ks8d3c --players 3 --iters 20000000 --seed 1 --threads 1 --out library/solves/plo4-3p-Ks8d3c.bin",
@@ -574,15 +574,16 @@
    },
    "depends": {},
    "date": "2026-12-29",
-   "code_commit": "3749c4a"
+   "code_commit": "3749c4a",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 300143 bytes (hash fnv1a64:6de161cd7c70da15) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plo4-3p-As7d4d",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 3 players, flop As7d4d (two-tone, ace high)",
    "file": "solves/plo4-3p-As7d4d.bin",
-   "bytes": 300143,
-   "hash": "fnv1a64:faeee8865532b2ff",
+   "bytes": 112010,
+   "hash": "fnv1a64:7b0eabe61634a99d",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plo4 --flop As7d4d --players 3 --iters 20000000 --seed 1 --threads 1 --out library/solves/plo4-3p-As7d4d.bin",
@@ -612,15 +613,16 @@
    },
    "depends": {},
    "date": "2026-12-29",
-   "code_commit": "3749c4a"
+   "code_commit": "3749c4a",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 300143 bytes (hash fnv1a64:faeee8865532b2ff) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plo4-3p-9s8d6c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 3 players, flop 9s8d6c (rainbow, connected)",
    "file": "solves/plo4-3p-9s8d6c.bin",
-   "bytes": 300143,
-   "hash": "fnv1a64:cef3f86838e5a544",
+   "bytes": 110351,
+   "hash": "fnv1a64:6538d7efe1007634",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plo4 --flop 9s8d6c --players 3 --iters 20000000 --seed 1 --threads 1 --out library/solves/plo4-3p-9s8d6c.bin",
@@ -650,15 +652,16 @@
    },
    "depends": {},
    "date": "2026-12-29",
-   "code_commit": "3749c4a"
+   "code_commit": "3749c4a",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 300143 bytes (hash fnv1a64:cef3f86838e5a544) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plo4-3p-Qh7h7c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 3 players, flop Qh7h7c (paired)",
    "file": "solves/plo4-3p-Qh7h7c.bin",
-   "bytes": 300143,
-   "hash": "fnv1a64:ecdbba3bd4288573",
+   "bytes": 103703,
+   "hash": "fnv1a64:c922cae2ea5a3519",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plo4 --flop Qh7h7c --players 3 --iters 20000000 --seed 1 --threads 1 --out library/solves/plo4-3p-Qh7h7c.bin",
@@ -688,15 +691,16 @@
    },
    "depends": {},
    "date": "2026-12-29",
-   "code_commit": "3749c4a"
+   "code_commit": "3749c4a",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 300143 bytes (hash fnv1a64:ecdbba3bd4288573) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plo4-3p-Jh8h4h",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 3 players, flop Jh8h4h (monotone)",
    "file": "solves/plo4-3p-Jh8h4h.bin",
-   "bytes": 300143,
-   "hash": "fnv1a64:7c6ea2d1af72864a",
+   "bytes": 102250,
+   "hash": "fnv1a64:a940eee8c5c0043b",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plo4 --flop Jh8h4h --players 3 --iters 20000000 --seed 1 --threads 1 --out library/solves/plo4-3p-Jh8h4h.bin",
@@ -726,15 +730,16 @@
    },
    "depends": {},
    "date": "2026-12-29",
-   "code_commit": "3749c4a"
+   "code_commit": "3749c4a",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 300143 bytes (hash fnv1a64:7c6ea2d1af72864a) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plojack-3p-Ks8d3c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plojack, 3 players, flop Ks8d3c (rainbow, unpaired, dry)",
    "file": "solves/plojack-3p-Ks8d3c.bin",
-   "bytes": 913988,
-   "hash": "fnv1a64:600f672d60305650",
+   "bytes": 279120,
+   "hash": "fnv1a64:a78f4b8182a696ef",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plojack --flop Ks8d3c --players 3 --iters 20000000 --seed 1 --threads 1 --out library/solves/plojack-3p-Ks8d3c.bin",
@@ -766,15 +771,16 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-29",
-   "code_commit": "3749c4a"
+   "code_commit": "3749c4a",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 913988 bytes (hash fnv1a64:600f672d60305650) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plojack-3p-As7d4d",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plojack, 3 players, flop As7d4d (two-tone, ace high)",
    "file": "solves/plojack-3p-As7d4d.bin",
-   "bytes": 913988,
-   "hash": "fnv1a64:62e05a11e737e19a",
+   "bytes": 284015,
+   "hash": "fnv1a64:d65a4768b5975aa7",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plojack --flop As7d4d --players 3 --iters 20000000 --seed 1 --threads 1 --out library/solves/plojack-3p-As7d4d.bin",
@@ -806,15 +812,16 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-29",
-   "code_commit": "3749c4a"
+   "code_commit": "3749c4a",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 913988 bytes (hash fnv1a64:62e05a11e737e19a) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plojack-3p-9s8d6c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plojack, 3 players, flop 9s8d6c (rainbow, connected)",
    "file": "solves/plojack-3p-9s8d6c.bin",
-   "bytes": 913988,
-   "hash": "fnv1a64:15fc9b53d5c797d3",
+   "bytes": 264502,
+   "hash": "fnv1a64:40667602f2b06042",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plojack --flop 9s8d6c --players 3 --iters 20000000 --seed 1 --threads 1 --out library/solves/plojack-3p-9s8d6c.bin",
@@ -846,15 +853,16 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-29",
-   "code_commit": "3749c4a"
+   "code_commit": "3749c4a",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 913988 bytes (hash fnv1a64:15fc9b53d5c797d3) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plojack-3p-Qh7h7c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plojack, 3 players, flop Qh7h7c (paired)",
    "file": "solves/plojack-3p-Qh7h7c.bin",
-   "bytes": 913988,
-   "hash": "fnv1a64:89d36b4e34bedd2c",
+   "bytes": 255139,
+   "hash": "fnv1a64:2408d246c10b4960",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plojack --flop Qh7h7c --players 3 --iters 20000000 --seed 1 --threads 1 --out library/solves/plojack-3p-Qh7h7c.bin",
@@ -886,15 +894,16 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-29",
-   "code_commit": "3749c4a"
+   "code_commit": "3749c4a",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 913988 bytes (hash fnv1a64:89d36b4e34bedd2c) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plojack-3p-Jh8h4h",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plojack, 3 players, flop Jh8h4h (monotone)",
    "file": "solves/plojack-3p-Jh8h4h.bin",
-   "bytes": 913988,
-   "hash": "fnv1a64:a52284f8127f4ed0",
+   "bytes": 243321,
+   "hash": "fnv1a64:f008a592c4948272",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plojack --flop Jh8h4h --players 3 --iters 20000000 --seed 1 --threads 1 --out library/solves/plojack-3p-Jh8h4h.bin",
@@ -926,15 +935,16 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-29",
-   "code_commit": "3749c4a"
+   "code_commit": "3749c4a",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 913988 bytes (hash fnv1a64:a52284f8127f4ed0) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plo4-6p-Th9h2c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 6 players, flop Th9h2c (two-tone, connected)",
    "file": "solves/plo4-6p-Th9h2c.bin",
-   "bytes": 1511614,
-   "hash": "fnv1a64:45c988e84544c7c0",
+   "bytes": 380133,
+   "hash": "fnv1a64:1a21638722bdaf0c",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plo4 --flop Th9h2c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plo4-6p-Th9h2c.bin",
@@ -968,15 +978,16 @@
    },
    "depends": {},
    "date": "2026-12-29",
-   "code_commit": "5dc724c"
+   "code_commit": "5dc724c",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 1511614 bytes (hash fnv1a64:45c988e84544c7c0) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plojack-6p-Th9h2c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plojack, 6 players, flop Th9h2c (two-tone, connected)",
    "file": "solves/plojack-6p-Th9h2c.bin",
-   "bytes": 3295923,
-   "hash": "fnv1a64:a5ba2b582cd475fc",
+   "bytes": 642532,
+   "hash": "fnv1a64:08781c69efb0d371",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plojack --flop Th9h2c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plojack-6p-Th9h2c.bin",
@@ -1012,15 +1023,16 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-29",
-   "code_commit": "5dc724c"
+   "code_commit": "5dc724c",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 3295923 bytes (hash fnv1a64:a5ba2b582cd475fc) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plo4-6p-Ks8d3c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 6 players, flop Ks8d3c (rainbow, unpaired, dry)",
    "file": "solves/plo4-6p-Ks8d3c.bin",
-   "bytes": 1488539,
-   "hash": "fnv1a64:9c91066d7db5cef0",
+   "bytes": 354305,
+   "hash": "fnv1a64:d6de0b06cf01f635",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plo4 --flop Ks8d3c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plo4-6p-Ks8d3c.bin",
@@ -1054,15 +1066,16 @@
    },
    "depends": {},
    "date": "2026-12-29",
-   "code_commit": "5dc724c"
+   "code_commit": "5dc724c",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 1488539 bytes (hash fnv1a64:9c91066d7db5cef0) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plojack-6p-Ks8d3c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plojack, 6 players, flop Ks8d3c (rainbow, unpaired, dry)",
    "file": "solves/plojack-6p-Ks8d3c.bin",
-   "bytes": 3199820,
-   "hash": "fnv1a64:d3e24023ec2b5306",
+   "bytes": 570339,
+   "hash": "fnv1a64:53f8476b8a7d2e3d",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plojack --flop Ks8d3c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plojack-6p-Ks8d3c.bin",
@@ -1098,15 +1111,16 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-29",
-   "code_commit": "5dc724c"
+   "code_commit": "5dc724c",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 3199820 bytes (hash fnv1a64:d3e24023ec2b5306) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plo4-6p-As7d4d",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 6 players, flop As7d4d (two-tone, ace high)",
    "file": "solves/plo4-6p-As7d4d.bin",
-   "bytes": 1479268,
-   "hash": "fnv1a64:49a1de07841db7a7",
+   "bytes": 335982,
+   "hash": "fnv1a64:924091267d6ce4c0",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plo4 --flop As7d4d --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plo4-6p-As7d4d.bin",
@@ -1140,15 +1154,16 @@
    },
    "depends": {},
    "date": "2026-12-29",
-   "code_commit": "5dc724c"
+   "code_commit": "5dc724c",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 1479268 bytes (hash fnv1a64:49a1de07841db7a7) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plojack-6p-As7d4d",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plojack, 6 players, flop As7d4d (two-tone, ace high)",
    "file": "solves/plojack-6p-As7d4d.bin",
-   "bytes": 3246001,
-   "hash": "fnv1a64:4e8bc491beb1de3d",
+   "bytes": 604357,
+   "hash": "fnv1a64:82758894510c6926",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plojack --flop As7d4d --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plojack-6p-As7d4d.bin",
@@ -1184,15 +1199,16 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-29",
-   "code_commit": "5dc724c"
+   "code_commit": "5dc724c",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 3246001 bytes (hash fnv1a64:4e8bc491beb1de3d) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plo4-6p-9s8d6c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 6 players, flop 9s8d6c (rainbow, connected)",
    "file": "solves/plo4-6p-9s8d6c.bin",
-   "bytes": 1476799,
-   "hash": "fnv1a64:f3fd1c475e0256ab",
+   "bytes": 336312,
+   "hash": "fnv1a64:3c059419d1d0a809",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plo4 --flop 9s8d6c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plo4-6p-9s8d6c.bin",
@@ -1226,15 +1242,16 @@
    },
    "depends": {},
    "date": "2026-12-29",
-   "code_commit": "5dc724c"
+   "code_commit": "5dc724c",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 1476799 bytes (hash fnv1a64:f3fd1c475e0256ab) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plojack-6p-9s8d6c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plojack, 6 players, flop 9s8d6c (rainbow, connected)",
    "file": "solves/plojack-6p-9s8d6c.bin",
-   "bytes": 3253803,
-   "hash": "fnv1a64:0cc868e7a994a5c0",
+   "bytes": 619037,
+   "hash": "fnv1a64:075c76124733fa70",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plojack --flop 9s8d6c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plojack-6p-9s8d6c.bin",
@@ -1270,15 +1287,16 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-29",
-   "code_commit": "5dc724c"
+   "code_commit": "5dc724c",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 3253803 bytes (hash fnv1a64:0cc868e7a994a5c0) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plo4-6p-Qh7h7c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 6 players, flop Qh7h7c (paired)",
    "file": "solves/plo4-6p-Qh7h7c.bin",
-   "bytes": 1484267,
-   "hash": "fnv1a64:ae63908d3b6b6573",
+   "bytes": 331110,
+   "hash": "fnv1a64:42d3f93ff0ec0e9b",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plo4 --flop Qh7h7c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plo4-6p-Qh7h7c.bin",
@@ -1312,15 +1330,16 @@
    },
    "depends": {},
    "date": "2026-12-29",
-   "code_commit": "5dc724c"
+   "code_commit": "5dc724c",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 1484267 bytes (hash fnv1a64:ae63908d3b6b6573) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plojack-6p-Qh7h7c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plojack, 6 players, flop Qh7h7c (paired)",
    "file": "solves/plojack-6p-Qh7h7c.bin",
-   "bytes": 3125920,
-   "hash": "fnv1a64:2018395224b7df95",
+   "bytes": 525500,
+   "hash": "fnv1a64:22568c5a0d5bf19a",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plojack --flop Qh7h7c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plojack-6p-Qh7h7c.bin",
@@ -1356,15 +1375,16 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-29",
-   "code_commit": "5dc724c"
+   "code_commit": "5dc724c",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 3125920 bytes (hash fnv1a64:2018395224b7df95) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plo4-6p-Jh8h4h",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 6 players, flop Jh8h4h (monotone)",
    "file": "solves/plo4-6p-Jh8h4h.bin",
-   "bytes": 1434467,
-   "hash": "fnv1a64:022959ccd112de2b",
+   "bytes": 308634,
+   "hash": "fnv1a64:fc7e6d9481b909fa",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plo4 --flop Jh8h4h --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plo4-6p-Jh8h4h.bin",
@@ -1398,15 +1418,16 @@
    },
    "depends": {},
    "date": "2026-12-29",
-   "code_commit": "5dc724c"
+   "code_commit": "5dc724c",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 1434467 bytes (hash fnv1a64:022959ccd112de2b) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plojack-6p-Jh8h4h",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plojack, 6 players, flop Jh8h4h (monotone)",
    "file": "solves/plojack-6p-Jh8h4h.bin",
-   "bytes": 3105659,
-   "hash": "fnv1a64:759fe2d267b682d0",
+   "bytes": 511204,
+   "hash": "fnv1a64:e2edda34d0d1e7be",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plojack --flop Jh8h4h --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plojack-6p-Jh8h4h.bin",
@@ -1442,15 +1463,16 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-29",
-   "code_commit": "5dc724c"
+   "code_commit": "5dc724c",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 3105659 bytes (hash fnv1a64:759fe2d267b682d0) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plo4-5p-Th9h2c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 5 players, flop Th9h2c (two-tone, connected)",
    "file": "solves/plo4-5p-Th9h2c.bin",
-   "bytes": 399944,
-   "hash": "fnv1a64:297aae35beaa31e6",
+   "bytes": 129674,
+   "hash": "fnv1a64:41ff9a88204b8d5a",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plo4 --flop Th9h2c --players 5 --bets 100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plo4-5p-Th9h2c.bin",
@@ -1483,15 +1505,16 @@
    },
    "depends": {},
    "date": "2026-12-29",
-   "code_commit": "a583ad2"
+   "code_commit": "a583ad2",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 399944 bytes (hash fnv1a64:297aae35beaa31e6) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plojack-5p-Th9h2c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plojack, 5 players, flop Th9h2c (two-tone, connected)",
    "file": "solves/plojack-5p-Th9h2c.bin",
-   "bytes": 879042,
-   "hash": "fnv1a64:bb6765988bd1a09d",
+   "bytes": 234731,
+   "hash": "fnv1a64:df50eb027b753704",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plojack --flop Th9h2c --players 5 --bets 100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plojack-5p-Th9h2c.bin",
@@ -1526,15 +1549,16 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-29",
-   "code_commit": "a583ad2"
+   "code_commit": "a583ad2",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 879042 bytes (hash fnv1a64:bb6765988bd1a09d) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plo4-5p-Ks8d3c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 5 players, flop Ks8d3c (rainbow, unpaired, dry)",
    "file": "solves/plo4-5p-Ks8d3c.bin",
-   "bytes": 396401,
-   "hash": "fnv1a64:ef23b92c4e02b42c",
+   "bytes": 126063,
+   "hash": "fnv1a64:4659a230d973ac36",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plo4 --flop Ks8d3c --players 5 --bets 100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plo4-5p-Ks8d3c.bin",
@@ -1567,15 +1591,16 @@
    },
    "depends": {},
    "date": "2026-12-29",
-   "code_commit": "a583ad2"
+   "code_commit": "a583ad2",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 396401 bytes (hash fnv1a64:ef23b92c4e02b42c) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plojack-5p-Ks8d3c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plojack, 5 players, flop Ks8d3c (rainbow, unpaired, dry)",
    "file": "solves/plojack-5p-Ks8d3c.bin",
-   "bytes": 857369,
-   "hash": "fnv1a64:0393c407ee5bf19a",
+   "bytes": 220940,
+   "hash": "fnv1a64:976fedf1520d5a1a",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plojack --flop Ks8d3c --players 5 --bets 100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plojack-5p-Ks8d3c.bin",
@@ -1610,15 +1635,16 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-29",
-   "code_commit": "a583ad2"
+   "code_commit": "a583ad2",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 857369 bytes (hash fnv1a64:0393c407ee5bf19a) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plo4-5p-As7d4d",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 5 players, flop As7d4d (two-tone, ace high)",
    "file": "solves/plo4-5p-As7d4d.bin",
-   "bytes": 398754,
-   "hash": "fnv1a64:0628062bf983dec9",
+   "bytes": 124923,
+   "hash": "fnv1a64:5ae3a8328f8484ac",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plo4 --flop As7d4d --players 5 --bets 100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plo4-5p-As7d4d.bin",
@@ -1651,15 +1677,16 @@
    },
    "depends": {},
    "date": "2026-12-29",
-   "code_commit": "a583ad2"
+   "code_commit": "a583ad2",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 398754 bytes (hash fnv1a64:0628062bf983dec9) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plojack-5p-As7d4d",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plojack, 5 players, flop As7d4d (two-tone, ace high)",
    "file": "solves/plojack-5p-As7d4d.bin",
-   "bytes": 875859,
-   "hash": "fnv1a64:2241416055d665df",
+   "bytes": 232078,
+   "hash": "fnv1a64:697d8f041937b24d",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plojack --flop As7d4d --players 5 --bets 100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plojack-5p-As7d4d.bin",
@@ -1694,15 +1721,16 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-29",
-   "code_commit": "a583ad2"
+   "code_commit": "a583ad2",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 875859 bytes (hash fnv1a64:2241416055d665df) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plo4-5p-9s8d6c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 5 players, flop 9s8d6c (rainbow, connected)",
    "file": "solves/plo4-5p-9s8d6c.bin",
-   "bytes": 399443,
-   "hash": "fnv1a64:382d796edd7581a8",
+   "bytes": 125724,
+   "hash": "fnv1a64:1ef438d2e8b44ad6",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plo4 --flop 9s8d6c --players 5 --bets 100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plo4-5p-9s8d6c.bin",
@@ -1735,15 +1763,16 @@
    },
    "depends": {},
    "date": "2026-12-29",
-   "code_commit": "a583ad2"
+   "code_commit": "a583ad2",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 399443 bytes (hash fnv1a64:382d796edd7581a8) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plojack-5p-9s8d6c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plojack, 5 players, flop 9s8d6c (rainbow, connected)",
    "file": "solves/plojack-5p-9s8d6c.bin",
-   "bytes": 852586,
-   "hash": "fnv1a64:9791454e7205821f",
+   "bytes": 215181,
+   "hash": "fnv1a64:2016d61f1d7b11c6",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plojack --flop 9s8d6c --players 5 --bets 100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plojack-5p-9s8d6c.bin",
@@ -1778,15 +1807,16 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-29",
-   "code_commit": "a583ad2"
+   "code_commit": "a583ad2",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 852586 bytes (hash fnv1a64:9791454e7205821f) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plo4-5p-Qh7h7c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 5 players, flop Qh7h7c (paired)",
    "file": "solves/plo4-5p-Qh7h7c.bin",
-   "bytes": 395135,
-   "hash": "fnv1a64:f9c4acfbe7bb3776",
+   "bytes": 119214,
+   "hash": "fnv1a64:f70e45bc048ca817",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plo4 --flop Qh7h7c --players 5 --bets 100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plo4-5p-Qh7h7c.bin",
@@ -1819,15 +1849,16 @@
    },
    "depends": {},
    "date": "2026-12-29",
-   "code_commit": "a583ad2"
+   "code_commit": "a583ad2",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 395135 bytes (hash fnv1a64:f9c4acfbe7bb3776) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plojack-5p-Qh7h7c",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plojack, 5 players, flop Qh7h7c (paired)",
    "file": "solves/plojack-5p-Qh7h7c.bin",
-   "bytes": 838173,
-   "hash": "fnv1a64:8a8c15455061f195",
+   "bytes": 209769,
+   "hash": "fnv1a64:66ff2a4b8ebaeea5",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plojack --flop Qh7h7c --players 5 --bets 100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plojack-5p-Qh7h7c.bin",
@@ -1862,15 +1893,16 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-29",
-   "code_commit": "a583ad2"
+   "code_commit": "a583ad2",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 838173 bytes (hash fnv1a64:8a8c15455061f195) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plo4-5p-Jh8h4h",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plo4, 5 players, flop Jh8h4h (monotone)",
    "file": "solves/plo4-5p-Jh8h4h.bin",
-   "bytes": 379328,
-   "hash": "fnv1a64:022082555be2dbc5",
+   "bytes": 110175,
+   "hash": "fnv1a64:f2442dc0000b953b",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plo4 --flop Jh8h4h --players 5 --bets 100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plo4-5p-Jh8h4h.bin",
@@ -1903,15 +1935,16 @@
    },
    "depends": {},
    "date": "2026-12-29",
-   "code_commit": "a583ad2"
+   "code_commit": "a583ad2",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 379328 bytes (hash fnv1a64:022082555be2dbc5) with `sgs repack`, which confirmed an identical strategy"
   },
   {
    "id": "plojack-5p-Jh8h4h",
    "kind": "solve",
    "what": "Bomb pot betting strategy, plojack, 5 players, flop Jh8h4h (monotone)",
    "file": "solves/plojack-5p-Jh8h4h.bin",
-   "bytes": 828674,
-   "hash": "fnv1a64:b8966822ca407fb4",
+   "bytes": 200202,
+   "hash": "fnv1a64:d49ec4ec3569f4bf",
    "rules_version": "house-1",
    "algo_version": "mccfr-buckets-1",
    "generated_by": "./sgs solve --game plojack --flop Jh8h4h --players 5 --bets 100 --iters 20000000 --seed 1 --threads 1 --out library/solves/plojack-5p-Jh8h4h.bin",
@@ -1946,7 +1979,656 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-29",
-   "code_commit": "a583ad2"
+   "code_commit": "a583ad2",
+   "container": "packed (SGSOLV5); rewritten 2026-12-30 at 2346c1d from the 8-bit file of 828674 bytes (hash fnv1a64:b8966822ca407fb4) with `sgs repack`, which confirmed an identical strategy"
+  },
+  {
+   "id": "plo4-6p-AsKd6c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plo4, 6 players, flop AsKd6c (rainbow, ace-king high)",
+   "file": "solves/plo4-6p-AsKd6c.bin",
+   "bytes": 353342,
+   "hash": "fnv1a64:37d18022fa6c2504",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plo4 --flop AsKd6c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plo4-6p-AsKd6c.bin",
+   "params": {
+    "game": "plo4",
+    "flop": "AsKd6c",
+    "players": 6,
+    "stack": 20,
+    "bets": "100",
+    "raises": 1,
+    "deals": 40000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.015,
+    "max_gain_pct_of_starting_pot": 0.3,
+    "ev_by_seat_antes": [
+     "-0.091",
+     "-0.068",
+     "-0.044",
+     "+0.006",
+     "+0.054",
+     "+0.143"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "betting_tree": "one bet size (pot) and one raise per street: a coarser betting tree than the three-handed solves",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {},
+   "date": "2026-12-30",
+   "code_commit": "3a603e7"
+  },
+  {
+   "id": "plojack-6p-AsKd6c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plojack, 6 players, flop AsKd6c (rainbow, ace-king high)",
+   "file": "solves/plojack-6p-AsKd6c.bin",
+   "bytes": 587970,
+   "hash": "fnv1a64:6ef546e3f6026d86",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plojack --flop AsKd6c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plojack-6p-AsKd6c.bin",
+   "params": {
+    "game": "plojack",
+    "flop": "AsKd6c",
+    "players": 6,
+    "stack": 20,
+    "bets": "100",
+    "raises": 1,
+    "deals": 40000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.003,
+    "max_gain_pct_of_starting_pot": 0.1,
+    "ev_by_seat_antes": [
+     "-0.066",
+     "-0.047",
+     "-0.027",
+     "+0.009",
+     "+0.069",
+     "+0.062"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "betting_tree": "one bet size (pot) and one raise per street: a coarser betting tree than the three-handed solves",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
+   },
+   "date": "2026-12-30",
+   "code_commit": "3a603e7"
+  },
+  {
+   "id": "plo4-6p-KhQh5c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plo4, 6 players, flop KhQh5c (two-tone, two broadway cards)",
+   "file": "solves/plo4-6p-KhQh5c.bin",
+   "bytes": 349960,
+   "hash": "fnv1a64:53c17098e67f5ae9",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plo4 --flop KhQh5c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plo4-6p-KhQh5c.bin",
+   "params": {
+    "game": "plo4",
+    "flop": "KhQh5c",
+    "players": 6,
+    "stack": 20,
+    "bets": "100",
+    "raises": 1,
+    "deals": 40000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.014,
+    "max_gain_pct_of_starting_pot": 0.2,
+    "ev_by_seat_antes": [
+     "-0.082",
+     "-0.050",
+     "-0.037",
+     "-0.007",
+     "+0.051",
+     "+0.125"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "betting_tree": "one bet size (pot) and one raise per street: a coarser betting tree than the three-handed solves",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {},
+   "date": "2026-12-30",
+   "code_commit": "3a603e7"
+  },
+  {
+   "id": "plojack-6p-KhQh5c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plojack, 6 players, flop KhQh5c (two-tone, two broadway cards)",
+   "file": "solves/plojack-6p-KhQh5c.bin",
+   "bytes": 604587,
+   "hash": "fnv1a64:e02f63bdd7380904",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plojack --flop KhQh5c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plojack-6p-KhQh5c.bin",
+   "params": {
+    "game": "plojack",
+    "flop": "KhQh5c",
+    "players": 6,
+    "stack": 20,
+    "bets": "100",
+    "raises": 1,
+    "deals": 40000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.004,
+    "max_gain_pct_of_starting_pot": 0.1,
+    "ev_by_seat_antes": [
+     "-0.055",
+     "-0.032",
+     "-0.009",
+     "+0.012",
+     "+0.054",
+     "+0.030"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "betting_tree": "one bet size (pot) and one raise per street: a coarser betting tree than the three-handed solves",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
+   },
+   "date": "2026-12-30",
+   "code_commit": "3a603e7"
+  },
+  {
+   "id": "plo4-6p-7s5d2c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plo4, 6 players, flop 7s5d2c (rainbow, low)",
+   "file": "solves/plo4-6p-7s5d2c.bin",
+   "bytes": 359041,
+   "hash": "fnv1a64:617ffbabdb742498",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plo4 --flop 7s5d2c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plo4-6p-7s5d2c.bin",
+   "params": {
+    "game": "plo4",
+    "flop": "7s5d2c",
+    "players": 6,
+    "stack": 20,
+    "bets": "100",
+    "raises": 1,
+    "deals": 40000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.008,
+    "max_gain_pct_of_starting_pot": 0.1,
+    "ev_by_seat_antes": [
+     "-0.071",
+     "-0.060",
+     "-0.039",
+     "+0.011",
+     "+0.034",
+     "+0.125"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "betting_tree": "one bet size (pot) and one raise per street: a coarser betting tree than the three-handed solves",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {},
+   "date": "2026-12-30",
+   "code_commit": "3a603e7"
+  },
+  {
+   "id": "plojack-6p-7s5d2c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plojack, 6 players, flop 7s5d2c (rainbow, low)",
+   "file": "solves/plojack-6p-7s5d2c.bin",
+   "bytes": 677398,
+   "hash": "fnv1a64:cab253e51dc11342",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plojack --flop 7s5d2c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plojack-6p-7s5d2c.bin",
+   "params": {
+    "game": "plojack",
+    "flop": "7s5d2c",
+    "players": 6,
+    "stack": 20,
+    "bets": "100",
+    "raises": 1,
+    "deals": 40000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.013,
+    "max_gain_pct_of_starting_pot": 0.2,
+    "ev_by_seat_antes": [
+     "-0.046",
+     "-0.028",
+     "-0.009",
+     "+0.026",
+     "+0.066",
+     "-0.009"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "betting_tree": "one bet size (pot) and one raise per street: a coarser betting tree than the three-handed solves",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
+   },
+   "date": "2026-12-30",
+   "code_commit": "3a603e7"
+  },
+  {
+   "id": "plo4-6p-QsJdTc",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plo4, 6 players, flop QsJdTc (rainbow, three to a straight)",
+   "file": "solves/plo4-6p-QsJdTc.bin",
+   "bytes": 293921,
+   "hash": "fnv1a64:39b2685e99943d67",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plo4 --flop QsJdTc --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plo4-6p-QsJdTc.bin",
+   "params": {
+    "game": "plo4",
+    "flop": "QsJdTc",
+    "players": 6,
+    "stack": 20,
+    "bets": "100",
+    "raises": 1,
+    "deals": 40000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.01,
+    "max_gain_pct_of_starting_pot": 0.2,
+    "ev_by_seat_antes": [
+     "-0.069",
+     "-0.046",
+     "-0.023",
+     "+0.008",
+     "+0.039",
+     "+0.091"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "betting_tree": "one bet size (pot) and one raise per street: a coarser betting tree than the three-handed solves",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {},
+   "date": "2026-12-30",
+   "code_commit": "3a603e7"
+  },
+  {
+   "id": "plojack-6p-QsJdTc",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plojack, 6 players, flop QsJdTc (rainbow, three to a straight)",
+   "file": "solves/plojack-6p-QsJdTc.bin",
+   "bytes": 547910,
+   "hash": "fnv1a64:fd69ebda0e31982e",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plojack --flop QsJdTc --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plojack-6p-QsJdTc.bin",
+   "params": {
+    "game": "plojack",
+    "flop": "QsJdTc",
+    "players": 6,
+    "stack": 20,
+    "bets": "100",
+    "raises": 1,
+    "deals": 40000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.007,
+    "max_gain_pct_of_starting_pot": 0.1,
+    "ev_by_seat_antes": [
+     "-0.056",
+     "-0.030",
+     "-0.014",
+     "+0.009",
+     "+0.045",
+     "+0.046"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "betting_tree": "one bet size (pot) and one raise per street: a coarser betting tree than the three-handed solves",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
+   },
+   "date": "2026-12-30",
+   "code_commit": "3a603e7"
+  },
+  {
+   "id": "plo4-6p-6h5h4c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plo4, 6 players, flop 6h5h4c (two-tone, low and connected)",
+   "file": "solves/plo4-6p-6h5h4c.bin",
+   "bytes": 352409,
+   "hash": "fnv1a64:ea947653599209cc",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plo4 --flop 6h5h4c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plo4-6p-6h5h4c.bin",
+   "params": {
+    "game": "plo4",
+    "flop": "6h5h4c",
+    "players": 6,
+    "stack": 20,
+    "bets": "100",
+    "raises": 1,
+    "deals": 40000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.009,
+    "max_gain_pct_of_starting_pot": 0.1,
+    "ev_by_seat_antes": [
+     "-0.075",
+     "-0.053",
+     "-0.034",
+     "-0.010",
+     "+0.046",
+     "+0.127"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "betting_tree": "one bet size (pot) and one raise per street: a coarser betting tree than the three-handed solves",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {},
+   "date": "2026-12-30",
+   "code_commit": "3a603e7"
+  },
+  {
+   "id": "plojack-6p-6h5h4c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plojack, 6 players, flop 6h5h4c (two-tone, low and connected)",
+   "file": "solves/plojack-6p-6h5h4c.bin",
+   "bytes": 604455,
+   "hash": "fnv1a64:5bc592c6adf210d4",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plojack --flop 6h5h4c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plojack-6p-6h5h4c.bin",
+   "params": {
+    "game": "plojack",
+    "flop": "6h5h4c",
+    "players": 6,
+    "stack": 20,
+    "bets": "100",
+    "raises": 1,
+    "deals": 40000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.008,
+    "max_gain_pct_of_starting_pot": 0.1,
+    "ev_by_seat_antes": [
+     "-0.052",
+     "-0.033",
+     "-0.005",
+     "+0.024",
+     "+0.063",
+     "+0.004"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "betting_tree": "one bet size (pot) and one raise per street: a coarser betting tree than the three-handed solves",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
+   },
+   "date": "2026-12-30",
+   "code_commit": "3a603e7"
+  },
+  {
+   "id": "plo4-6p-8s8d3c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plo4, 6 players, flop 8s8d3c (paired, rainbow)",
+   "file": "solves/plo4-6p-8s8d3c.bin",
+   "bytes": 311443,
+   "hash": "fnv1a64:55e58924db74ca3f",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plo4 --flop 8s8d3c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plo4-6p-8s8d3c.bin",
+   "params": {
+    "game": "plo4",
+    "flop": "8s8d3c",
+    "players": 6,
+    "stack": 20,
+    "bets": "100",
+    "raises": 1,
+    "deals": 40000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.009,
+    "max_gain_pct_of_starting_pot": 0.1,
+    "ev_by_seat_antes": [
+     "-0.062",
+     "-0.046",
+     "-0.016",
+     "+0.005",
+     "+0.034",
+     "+0.084"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "betting_tree": "one bet size (pot) and one raise per street: a coarser betting tree than the three-handed solves",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {},
+   "date": "2026-12-30",
+   "code_commit": "3a603e7"
+  },
+  {
+   "id": "plojack-6p-8s8d3c",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plojack, 6 players, flop 8s8d3c (paired, rainbow)",
+   "file": "solves/plojack-6p-8s8d3c.bin",
+   "bytes": 511681,
+   "hash": "fnv1a64:d6d6a29297060354",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plojack --flop 8s8d3c --players 6 --bets 100 --iters 40000000 --seed 1 --threads 1 --out library/solves/plojack-6p-8s8d3c.bin",
+   "params": {
+    "game": "plojack",
+    "flop": "8s8d3c",
+    "players": 6,
+    "stack": 20,
+    "bets": "100",
+    "raises": 1,
+    "deals": 40000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.008,
+    "max_gain_pct_of_starting_pot": 0.1,
+    "ev_by_seat_antes": [
+     "-0.045",
+     "-0.029",
+     "-0.023",
+     "+0.004",
+     "+0.033",
+     "+0.060"
+    ],
+    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "betting_tree": "one bet size (pot) and one raise per street: a coarser betting tree than the three-handed solves",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
+   },
+   "date": "2026-12-30",
+   "code_commit": "3a603e7"
+  },
+  {
+   "id": "bj-showdown-3p",
+   "kind": "bj-ev-showdown",
+   "what": "Measured value of hitting vs standing at the showdowns the solved betting strategies reach, 3 players dealt in, by whether anyone bet and how many players are left",
+   "file": "bj_showdown_3p.tsv",
+   "bytes": 39625,
+   "hash": "fnv1a64:493a2bc17fc3fe76",
+   "rules_version": "house-1",
+   "algo_version": "bj-showdown-1",
+   "generated_by": "./sgs bj-ev --solve out/plojack_3way.bin,library/solves/plojack-3p-Ks8d3c.bin,library/solves/plojack-3p-As7d4d.bin,library/solves/plojack-3p-9s8d6c.bin,library/solves/plojack-3p-Qh7h7c.bin,library/solves/plojack-3p-Jh8h4h.bin --iters 20000000 --seed 1 --threads 2 --tsv library/bj_showdown_3p.tsv",
+   "params": {
+    "players": 3,
+    "solves": 6,
+    "flops": "Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h",
+    "deals_per_solve": 20000000,
+    "seed": 1,
+    "threads": 2,
+    "policy": "data/bj_policy.bin"
+   },
+   "accuracy": {
+    "situations_decided_at_4se_with_400_showdowns": 591,
+    "chart_plays_the_worse_action_in": 6,
+    "chart_gives_up_pct_of_half_per_showdown": 0.0287,
+    "pct_holding_20_or_21_dealt": 9.6,
+    "pct_holding_20_or_21_showdown_nobody_bet": 3.5,
+    "pct_holding_20_or_21_showdown_bets_went_in": 14.8,
+    "largest_gap_se_in_situations_with_10000_showdowns": 0.00569,
+    "unit": "share of the blackjack half",
+    "meaning": "the other players stay on the hit/stand chart; showdown hands are the ones the solver's own betting strategy brings there, which is not how every table plays"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2",
+    "../out/plojack_3way.bin": "fnv1a64:93fff7a826ca2d4d",
+    "solves/plojack-3p-Ks8d3c.bin": "fnv1a64:a78f4b8182a696ef",
+    "solves/plojack-3p-As7d4d.bin": "fnv1a64:d65a4768b5975aa7",
+    "solves/plojack-3p-9s8d6c.bin": "fnv1a64:40667602f2b06042",
+    "solves/plojack-3p-Qh7h7c.bin": "fnv1a64:2408d246c10b4960",
+    "solves/plojack-3p-Jh8h4h.bin": "fnv1a64:f008a592c4948272"
+   },
+   "date": "2026-12-30",
+   "code_commit": "2630a2f"
+  },
+  {
+   "id": "bj-showdown-5p",
+   "kind": "bj-ev-showdown",
+   "what": "Measured value of hitting vs standing at the showdowns the solved betting strategies reach, 5 players dealt in, by whether anyone bet and how many players are left",
+   "file": "bj_showdown_5p.tsv",
+   "bytes": 164116,
+   "hash": "fnv1a64:5976f3a4a25ab552",
+   "rules_version": "house-1",
+   "algo_version": "bj-showdown-1",
+   "generated_by": "./sgs bj-ev --solve library/solves/plojack-5p-Th9h2c.bin,library/solves/plojack-5p-Ks8d3c.bin,library/solves/plojack-5p-As7d4d.bin,library/solves/plojack-5p-9s8d6c.bin,library/solves/plojack-5p-Qh7h7c.bin,library/solves/plojack-5p-Jh8h4h.bin --iters 20000000 --seed 1 --threads 2 --tsv library/bj_showdown_5p.tsv",
+   "params": {
+    "players": 5,
+    "solves": 6,
+    "flops": "Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h",
+    "deals_per_solve": 20000000,
+    "seed": 1,
+    "threads": 2,
+    "policy": "data/bj_policy.bin"
+   },
+   "accuracy": {
+    "situations_decided_at_4se_with_400_showdowns": 1473,
+    "chart_plays_the_worse_action_in": 11,
+    "chart_gives_up_pct_of_half_per_showdown": 0.0249,
+    "pct_holding_20_or_21_dealt": 9.6,
+    "pct_holding_20_or_21_showdown_nobody_bet": 3.7,
+    "pct_holding_20_or_21_showdown_bets_went_in": 17.6,
+    "largest_gap_se_in_situations_with_10000_showdowns": 0.00496,
+    "unit": "share of the blackjack half",
+    "meaning": "the other players stay on the hit/stand chart; showdown hands are the ones the solver's own betting strategy brings there, which is not how every table plays"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2",
+    "solves/plojack-5p-Th9h2c.bin": "fnv1a64:df50eb027b753704",
+    "solves/plojack-5p-Ks8d3c.bin": "fnv1a64:976fedf1520d5a1a",
+    "solves/plojack-5p-As7d4d.bin": "fnv1a64:697d8f041937b24d",
+    "solves/plojack-5p-9s8d6c.bin": "fnv1a64:2016d61f1d7b11c6",
+    "solves/plojack-5p-Qh7h7c.bin": "fnv1a64:66ff2a4b8ebaeea5",
+    "solves/plojack-5p-Jh8h4h.bin": "fnv1a64:d49ec4ec3569f4bf"
+   },
+   "date": "2026-12-30",
+   "code_commit": "2630a2f"
+  },
+  {
+   "id": "bj-showdown-6p",
+   "kind": "bj-ev-showdown",
+   "what": "Measured value of hitting vs standing at the showdowns the solved betting strategies reach, 6 players dealt in, by whether anyone bet and how many players are left",
+   "file": "bj_showdown_6p.tsv",
+   "bytes": 277749,
+   "hash": "fnv1a64:696a553c013854fa",
+   "rules_version": "house-1",
+   "algo_version": "bj-showdown-1",
+   "generated_by": "./sgs bj-ev --solve library/solves/plojack-6p-Th9h2c.bin,library/solves/plojack-6p-Ks8d3c.bin,library/solves/plojack-6p-As7d4d.bin,library/solves/plojack-6p-9s8d6c.bin,library/solves/plojack-6p-Qh7h7c.bin,library/solves/plojack-6p-Jh8h4h.bin,library/solves/plojack-6p-AsKd6c.bin,library/solves/plojack-6p-KhQh5c.bin,library/solves/plojack-6p-7s5d2c.bin,library/solves/plojack-6p-QsJdTc.bin,library/solves/plojack-6p-6h5h4c.bin,library/solves/plojack-6p-8s8d3c.bin --iters 20000000 --seed 1 --threads 2 --tsv library/bj_showdown_6p.tsv",
+   "params": {
+    "players": 6,
+    "solves": 12,
+    "flops": "Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h AsKd6c KhQh5c 7s5d2c QsJdTc 6h5h4c 8s8d3c",
+    "deals_per_solve": 20000000,
+    "seed": 1,
+    "threads": 2,
+    "policy": "data/bj_policy.bin"
+   },
+   "accuracy": {
+    "situations_decided_at_4se_with_400_showdowns": 2318,
+    "chart_plays_the_worse_action_in": 18,
+    "chart_gives_up_pct_of_half_per_showdown": 0.0256,
+    "pct_holding_20_or_21_dealt": 9.7,
+    "pct_holding_20_or_21_showdown_nobody_bet": 3.1,
+    "pct_holding_20_or_21_showdown_bets_went_in": 16.2,
+    "largest_gap_se_in_situations_with_10000_showdowns": 0.0049,
+    "unit": "share of the blackjack half",
+    "meaning": "the other players stay on the hit/stand chart; showdown hands are the ones the solver's own betting strategy brings there, which is not how every table plays"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2",
+    "solves/plojack-6p-Th9h2c.bin": "fnv1a64:08781c69efb0d371",
+    "solves/plojack-6p-Ks8d3c.bin": "fnv1a64:53f8476b8a7d2e3d",
+    "solves/plojack-6p-As7d4d.bin": "fnv1a64:82758894510c6926",
+    "solves/plojack-6p-9s8d6c.bin": "fnv1a64:075c76124733fa70",
+    "solves/plojack-6p-Qh7h7c.bin": "fnv1a64:22568c5a0d5bf19a",
+    "solves/plojack-6p-Jh8h4h.bin": "fnv1a64:e2edda34d0d1e7be",
+    "solves/plojack-6p-AsKd6c.bin": "fnv1a64:6ef546e3f6026d86",
+    "solves/plojack-6p-KhQh5c.bin": "fnv1a64:e02f63bdd7380904",
+    "solves/plojack-6p-7s5d2c.bin": "fnv1a64:cab253e51dc11342",
+    "solves/plojack-6p-QsJdTc.bin": "fnv1a64:fd69ebda0e31982e",
+    "solves/plojack-6p-6h5h4c.bin": "fnv1a64:5bc592c6adf210d4",
+    "solves/plojack-6p-8s8d3c.bin": "fnv1a64:d6d6a29297060354"
+   },
+   "date": "2026-12-30",
+   "code_commit": "2630a2f"
   }
  ]
 }

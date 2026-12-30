@@ -6,6 +6,7 @@
 #include "abstraction.h"
 #include "bj.h"
 #include "equity.h"
+#include <cstdio>
 #include <functional>
 
 namespace sg {
@@ -57,6 +58,26 @@ struct Strategy {
     uint64_t iterations = 0;
 };
 
+// Hit/stand decisions at the showdowns a solved betting strategy actually reaches, as opposed to
+// the random hands the hit/stand charts were trained on.  "Line" 0 is a pot nobody bet into (all
+// players check to the river), line 1 a pot with at least one bet.
+struct ShowdownBJ {
+    uint64_t deals = 0;
+    // [line][players at showdown], as a count of deals; index 1 is "ended without a showdown".
+    double reached[2][MAX_PLAYERS + 1] = {};
+    // [line][players at showdown]: measured stand / hit values with everyone else on the chart;
+    // seats are places in the hit/stand order, seatShare is a sum over .deals showdowns.
+    BJActionValues values[2][MAX_PLAYERS + 1];
+    // Two-card blackjack hands by class (20-21, 18-19, free hit, stiff 12-17), as counts of hands:
+    // [0] and [1] the players at showdown on each line, [2] every hand dealt.
+    double startClass[3][4] = {};
+    // Adds another measurement's sums (for example the same table size on another flop).
+    void add(const ShowdownBJ& o);
+    // One row per situation: line ("checked" or "bet"), players at showdown, then the columns of
+    // `sgs bj-ev --tsv`.  readBjShowdownTsv in library.h reads it back.
+    std::string tsv() const;
+};
+
 class Engine {
 public:
     SolveSpec spec;
@@ -75,6 +96,9 @@ public:
     // Sets the engine up for a toy game instead of a real flop: same tree builder, trainer, simulator
     // and tables, but deals are drawn from the list.  Returns false with a message on bad input.
     bool initToy(const ToyGame& g, std::string* err);
+    // Only the betting tree and the table sizes, without hand buckets or the hit/stand policy:
+    // enough to read, compare and rewrite solve files, not to train or to look hands up.
+    bool initShape(const SolveSpec& s, std::string* err);
     std::vector<ToyDeal> toyDeals;  // empty for a real game
     std::vector<double> toyCdf;
 
@@ -93,10 +117,58 @@ public:
     void simulate(const std::vector<float>* const* seatProb, const bool* purify, uint64_t iters, uint64_t seed,
                   double* ev, int threads = 1) const;
 
-    // compact = true writes 16-bit log-scale row weights and 8-bit probabilities (each row rounded
-    // to steps of 1/255 that still sum to one), leaving out rows that were never seen in training:
-    // those read back as "every action equally often".  load() also reads the two older formats.
-    bool save(const Strategy& st, const std::string& path, bool compact = true) const;
+    // Plays `iters` deals with every seat on `prob` and, at each showdown, measures the value of
+    // standing and of hitting for every player in turn (bjMeasureDeal).  Split game only: returns
+    // false otherwise.  Deterministic for a given (iters, seed, threads).
+    bool showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t seed, int threads, ShowdownBJ& out) const;
+    static const char* bjClassName(int cls);
+    // Plays `deals` deals the same way and writes every showdown as one text line, for checking
+    // showdownBJ with other code (tools/verify_library.py):
+    //   checked|bet  <five board cards>  <one four-card hand per seat in betting order, "-" if folded>  <stub cards>
+    // Returns the number of showdowns written, or -1 on error (not the split game, bad strategy).
+    long long dumpShowdowns(const std::vector<float>& prob, uint64_t deals, uint64_t seed, FILE* out) const;
+    // Plays every deal three times with the same cards: everyone on `base`; `seat` on `dev`
+    // instead; `seat` on the most likely action of `dev` instead.  One deal serves all three (and,
+    // in the split game, one hit/stand playout per set of players), which is where the time
+    // goes; the measured noise of the differences is about what separate simulations give.  evBase gets every seat's result, evMixed and evPure the result of `seat` only.
+    // Deterministic for a given (iters, seed, threads).
+    // seMixed / sePure, if given, get the standard error of (evMixed - evBase[seat]) and of
+    // (evPure - evBase[seat]), from the deal-by-deal differences.
+    void simulatePaired(const std::vector<float>& base, const std::vector<float>& dev, int seat, uint64_t iters, uint64_t seed,
+                        int threads, double* evBase, double* evMixed, double* evPure, double* seMixed = nullptr,
+                        double* sePure = nullptr) const;
+    // Best-response check: every other seat is frozen on `st` while one seat re-learns its play
+    // from scratch for `iters` deals; its result (the better of its mixed and its most-likely-
+    // action strategy, over `simIters` simulated deals) is compared with what it earned before
+    // on the same deals (simulatePaired).
+    // The largest gain over the seats is a lower bound on how far `st` is from unbeatable inside
+    // the bucketed game.  onSeat, if given, is called as each seat finishes.
+    struct CheckResult {
+        double ev[MAX_PLAYERS] = {0};    // antes per hand by seat under `st`
+        double best[MAX_PLAYERS] = {0};  // the responder's result in that seat
+        double gain[MAX_PLAYERS] = {0};
+        double gainSE[MAX_PLAYERS] = {0};  // standard error of the gain's measurement (not of the responder's skill)
+        double worst = 0;                // largest gain (over the seats measured)
+        double worstSE = 0;              // its standard error (the largest of the seats' if nothing was gained)
+        int seats = 0;                   // seats measured: all of them unless stopAbove cut it short
+    };
+    // stopAbove: give up as soon as one seat gains more than this (the strategy is already known
+    // to be worse than an alternative); the remaining seats are then not measured.
+    CheckResult check(const Strategy& st, uint64_t iters, uint64_t simIters, int threads,
+                      const std::function<void(int seat, const CheckResult&)>& onSeat = nullptr, double stopAbove = 1e300) const;
+    // Three file formats, all of which load():
+    //   SOLVE_FLOAT32  every probability and row weight as a 32-bit float;
+    //   SOLVE_BYTES    16-bit log-scale row weights and 8-bit probabilities (each row rounded to
+    //                  steps of 1/255 that still sum to one), leaving out rows that were never
+    //                  seen in training: those read back as "every action equally often";
+    //   SOLVE_PACKED   exactly the SOLVE_BYTES content, squeezed through an adaptive range coder
+    //                  and protected by a length and a checksum (the default; about a third of
+    //                  the SOLVE_BYTES size on the shipped library).
+    // load() also reads the older 8-bit format that kept unseen rows.
+    enum SolveFormat { SOLVE_FLOAT32, SOLVE_BYTES, SOLVE_PACKED };
+    bool save(const Strategy& st, const std::string& path, SolveFormat format = SOLVE_PACKED) const;
+    // "float32", "bytes", "packed", or "" if the file is not a solve file.
+    static std::string fileFormat(const std::string& path);
     static bool loadSpec(const std::string& path, SolveSpec& spec);
     bool load(Strategy& st, const std::string& path) const;
 

@@ -287,6 +287,44 @@ int runToyGameTests() {
                 CHECK(got > exact - 0.01, "responder in seat %d earned %.5f, exact best reply %.5f", seat, got, exact);
                 worstMiss = std::max(worstMiss, exact - got);
             }
+            // Engine::check is the packaged form of the same procedure (what `sgs check` and
+            // `sgs advise` call).  Against coin flips the exact gains are 1/2 - 1/8 for the first
+            // player and 5/12 + 1/8 for the second; against the textbook strategy there is nothing
+            // to gain.  It measures by simulation, so allow for sampling noise.
+            Strategy coin, book;
+            coin.prob = uni;
+            coin.rowWeight.assign(e.rows, 1.f);
+            book.prob = eq;
+            book.rowWeight.assign(e.rows, 1.f);
+            int calls = 0;
+            const Engine::CheckResult cr = e.check(coin, 500000, 1000000, 1, [&](int, const Engine::CheckResult&) { calls++; });
+            CHECK(std::fabs(cr.gain[0] - 0.375) < 0.02 && std::fabs(cr.gain[1] - (5.0 / 12 + 0.125)) < 0.02 && calls == 2,
+                  "check() against coin flips: gains %.4f and %.4f, want 0.3750 and 0.5417", cr.gain[0], cr.gain[1]);
+            CHECK(cr.worst == std::max(cr.gain[0], cr.gain[1]) && std::fabs(cr.ev[0] - 0.125) < 0.01 && std::fabs(cr.ev[0] + cr.ev[1]) < 1e-9,
+                  "check() baseline: %.4f for the first player, want 0.125, and the seats must sum to zero", cr.ev[0]);
+            const Engine::CheckResult early = e.check(coin, 500000, 1000000, 1, nullptr, 0.1);
+            CHECK(early.seats == 1 && cr.seats == 2 && early.gain[0] == cr.gain[0] && early.worst == cr.gain[0],
+                  "check() with a limit of 0.1 must stop after the first seat (measured %d seats)", early.seats);
+            // The simulation underneath: one deal played three ways.  Against exact values for
+            // coin flips with the first player switched to the textbook strategy (which never
+            // mixes at its first decision but does later, so mixed and pure differ).
+            {
+                double b3[MAX_PLAYERS], m3, p3, sm, sp, b4[MAX_PLAYERS], m4, p4;
+                e.simulatePaired(uni, eq, 0, 400000, 9, 1, b3, &m3, &p3, &sm, &sp);
+                e.simulatePaired(uni, eq, 0, 400000, 9, 1, b4, &m4, &p4);
+                CHECK(b3[0] == b4[0] && m3 == m4 && p3 == p4, "simulatePaired must repeat exactly for the same seed and threads");
+                Profile pr;
+                same(pr, uni, 2);
+                const double exactBase = x.ev(0, pr);
+                pr[0] = &eq;
+                const double exactMixed = x.ev(0, pr);
+                CHECK(std::fabs(b3[0] - exactBase) < 0.01 && std::fabs(b3[0] + b3[1]) < 1e-9, "paired baseline %.4f, exact %.4f, and seats must sum to zero", b3[0], exactBase);
+                CHECK(sm > 0 && sm < 0.01 && sp > 0 && std::fabs((m3 - b3[0]) - (exactMixed - exactBase)) < 4 * sm,
+                      "paired difference %.4f +/- %.4f, exact %.4f", m3 - b3[0], sm, exactMixed - exactBase);
+                CHECK(std::fabs(cr.gainSE[0]) > 0 && cr.worstSE == (cr.gain[0] >= cr.gain[1] ? cr.gainSE[0] : cr.gainSE[1]), "check() reports the standard error of its largest gain");
+            }
+            const Engine::CheckResult cb = e.check(book, 500000, 1000000, 1);
+            CHECK(cb.worst < 0.01, "check() against the textbook strategy found a gain of %.4f", cb.worst);
             printf("    2M deals: value %.4f (exact answer -0.0556), beatable by %.4f antes in total; responder misses %.4f of the exact best reply to coin flips\n",
                    t.ev[0], t.conv, worstMiss);
         }

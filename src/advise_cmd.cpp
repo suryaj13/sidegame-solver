@@ -80,6 +80,23 @@ static int adviseBj(const Args& a, const Library* lib) {
         }
     }
     if (n < 2 || n > BJ_MAX_PLAYERS) { printf("--players must be 2 to 6 (players still in at showdown)\n"); return 1; }
+    // --table and --pot ask for a second answer from showdowns that solved betting strategies reach.
+    const bool wantShowdown = a.has("table") || a.has("pot");
+    const int table = (int)a.integer("table", 0);
+    const std::string pot = a.str("pot", "");
+    if (wantShowdown) {
+        if (!a.has("table") || !a.has("pot")) {
+            printf("--table (how many players were dealt in) and --pot (checked or bet) go together, e.g. --table 6 --pot bet\n");
+            return 1;
+        }
+        if (pot != "checked" && pot != "bet") { printf("--pot is `checked` (nobody bet on any street) or `bet`\n"); return 1; }
+        if (table < n || table > BJ_MAX_PLAYERS) { printf("--table is how many players were dealt in: %d (the players at showdown) to %d\n", n, BJ_MAX_PLAYERS); return 1; }
+        if (pot == "checked" && table != n) {
+            printf("in a pot nobody bet into nobody has folded, so --players must equal --table (%d)\n", table);
+            return 1;
+        }
+        if (drawn > 0) { printf("--table / --pot cover fresh two-card hands only; leave them out with --drawn\n"); return 1; }
+    }
     if (seat < 1 || seat > n) { printf("--seat is your place in the hit/stand order, 1 (the button, first) to %d\n", n); return 1; }
     if (pat < 0 || pat > seat - 1 || (one >= 0 && pat + one > seat - 1)) {
         printf("--pat / --one count the %d player%s who acted before you: they cannot add up to more than that\n", seat - 1, seat == 2 ? "" : "s");
@@ -165,6 +182,46 @@ static int adviseBj(const Args& a, const Library* lib) {
     if (anyHit && anyStand) printf("  It turns on how many cards the players who drew took (add --one N):\n%s", lines.c_str());
     printf("  source: %s\n", source.c_str());
     printf("  Assumes everyone else plays the solved chart and reached showdown with random hands.\n");
+    if (!wantShowdown) return 0;
+
+    // The same question at the showdowns solved betting strategies reach, where hands are not random.
+    printf("\nAt showdowns the solver's own betting reaches (%d dealt in, %s, %d still in):\n", table, pot == "bet" ? "bets went in" : "nobody bet", n);
+    std::string skip2;
+    const LibEntry* se2 = lib ? lib->find("bj-ev-showdown", {{"players", std::to_string(table)}}, &skip2) : nullptr;
+    printf("%s", skip2.c_str());
+    BJShowdownTable sd;
+    std::string err;
+    if (!se2 || !readBjShowdownTsv(lib->path(*se2), sd, &err)) {
+        printf("  no usable library table for %d-handed pots%s%s.  Measure one solve with\n  `sgs bj-ev --solve <a plojack solve>`, or build the library with `python3 tools/build_library.py`.\n",
+               table, err.empty() ? "" : ": ", err.c_str());
+        return 0;
+    }
+    const BJActionValues& sv = sd.v[pot == "bet" ? 1 : 0][n];
+    const BJActionCell sc = sv.cell.empty() ? BJActionCell() : one >= 0 ? sv.at(seat - 1, pat, one, soft, total) : sv.byPat(seat - 1, pat, soft, total);
+    const std::string src2 = "library entry " + se2->id + " (" + se2->params.text("solves") + " solved flops, " + se2->params.text("deals_per_solve") +
+                             " deals each, built " + se2->date + " at " + se2->commit + ")";
+    if (sc.n < 400) {
+        printf("  This situation came up only %.0f times in the data, too few to measure; use the answer above.\n  source: %s\n", sc.n, src2.c_str());
+        return 0;
+    }
+    const double g2 = sc.gap(), s2 = sc.gapSE();
+    const char* v2 = std::fabs(g2) < 2 * s2 ? "TOO CLOSE TO CALL" : g2 > 0 ? "HIT" : "STAND";
+    printf("  %s.  Hitting wins %.1f%% of the half, standing %.1f%%: %+.1f%% for hitting (+/- %.1f).\n", v2, 100 * sc.evHit(), 100 * sc.evStand(),
+           100 * g2, 100 * 2 * s2);
+    const bool decided1 = std::fabs(gap) >= 2 * se && !(anyHit && anyStand), decided2 = std::fabs(g2) >= 2 * s2;
+    if (decided1 && decided2 && (gap > 0) != (g2 > 0))
+        printf("  This is the opposite of the random-hands answer above.  Players who reach this kind of showdown hold %s blackjack\n"
+               "  hands than random ones, so follow this answer when your table bets and checks roughly the way the solver does.\n",
+               pot == "bet" ? "stronger" : "weaker");
+    else if (decided1 && decided2)
+        printf("  Same play as the random-hands answer above.\n");
+    else if (decided2)
+        printf("  The random-hands answer above could not decide; at these showdowns the play is clear.\n");
+    else
+        printf("  At these showdowns the two plays are worth about the same.\n");
+    printf("  source: %s\n", src2.c_str());
+    printf("  Assumes the others play the solved chart.  The solver checks the river with weak blackjack hands and bets strong ones\n"
+           "  more reliably than people do, so real tables sit somewhere between this answer and the one above.\n");
     return 0;
 }
 
@@ -263,6 +320,9 @@ static int adviseBetting(const Args& a, const Library* lib) {
     Engine eng;
     Strategy st, second;  // `second`: the same spot solved again from other deals (live answers only)
     bool haveSecond = false;
+    const LibEntry* carried = nullptr;  // a stored solve of another flop that checked out better than the live solve
+    std::string carriedFlop;
+    Strategy carriedSt;
     SolveSpec spec = want;
     if (e && !Engine::loadSpec(lib->path(*e), spec)) e = nullptr;
     if (!eng.init(spec, a.str("cache", ""), a.str("policy", "data/bj_policy.bin"), threadArg(a), &err, false)) { printf("error: %s\n", err.c_str()); return 1; }
@@ -272,7 +332,7 @@ static int adviseBetting(const Args& a, const Library* lib) {
         spec = want;
         if (!eng.init(spec, a.str("cache", ""), a.str("policy", "data/bj_policy.bin"), threadArg(a), &err, false)) { printf("error: %s\n", err.c_str()); return 1; }
     }
-    char buf[256];
+    char buf[512];
     if (e) {
         source = "library entry " + e->id + ": " + std::to_string(st.iterations) + " deals, built " + e->date + " at " + e->commit;
         std::string gain = e->accuracy.text("max_gain_antes");
@@ -305,10 +365,77 @@ static int adviseBetting(const Args& a, const Library* lib) {
         st = eng.finish(t, iters);
         second = eng.finish(t2, iters);
         haveSecond = true;
-        snprintf(buf, sizeof buf, "solved live in %.0fs: %llu deals, NOT checked for exploitability. Treat as a rough guide;\n"
-                 "  the library solves use 10x the deals or more. `sgs solve` + `sgs check` gives a checked answer.",
-                 nowSec() - t0, (unsigned long long)iters);
-        source = buf;
+        const double solveSecs = nowSec() - t0;
+        if (a.has("no-check")) {
+            snprintf(buf, sizeof buf, "solved live in %.0fs: %llu deals, NOT checked for exploitability (--no-check). Treat as a rough guide;\n"
+                     "  the library solves use 10x the deals or more.",
+                     solveSecs, (unsigned long long)iters);
+            source = buf;
+        } else {
+            // A quick best-response check of the live solve, and of the nearest stored solves of
+            // the same shape of flop played on this one.  Whichever a deviating seat gains least
+            // against is the answer.  Each gets exactly the same check on exactly this flop.
+            const uint64_t q = (uint64_t)a.num("check-iters", (double)std::max<uint64_t>(1000, iters / 2));
+            const Engine::CheckResult live = eng.check(st, q, q, threadArg(a));
+            std::string tried;
+            // When does a stored solve answer instead of the live one?  The quick check cannot
+            // rank two decent strategies: its noise (two standard errors, about 0.01 antes) is as
+            // big as the gap between them.  What it can do is catch a stand-in that does not fit
+            // this flop, which shows up as a gain several times larger.  And in longer checks
+            // (README, "Flops that are not in the library") a stand-in that passed was level with
+            // or better than a fresh 2M-deal solve every time, having been trained on ten times
+            // the deals.  So: a stored solve answers unless it is measurably worse than the live
+            // solve, and among several the one with the smallest gain.
+            // "Measurably worse" is one combined standard error (and never less than 0.005 antes).
+            // Two would be the usual yardstick, but six-handed the quick check has little power, and
+            // there two standard errors let through a stand-in that a long check showed to be worse
+            // than the live solve (A-K-6 for K-7-2: 0.078 against 0.042).
+            auto noise = [](double se1, double se2) { return std::max(0.005, std::sqrt(se1 * se1 + se2 * se2)); };
+            const double limit = live.worst + noise(live.worstSE, live.worstSE);
+            double bestGain = limit;
+            const FlopTexture wt = flopTexture(want.flop);
+            if (lib)
+                for (const LibEntry* c : lib->similarSolves(want, (int)a.integer("carry", 2))) {
+                    Strategy cs;
+                    SolveSpec from;
+                    if (!Engine::loadSpec(lib->path(*c), from) || !eng.load(cs, lib->path(*c))) continue;
+                    // Stops at the first seat that gains more than the limit: it has lost already.
+                    const Engine::CheckResult cr = eng.check(cs, q, q, threadArg(a), nullptr, limit);
+                    const bool fits = cr.seats == spec.tree.players && cr.worst <= live.worst + noise(live.worstSE, cr.worstSE);
+                    snprintf(buf, sizeof buf, "\n  %s the stored solve of %s (%s) played on this flop: %s%.3f antes (+/- %.3f)",
+                             fits ? "fits:       " : "does not fit:", cardsStr(from.flop, 3).c_str(), describeTexture(flopTexture(from.flop)).c_str(),
+                             cr.seats < spec.tree.players ? "at least " : "", cr.worst, 2 * cr.worstSE);
+                    tried += buf;
+                    if (fits && cr.worst < bestGain) {
+                        bestGain = cr.worst;
+                        carried = c;
+                        carriedFlop = cardsStr(from.flop, 3);
+                        carriedSt = cs;
+                    }
+                }
+            snprintf(buf, sizeof buf, "this flop (%s) is not in the library.  Solved live in %.0fs (%llu deals) and checked in %.0fs:\n",
+                     describeTexture(wt).c_str(), solveSecs, (unsigned long long)iters, nowSec() - t0 - solveSecs);
+            source = buf;
+            if (live.worst > 0) snprintf(buf, sizeof buf, "  live solve:   the most any seat gains by deviating is %.3f antes per hand (+/- %.3f)", live.worst, 2 * live.worstSE);
+            else snprintf(buf, sizeof buf, "  live solve:   no seat found anything to gain by deviating in this check");
+            source += buf;
+            source += tried;
+            if (carried) {
+                // The stored solve wins: it becomes the answer and the live solve the comparison.
+                second = st;
+                st = carriedSt;
+                snprintf(buf, sizeof buf, "\n  => answering from library entry %s (%llu deals on %s), with hands regrouped for your flop: it is not\n"
+                         "     measurably worse than the live solve here and was trained on %.0f times the deals.",
+                         carried->id.c_str(), (unsigned long long)st.iterations, carriedFlop.c_str(), (double)st.iterations / (double)iters);
+                source += buf;
+            } else {
+                source += tried.empty() ? "\n  => answering from the live solve (the library has no solve of a flop of this shape to try)."
+                                        : "\n  => answering from the live solve: no stored solve fits this flop.";
+            }
+            snprintf(buf, sizeof buf, "\n  The check is a quick one (%llu deals per seat): it catches a strategy that does not fit, but finds less than the\n"
+                     "  long checks behind library entries, so do not compare these numbers with theirs.", (unsigned long long)q);
+            source += buf;
+        }
     }
     for (Card& c : hand) c = mapSuit(c, perm);
     const int turn = tc.empty() ? -1 : mapSuit(tc[0], perm), river = rc.empty() ? -1 : mapSuit(rc[0], perm);
@@ -330,7 +457,7 @@ static int adviseBetting(const Args& a, const Library* lib) {
             if (st.rowWeight[eng.rowBase[node] + b] <= 0) printf("   this hand group never reached this spot in training; the numbers above are a default, not advice\n");
             if (haveSecond) {
                 const float* p2 = second.prob.data() + nd.offset + (uint64_t)b * nd.nact;
-                printf("   solved again from other deals: ");
+                printf("%s", carried ? "   this flop solved live:         " : "   solved again from other deals: ");
                 for (int k = 0; k < nd.nact; k++) printf("%s %.0f%%%s", nd.label[k], 100 * p2[k], k + 1 < nd.nact ? ", " : "");
                 const double d = eng.rowDisagreement(st, second, node, b);
                 printf("   (%s)\n", stabilityWord(d));
@@ -339,7 +466,10 @@ static int adviseBetting(const Args& a, const Library* lib) {
     }
     if (haveSecond && nd.type == DECISION) {
         const double d = eng.disagreement(st, second, node);
-        if (d >= 0)
+        if (d >= 0 && carried)
+            printf("\nthe stored solve and the live solve of this flop act differently %.0f%% of the time here, averaged over hand groups (%s).\n",
+                   100 * d, stabilityWord(d));
+        else if (d >= 0)
             printf("\nstability: two independent solves of this spot act differently %.0f%% of the time here, averaged over hand groups (%s).\n"
                    "  More deals (--live-iters) bring them together.\n", 100 * d, stabilityWord(d));
     }

@@ -321,6 +321,74 @@ def read_library(n):
     return rows
 
 
+def check_showdown(chart, dealt, deals, seed, min_count):
+    """The showdown hit/stand table for `dealt`-handed pots against this implementation.
+
+    The solver plays its stored betting strategies and writes out the showdowns it reaches (who is
+    still in, their four cards, the board, the cards hits come from).  Everything after that is
+    done again here: the hit/stand order (button first, then the others in betting order), the
+    card split, the play on the chart and the payouts.
+    """
+    import json
+    manifest = json.load(open(os.path.join(ROOT, "library", "manifest.json")))
+    entry = next((e for e in manifest["entries"] if e["id"] == "bj-showdown-%dp" % dealt), None)
+    if entry is None:
+        print("%d dealt in: no showdown table in the library" % dealt)
+        return False
+    rows = {}
+    with open(os.path.join(ROOT, "library", entry["file"])) as f:
+        header = f.readline().rstrip("\n").split("\t")
+        for line in f:
+            r = dict(zip(header, line.rstrip("\n").split("\t")))
+            rows[(r["line"], int(r["players"]), int(r["seat"]) - 1, int(r["pat"]), int(r["one"]), r["soft"] == "1", int(r["total"]))] = r
+    cmd = entry["generated_by"].split()
+    solves = cmd[cmd.index("--solve") + 1]
+    rng = random.Random(seed)
+    cells = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "showdowns.txt")
+        out = subprocess.run([os.path.join(ROOT, "sgs"), "bj-ev", "--solve", solves, "--iters", str(deals), "--seed", str(seed),
+                              "--dump-showdowns", path], cwd=ROOT, capture_output=True, text=True)
+        if out.returncode != 0:
+            print(out.stdout + out.stderr)
+            return False
+        count = 0
+        for text in open(path):
+            parts = text.split()
+            which, board, seats, stub = parts[0], parse_hand(parts[1]), parts[2:2 + dealt], parse_hand(parts[2 + dealt])
+            live = [p for p in range(dealt) if seats[p] != "-"]
+            order = ([dealt - 1] if dealt - 1 in live else []) + [p for p in live if p != dealt - 1]  # the button first
+            n = len(order)
+            triples = [tuple(t) for t in combinations(board, 3)]
+            starts = [split(parse_hand(seats[p]), triples)[1] for p in order]
+            count += 1
+
+            def finish(hero, finals, cursor, pat, one):
+                finals = list(finals)
+                for s in range(hero + 1, n):
+                    f, cursor, pat, one = play_seat(chart, rng, n, s, starts[s], 0, stub, cursor, pat, one)
+                    finals.append(f)
+                return share(finals, hero)
+
+            cursor = pat = one = 0
+            finals = []
+            for hero in range(n):
+                total, soft = bj_total(starts[hero])
+                if total < 21:
+                    v_stand = finish(hero, finals + [total], cursor, pat + 1, one)
+                    f, c2, p2, o2 = play_seat(chart, rng, n, hero, starts[hero] + (stub[cursor],), 1, stub, cursor + 1, pat, one)
+                    v_hit = finish(hero, finals + [f], c2, p2, o2)
+                    cell = cells.setdefault((which, n, hero, pat, one, soft, total), [0, 0.0, 0.0, 0.0])
+                    cell[0] += 1
+                    cell[1] += v_stand
+                    cell[2] += v_hit
+                    cell[3] += (v_hit - v_stand) ** 2
+                f, cursor, pat, one = play_seat(chart, rng, n, hero, starts[hero], 0, stub, cursor, pat, one)
+                finals.append(f)
+    return compare(cells, rows, min_count, "%d dealt in, %d showdowns replayed here (keys: line, players left, seat-1, pat, one, soft, total)"
+                   % (dealt, count))
+
+
 def parse_hand(text):
     return tuple("23456789TJQKA".index(text[i]) * 4 + "cdhs".index(text[i + 1]) for i in range(0, len(text), 2))
 
@@ -392,6 +460,8 @@ def main():
     ap.add_argument("--after-hit-deals", type=int, default=8000000,
                     help="solver deals for the after-a-card comparison when the library has no table (0 to skip the comparison)")
     ap.add_argument("--rank-deals", type=int, default=20000, help="Python deals per re-sampled starting hand")
+    ap.add_argument("--showdown", default="3,6", help="showdown hit/stand tables to check, by players dealt in ('' for none)")
+    ap.add_argument("--showdown-deals", type=int, default=60000, help="deals the solver plays per stored solve to collect showdowns")
     args = ap.parse_args()
     chart = Chart(os.path.join(ROOT, "data", "bj_policy.bin"))
     failed = False
@@ -432,6 +502,9 @@ def main():
     for item in [x for x in args.ranks.split(",") if x]:
         game, n = item.split(":")
         if not check_ranks(chart, game, int(n), args.rank_deals, args.seed):
+            failed = True
+    for dealt in [int(x) for x in args.showdown.split(",") if x]:
+        if not check_showdown(chart, dealt, args.showdown_deals, args.seed + 500 + dealt, args.min_count):
             failed = True
     print("FAILED" if failed else "library tables agree with the independent implementation")
     sys.exit(1 if failed else 0)
