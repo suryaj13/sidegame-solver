@@ -6,6 +6,7 @@
 #include "abstraction.h"
 #include "bj.h"
 #include "equity.h"
+#include <cstdio>
 #include <functional>
 
 namespace sg {
@@ -121,6 +122,11 @@ public:
     // false otherwise.  Deterministic for a given (iters, seed, threads).
     bool showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t seed, int threads, ShowdownBJ& out) const;
     static const char* bjClassName(int cls);
+    // Plays `deals` deals the same way and writes every showdown as one text line, for checking
+    // showdownBJ with other code (tools/verify_library.py):
+    //   checked|bet  <five board cards>  <one four-card hand per seat in betting order, "-" if folded>  <stub cards>
+    // Returns the number of showdowns written, or -1 on error (not the split game, bad strategy).
+    long long dumpShowdowns(const std::vector<float>& prob, uint64_t deals, uint64_t seed, FILE* out) const;
     // Best-response check: every other seat is frozen on `st` while one seat re-learns its play
     // from scratch for `iters` deals; its result (the better of its mixed and its most-likely-
     // action strategy, over `simIters` simulated deals) is compared with what it earned before.

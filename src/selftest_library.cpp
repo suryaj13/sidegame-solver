@@ -368,7 +368,8 @@ static void testShowdownTables() {
                                 }
             }
     }
-    LCHECK(wrong == 0, "%d of %d shipped showdown rows do not match the hit/stand policy", wrong, rows);
+    LCHECK(tables >= 3, "expected showdown tables for 3, 5 and 6 players dealt in, found %d usable", tables);
+    LCHECK(wrong == 0 && rows > 3000, "%d of %d shipped showdown rows do not match the hit/stand policy", wrong, rows);
     printf("    %d shipped tables, %d rows match the policy's own chart\n", tables, rows);
 }
 

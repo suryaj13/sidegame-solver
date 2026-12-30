@@ -407,6 +407,11 @@ def main():
     done = list(keep)
 
     def finish(spec, why, output=""):
+        if spec["kind"] == "bj-ev-showdown":
+            # The printed report is worth keeping next to the table: it lists every situation in
+            # which the chart plays the worse action.  It is for reading; nothing depends on it.
+            with open(lib_path(spec["file"])[:-4] + ".report.txt", "w") as f:
+                f.write("$ " + " ".join(spec["cmd"]) + "\n\n" + re.sub(r" \(\d+\.\ds\)", "", output))
         entry = record(spec, measure(spec, output), rules, algos, commit)
         done.append(entry)
         write_manifest(done, rules)  # after every entry, so an interrupted build keeps its progress

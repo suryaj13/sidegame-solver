@@ -139,6 +139,11 @@ int cmdBjShowdown(const Args& a) {
     int n = 0;
     std::string tree, flops;
     double t0 = nowSec();
+    // --dump-showdowns writes the showdowns themselves instead of measuring them, so that other
+    // code can repeat the measurement (tools/verify_library.py does).
+    FILE* dump = nullptr;
+    long long dumped = 0;
+    if (a.has("dump-showdowns") && !(dump = fopen(a.str("dump-showdowns").c_str(), "w"))) { printf("cannot write %s\n", a.str("dump-showdowns").c_str()); return 1; }
     for (size_t i = 0; i < paths.size(); i++) {
         Engine e;
         Strategy st;
@@ -151,10 +156,20 @@ int cmdBjShowdown(const Args& a) {
         const std::string desc = spec.tree.describe() + (spec.bjButtonFirst ? "" : ", button hits or stands last");
         if (i == 0) { n = spec.tree.players; tree = desc; }
         else if (desc != tree) { printf("%s was solved with a different table size or betting tree than %s; they cannot be added up\n", paths[i].c_str(), paths[0].c_str()); return 1; }
+        if (dump) {
+            dumped += e.dumpShowdowns(st.prob, iters, (uint64_t)a.integer("seed", 1) + i, dump);
+            continue;
+        }
         ShowdownBJ one;
         e.showdownBJ(st.prob, iters, (uint64_t)a.integer("seed", 1) + i, threadArg(a), one);
         sb.add(one);
         flops += (i ? " " : "") + cardsStr(spec.flop, 3);
+    }
+    if (dump) {
+        fclose(dump);
+        printf("wrote %lld showdowns from %zu solve%s (%llu deals each) to %s\n", dumped, paths.size(), paths.size() == 1 ? "" : "s",
+               (unsigned long long)iters, a.str("dump-showdowns").c_str());
+        return 0;
     }
     printf("%s bomb pot, %s\n", gameName(PLOJACK), tree.c_str());
     printf("%zu flop%s (%s), %llu deals each played with every seat on the solved strategy (%.1fs)\n\n", paths.size(), paths.size() == 1 ? "" : "s",
