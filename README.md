@@ -146,6 +146,7 @@ Each check compares the fast code with something computed a second, slower way.
 | Betting tree | Chips conserved, folded players never act; default bet sizes by table size, and that `--bets` overrides them |
 | Betting solver | Learns a heads-up pot; the best-response checker separates solved play from random play; a checked-down 3-way split-game pot pays what the equity calculator says |
 | Hit/stand order | The order starts at the button and goes round in betting order, skipping folded players: all 238 combinations of table size, players still in and variant, against a plain walk round the table. In a checked-down three-way pot the button-first and button-last variants must give the same results by hit/stand position, with the first to act doing worst |
+| Showdown tables | Written tables read back the same; unknown line names, impossible seats, short rows and other kinds of table are refused; every row of the shipped tables shows the policy's own hit rate for its key, and a checked-down table only has rows for full tables |
 | Hit/stand at real showdowns | `sgs bj-ev --solve`: with everyone checking, every deal is a checked-down three-way showdown and 156 situations match hands dealt by hand in the test; with a strategy that bets the river only on 20-21, bets happen as often as 20-21 is dealt and the bettor holds 20-21 at every such showdown |
 | Flop texture and stand-ins | Suit pattern, pairing and straight windows of known flops (the ace plays low in A-2-3); a different suit pattern or pairing is never a stand-in; the shortlist for K♦7♠2♥ starts with the K♠8♦3♣ solve, is sorted, respects its size limit and is empty for another stack depth |
 | Best-response check | `Engine::check`, the routine behind `sgs check` and the live check in `sgs advise`, on Kuhn poker: against coin flips it reports the exact gains 3/8 and 13/24 within 0.02, against the textbook strategy less than 0.01, and with a limit it stops after the first seat |
@@ -278,6 +279,25 @@ Blackjack half, 3 players at showdown.  You act 1st, 0 of the 0 before you stood
 A fresh hard 15 in the same seat gains 1.7% by hitting; after one card it gains 7.1%, because standing on 15
 is worth less once everyone knows you drew. These values come from the library as well (40 million deals per
 table size); without the library they are measured on the spot.
+
+Those answers assume the others reached showdown with random hands. They did not: they bet or checked their way
+there. Add how many players were dealt in (`--table`) and whether anyone bet during the hand (`--pot checked` or
+`--pot bet`) for a second answer measured at the showdowns the solver's own betting strategies reach:
+
+```
+./sgs advise --bj --players 6 --seat 1 --total 16 --table 6 --pot checked
+Blackjack half, 6 players at showdown.  You act 1st, 0 of the 0 before you stood pat.  You hold hard 16.
+  HIT.  Hitting wins 10.5% of the half, standing 9.8%: +0.8% for hitting (+/- 0.1).
+  ...
+At showdowns the solver's own betting reaches (6 dealt in, nobody bet, 6 still in):
+  STAND.  Hitting wins 11.3% of the half, standing 12.4%: -1.1% for hitting (+/- 0.1).
+  This is the opposite of the random-hands answer above.  Players who reach this kind of showdown hold weaker blackjack
+  hands than random ones, so follow this answer when your table bets and checks roughly the way the solver does.
+  source: library entry bj-showdown-6p (6 solved flops, 20000000 deals each, built 2026-12-30 at 2ef3968)
+```
+
+The second answer comes from the library tables `bj-showdown-3p`, `-5p` and `-6p` (see `sgs bj-ev --solve` below
+for how they are measured and what they assume). It covers fresh two-card hands, not `--drawn`.
 
 Give your four cards and the board instead of `--total` and it works out the split first, which is the easy
 part to get wrong at the table: the two cards that make your best PLO hand are locked, whatever they would
@@ -496,6 +516,7 @@ python3 tools/verify_library.py      # independent check of the hit/stand tables
 |---|---|---|
 | `bj-ev-2p` to `bj-ev-6p` | Value of standing and of hitting for every fresh two-card hand, every seat and situation, 20 million deals per table size | A second implementation of the game in Python (`tools/verify_library.py`: own evaluator, own card split, own dealing and payouts) agrees on all 131 situations it sampled enough to compare at 2 and 3 players, largest difference 2.07 standard errors. `make test` re-measures 205 three-player situations with another seed: largest difference 3.3 standard errors. |
 | `bj-ev-hit-2p` to `bj-ev-hit-6p` | Value of standing and of taking another card for a hand that has already taken one, two, or three or more cards, every seat and situation, 40 million deals per table size | The Python implementation agrees on all 151 situations it sampled enough to compare at 2, 3 and 4 players (largest difference 3.20 standard errors; see `sgs bj-ev` above for the follow-up on the first comparison). `make test` re-measures 247 three-player situations with another seed: largest difference 2.8 standard errors. The chart plays the better action in 5886 of 5889 decided situations; the 3 exceptions are near-even mixes (the chart hits 47%, 52% and 66% where standing or hitting is better by 0.2% to 7% of the half), and `sgs advise` answers from the measured values, not the chart. |
+| `bj-showdown-3p`, `bj-showdown-5p`, `bj-showdown-6p` | Value of standing and of hitting at the showdowns the stored split-game solves reach, by whether anyone bet and how many players are left; 20 million deals per solve, six flops per table size. Each table has a `.report.txt` beside it listing where the chart plays the worse action | `tools/verify_library.py` has the solver write out showdowns (who is in, their cards, the board, the hit cards) and replays them in its own Python implementation: its own hit/stand order, card split, chart play and payouts. 96,985 three-handed and 137,772 six-handed showdowns replayed: 22 and 34 situations with at least 2,000 samples, largest difference 1.61 and 2.91 standard errors. `make test` checks that all 7,496 rows show exactly what the hit/stand policy does for their key |
 | `plo4-3p-Th9h2c`, `plo4-4p-Th9h2c`, `plojack-3p-Th9h2c` | The three solves in `out/` | Best-response check, 40 million deals per seat (the logs in `out/`) |
 | `plo4-3p-<flop>`, `plojack-3p-<flop>` for K♠8♦3♣ (rainbow, dry), A♠7♦4♦ (two-tone, ace high), 9♠8♦6♣ (rainbow, connected), Q♥7♥7♣ (paired), J♥8♥4♥ (monotone) | Three-handed betting strategy, 20 million deals each, one thread, seed 1 | Best-response check, 20 million deals per seat: the most a seat gains by deviating is 0.019 to 0.028 antes per hand in PLO4 and 0.005 to 0.014 in the split game. Re-running the K♠8♦3♣ PLO4 command gave the same file byte for byte. |
 | `plo4-5p-<flop>`, `plojack-5p-<flop>` for T♥9♥2♣, K♠8♦3♣, A♠7♦4♦, 9♠8♦6♣, Q♥7♥7♣, J♥8♥4♥ | Five-handed betting strategy, one pot-sized bet and one raise per street, 20 million deals each, one thread, seed 1 | Best-response check, 20 million deals per seat: the most a seat gains by deviating is 0.010 to 0.017 antes per hand in PLO4 (6 solves) and 0.004 to 0.017 in the split game (6 solves). Re-running the K♠8♦3♣ split-game command gave the same file byte for byte. |
@@ -579,7 +600,7 @@ src/selftest*.cpp   built-in checks (selftest_toy.cpp: small games with exact an
 tools/build_web.py  turns solver output into viewer data
 tools/bench.py      fixed speed benchmark; history in BENCHMARKS.md
 tools/build_library.py   builds library/ and its manifest
-tools/verify_library.py  independent Python check of the hit/stand tables
+tools/verify_library.py  independent Python check of the hit/stand tables, showdown tables and rankings
 library/            reference library
 web/                viewer
 data/, out/         trained hit/stand strategy and example solves

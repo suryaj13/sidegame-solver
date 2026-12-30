@@ -51,7 +51,8 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [ ] PLO4 and pineapple equity and hand-strength tables, starting-hand rankings per game
   - done: starting-hand rankings (`sgs rank-hands`) for PLO4 and the split game, 3 and 6 players
   - not done: pineapple (waiting on the discard rule), per-flop hand-strength tables
-- [ ] Hit/stand tables by players left to act for non-random showdown ranges
+- [x] Hit/stand tables by players left to act for non-random showdown ranges: `bj-showdown-3p`, `-5p`, `-6p`, read by `sgs advise --bj --table N --pot checked|bet`
+  - these are values against opponents on the random-hands chart; tables for a re-solved chart are the open item under "Solution quality"
 
 ## Usability
 
