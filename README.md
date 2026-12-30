@@ -191,8 +191,8 @@ side, from different random deals. Since 2026-12-30 the answer is also checked o
 second chance: a stored strategy is kept per hand group (how strong, made or drawing), so the solve of another
 flop can be played on yours by regrouping the hands for your flop. `advise` runs the same quick best-response
 check on the live solve and on the two stored solves whose flops are nearest in shape (same suit pattern and
-pairing; then straight possibilities and ranks), and answers from whichever a deviating seat gains least
-against. A stored solve has to win by more than 0.005 antes.
+pairing; then straight possibilities and ranks). A stored solve that is not measurably worse than the live solve
+answers instead of it; one that is, is thrown out.
 
 ```
 ./sgs advise --flop Kd7s2h --hand AsAdKsQd --path x/x
@@ -200,56 +200,65 @@ against. A stored solve has to win by more than 0.005 antes.
 => your hand: x 0%, b50 100%, b100 0%   (most often: b50)
    this flop solved live:         x 5%, b50 90%, b100 5%   (they roughly agree)
 
-source: this flop (rainbow, unpaired, king high, unconnected) is not in the library.  Solved live in 16s (2000000 deals) and checked in 22s:
-  live solve: the most any seat gains by deviating is 0.028 antes per hand
-  better:     the stored solve of Ks8d3c (rainbow, unpaired, king high, unconnected) played on this flop: 0.003 antes
-  also tried: the stored solve of 9s8d6c (rainbow, unpaired, nine high, three to a straight) played on this flop: at least 0.371 antes
-  => answering from library entry plo4-3p-Ks8d3c (20000000 deals on Ks8d3c), with hands regrouped for your flop.
+source: this flop (rainbow, unpaired, king high, unconnected) is not in the library.  Solved live in 48s (2000000 deals) and checked in 56s:
+  live solve:   the most any seat gains by deviating is 0.019 antes per hand (+/- 0.011)
+  fits:        the stored solve of Ks8d3c (rainbow, unpaired, king high, unconnected) played on this flop: 0.009 antes (+/- 0.010)
+  does not fit: the stored solve of 9s8d6c (rainbow, unpaired, nine high, three to a straight) played on this flop: at least 0.356 antes (+/- 0.016)
+  => answering from library entry plo4-3p-Ks8d3c (20000000 deals on Ks8d3c), with hands regrouped for your flop: it is not
+     measurably worse than the live solve here and was trained on 10 times the deals.
 ```
 
-Why bother: a stand-in of the right shape can beat a fresh 2M-deal solve, and one of the wrong shape is a
-disaster, so it has to be measured each time. Three-handed PLO4, the most any seat gains by deviating (antes per
-hand), each strategy checked on the flop in the first column with 1M deals per seat (`sgs check --on-flop`):
+(The times in this example were taken with two other solves running on the same 2 cores; see below for clean ones.)
 
-| Flop (not in the library) | Live solve, 2M deals | Best stored solve of the same shape | Worst stored solve of any shape |
+Why that rule. A stand-in of the right shape is as good as a fresh 2M-deal solve or better, and one of the wrong
+shape is a disaster, so it has to be measured each time. But the quick check (1M deals per seat) measures a gain
+to about +/- 0.01 antes, which is the size of the gap between two decent strategies: it cannot rank them, it can
+only catch the disaster. The ranking comes from long checks done once, here. Three-handed PLO4, the most any seat
+gains by deviating (antes per hand) with 8M deals per seat and 4M simulated deals, each measured to +/- 0.005 or
+0.006; the live solves are 2M deals, one thread, seed 1:
+
+| Flop (not in the library) | Live solve, 2M deals | Nearest stored solve played on it | What the quick check in `advise` said |
 |---|---|---|---|
-| K♦7♠2♥ | 0.018 | **0.004** (K♠8♦3♣) | 1.693 |
-| Q♠8♦3♣ | **0.027** | 0.139 (K♠8♦3♣) | 1.963 |
-| A♥8♥3♣ | **0.018** | 0.026 (A♠7♦4♦) | 1.695 |
-| T♠8♦7♣ | **0.022** | 0.030 (9♠8♦6♣) | 1.151 |
-| J♥4♥4♣ | **0.024** | 0.053 (Q♥7♥7♣) | 0.578 |
-| Q♠7♠3♠ | 0.020 | **0.015** (J♥8♥4♥) | 0.694 |
-| J♥T♥3♣ | 0.016 | **0.008** (T♥9♥2♣) | 1.741 |
+| J♥T♥3♣ | 0.064 | 0.023 (T♥9♥2♣) | fits |
+| K♦7♠2♥ | 0.058 | 0.031 (K♠8♦3♣) | fits |
+| Q♠7♠3♠ | 0.052 | 0.045 (J♥8♥4♥) | fits |
+| A♥8♥3♣ | 0.055 | 0.054 (A♠7♦4♦) | does not fit (0.030 against 0.009) |
+| T♠8♦7♣ | 0.058 | 0.059 (9♠8♦6♣) | does not fit (0.040 against 0.021) |
+| J♥4♥4♣ | 0.056 | 0.070 (Q♥7♥7♣) | does not fit |
 
-With a longer check on K♦7♠2♥ (8M deals per seat) the live solve gives up 0.066, the K♠8♦3♣ stand-in 0.030, and
-a full 20M-deal solve of K♦7♠2♥ itself 0.022. So the quick check ranks them the same way but finds less: its
-number compares the candidates with each other and is not comparable with the long checks behind library
-entries. A 500,000-deal check was tried and dropped: it found nothing at all against the live solve of Q♠8♦3♣,
-and nothing against the A♠7♦4♦ stand-in on A♥8♥3♣, which the 1M-deal check ranks behind the live solve there.
-(Table setup: live solves 2M deals, one thread, seed 1; checks 1M deals per seat and 1M simulated deals, 2 threads.)
+So the three stand-ins the quick check accepted were better than the live solve by 0.007 to 0.041 in the long
+check, and of the three it rejected two were level and one was worse: it errs on the side of the flop's own
+solve. Six flops is a small sample; `sgs check --on-flop` repeats the measurement for any other pair.
+
+For scale, a full 20M-deal solve of K♦7♠2♥ itself gave 0.022 in an 8M-deal check (measured the old way, before
+the check shared deals), and stored solves of the wrong shape scored 0.14 to 2.1 in quick checks: K♠8♦3♣ on
+Q♠8♦3♣ 0.139 (one straight window apart), a monotone or paired solve on a rainbow flop above 1. Only solves of the
+same suit pattern and pairing are ever tried.
 
 The check costs time. On 2 cores with nothing else running, the K♦7♠2♥ example took 41 to 45 s in all against
-19 s with `--no-check`; six-handed (`--players 6`) 77 s. "At least" marks a stand-in whose check was stopped at
-the first seat that gained more than the best candidate so far. The check trains on two threads that share
-tables, so its numbers move by a few thousandths of an ante from run to run. `--check-iters` sets the deals per seat (default half of
-`--live-iters`), `--carry N` how many stored solves to try (default 2, 0 for none). The answer still shows what
-the live solve does with your hand, and how far the two strategies disagree:
+19 s with `--no-check`, and six-handed (`--players 6`) 77 s; those were timed before the check was made 21 to 31%
+faster (`BENCHMARKS.md`). `--check-iters` sets the deals per seat (default half of `--live-iters`), `--carry N`
+how many stored solves to try (default 2, 0 for none). "At least" marks a stand-in whose check was stopped at the
+first seat that gained too much. The check trains on two threads that share tables, so its numbers move a little
+from run to run. A 500,000-deal check was tried and dropped: it found nothing at all against the live solve of
+Q♠8♦3♣, so it could not have caught a bad stand-in there.
+
+When a stored solve answers, the line under your hand shows what the live solve of your flop does with it, and
+how far the two strategies disagree over all hand groups. When the live solve answers, that line and the
+`stability` line compare the two live solves:
 
 ```
 ./sgs advise --flop Qs8d3c --hand AsAdKsQd --path x/x
 
-stability: two independent solves of this spot act differently 15% of the time here, averaged over hand groups (they roughly agree).
-  More deals (--live-iters) bring them together.
-
-source: this flop (rainbow, unpaired, queen high, loosely connected) is not in the library.  Solved live in 13s (2000000 deals) and checked in 18s:
-  live solve: the most any seat gains by deviating is 0.030 antes per hand
-  also tried: the stored solve of Ks8d3c (rainbow, unpaired, king high, unconnected) played on this flop: at least 0.138 antes
-  also tried: the stored solve of 9s8d6c (rainbow, unpaired, nine high, three to a straight) played on this flop: at least 0.432 antes
-  => answering from the live solve (a stored solve is used only when it does better by more than 0.005).
+source: this flop (rainbow, unpaired, queen high, loosely connected) is not in the library.  Solved live in 53s (2000000 deals) and checked in 40s:
+  live solve:   the most any seat gains by deviating is 0.014 antes per hand (+/- 0.012)
+  does not fit: the stored solve of Ks8d3c (rainbow, unpaired, king high, unconnected) played on this flop: at least 0.142 antes (+/- 0.015)
+  does not fit: the stored solve of 9s8d6c (rainbow, unpaired, nine high, three to a straight) played on this flop: at least 0.426 antes (+/- 0.017)
+  => answering from the live solve: no stored solve fits this flop.
 ```
 
-"They disagree" means the spot is close or under-sampled: do not read much into which action came out on top.
-Each of the two live solves runs on half the cores.
+"They disagree" on the stability line means the spot is close or under-sampled: do not read much into which
+action came out on top. Each of the two live solves runs on half the cores.
 
 Hit or stand (`--bj`): `--players` is how many reached showdown, `--seat` is your place in the hit/stand
 order (1 is the button), `--pat` is how many of the players before you took no card, `--total` is your

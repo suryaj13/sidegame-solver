@@ -508,6 +508,8 @@ Engine::CheckResult Engine::check(const Strategy& st, uint64_t iters, uint64_t s
         if (onSeat) onSeat(seat, r);
         if (r.worst > stopAbove) break;
     }
+    // With nothing gained anywhere, the noise of "nothing" is the noisiest seat's.
+    if (r.worst <= 0) for (int seat = 0; seat < r.seats; seat++) r.worstSE = std::max(r.worstSE, r.gainSE[seat]);
     return r;
 }
 

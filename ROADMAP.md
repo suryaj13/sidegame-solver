@@ -19,6 +19,7 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 ## Speed
 
 - [x] Reproducible benchmark (`tools/bench.py`) and history (`BENCHMARKS.md`)
+- [x] Best-response check: one deal played three ways per seat instead of three simulations (21 to 50% faster, see `BENCHMARKS.md`)
 - [ ] Betting solver hot path: `traverse` is 57% of a 3-way solve and `deal` 15% (gprof, 2M deals, 1 thread). Packing the hot part of a tree node into one cache line was tried and gave nothing measurable (see `BENCHMARKS.md`); the regret tables (13.3 million numbers six-handed) are the next suspect
   - done: packed training nodes, no recursion at other seats' nodes, prefetching: 5 to 7% faster three-handed, 14 to 22% six-handed, identical output (see `BENCHMARKS.md`)
   - tried and dropped: branch-free sampling (slower); the next step needs a real profiler (`perf` is not in the build container), cachegrind's branch model was misleading
@@ -59,6 +60,6 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] `sgs advise`: one command for betting spots and hit/stand, sensible defaults, clear errors
 - [x] Hit/stand advice from the four cards and the board (works out the split), and after taking a card (`--drawn`)
 - [x] After-a-card values in the library (`bj-ev-hit-2p` to `bj-ev-hit-6p`)
-- [x] Nearest-texture answer when the exact flop is not in the library (with a clear label): the two nearest stored solves are played on the flop and checked against the live solve; the best one answers
+- [x] Nearest-texture answer when the exact flop is not in the library (with a clear label): the two nearest stored solves are played on the flop and checked against the live solve; one that is not measurably worse answers
   - not done: the texture distance is a shortlist, not a prediction (Q♠8♦3♣ is "near" K♠8♦3♣ and the stand-in is poor); more stored flops per shape would make stand-ins win more often
 - [ ] Web viewer reads the library manifest
