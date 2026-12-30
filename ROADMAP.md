@@ -28,6 +28,7 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 
 - [x] `sgs advise` states the source, deal count and checked exploitability of every answer
 - [x] Live answers in `sgs advise` are solved twice from different deals and report how far the two solves agree
+- [x] Live answers in `sgs advise` get a best-response check on the spot (1M deals per seat by default)
 - [ ] Report hit/stand exploitability per table size in `sgs library` from `bj-check`
 - [ ] Hit/stand charts for players who bet their way to showdown (today: random hands at showdown)
   - done: measured (`sgs bj-ev --solve`, self-test 26). Six-handed the chart is the worse play for the first to act on hard 15 to 17 in checked-down pots and on hard 17 or 18 after betting, by 2 to 3% of the blackjack half
@@ -57,5 +58,6 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] `sgs advise`: one command for betting spots and hit/stand, sensible defaults, clear errors
 - [x] Hit/stand advice from the four cards and the board (works out the split), and after taking a card (`--drawn`)
 - [x] After-a-card values in the library (`bj-ev-hit-2p` to `bj-ev-hit-6p`)
-- [ ] Nearest-texture answer when the exact flop is not in the library (with a clear label)
+- [x] Nearest-texture answer when the exact flop is not in the library (with a clear label): the two nearest stored solves are played on the flop and checked against the live solve; the best one answers
+  - not done: the texture distance is a shortlist, not a prediction (Q♠8♦3♣ is "near" K♠8♦3♣ and the stand-in is poor); more stored flops per shape would make stand-ins win more often
 - [ ] Web viewer reads the library manifest

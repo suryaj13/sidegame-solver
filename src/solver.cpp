@@ -405,6 +405,35 @@ void Engine::simulate(const std::vector<float>* const* seatProb, const bool* pur
     }
 }
 
+Engine::CheckResult Engine::check(const Strategy& st, uint64_t iters, uint64_t simIters, int threads,
+                                  const std::function<void(int, const CheckResult&)>& onSeat, double stopAbove) const {
+    const int n = spec.tree.players;
+    CheckResult r;
+    const std::vector<float>* base[MAX_PLAYERS] = {nullptr};
+    for (int i = 0; i < n; i++) base[i] = &st.prob;
+    simulate(base, nullptr, simIters, 4242, r.ev, threads);
+    for (int seat = 0; seat < n; seat++) {
+        Tables dev;
+        allocate(dev);
+        train(dev, &st.prob, seat, iters, threads, 500 + (uint64_t)seat, 0.1, nullptr);
+        const Strategy ds = finish(dev, iters);
+        const std::vector<float>* mix[MAX_PLAYERS] = {nullptr};
+        bool pure[MAX_PLAYERS] = {false};
+        for (int i = 0; i < n; i++) mix[i] = i == seat ? &ds.prob : &st.prob;
+        double e1[MAX_PLAYERS], e2[MAX_PLAYERS];
+        simulate(mix, nullptr, simIters, 4242, e1, threads);  // the same deals as the baseline
+        pure[seat] = true;
+        simulate(mix, pure, simIters, 4242, e2, threads);
+        r.best[seat] = std::max(e1[seat], e2[seat]);
+        r.gain[seat] = r.best[seat] - r.ev[seat];
+        r.worst = std::max(r.worst, r.gain[seat]);
+        r.seats = seat + 1;
+        if (onSeat) onSeat(seat, r);
+        if (r.worst > stopAbove) break;
+    }
+    return r;
+}
+
 const char* Engine::bjClassName(int cls) { return BJ_CLASS_NAME[cls & 3]; }
 
 bool Engine::showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t seed, int threads, ShowdownBJ& out) const {

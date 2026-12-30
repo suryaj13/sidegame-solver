@@ -372,6 +372,61 @@ static void testShowdownTables() {
     printf("    %d shipped tables, %d rows match the policy's own chart\n", tables, rows);
 }
 
+// Flop texture: the features, the distance, and which stored solves it shortlists.
+static void testTexture() {
+    printf("[28] flop texture and stand-in solves\n");
+    auto tex = [](const char* s) { std::vector<Card> c; parseCards(s, c); return flopTexture(c.data()); };
+    FlopTexture t = tex("Ks8d3c");
+    LCHECK(t.suits == 3 && t.ranks == 3 && t.hi == 11 && t.mid == 6 && t.lo == 1 && t.two == 0 && t.three == 0, "Ks8d3c: rainbow, unpaired, K 8 3, no straight windows");
+    t = tex("QsJdTc");  // 8-Q, 9-K and T-A hold all three; 7-J holds two
+    LCHECK(t.two == 4 && t.three == 3, "QsJdTc: %d windows with two ranks (want 4), %d with three (want 3)", t.two, t.three);
+    t = tex("Ah2d3c");  // the ace plays low: A-5 holds all three, 2-6 holds two
+    LCHECK(t.hi == 12 && t.two == 2 && t.three == 1, "Ah2d3c: %d windows with two ranks (want 2), %d with three (want 1)", t.two, t.three);
+    t = tex("Qh7h7c");
+    LCHECK(t.suits == 2 && t.ranks == 2 && t.hi == 10 && t.mid == 5 && t.lo == 5, "Qh7h7c: two-tone and paired");
+    LCHECK(tex("Jh8h4h").suits == 1 && tex("7c7d7h").ranks == 1, "monotone and trips");
+    LCHECK(describeTexture(tex("Ks8d3c")) == "rainbow, unpaired, king high, unconnected", "describe Ks8d3c: %s", describeTexture(tex("Ks8d3c")).c_str());
+    LCHECK(describeTexture(tex("QsJdTc")) == "rainbow, unpaired, queen high, three to a straight", "describe QsJdTc: %s", describeTexture(tex("QsJdTc")).c_str());
+    LCHECK(describeTexture(tex("Qh7h7c")) == "two-tone, paired, queen high, unconnected", "describe Qh7h7c: %s", describeTexture(tex("Qh7h7c")).c_str());
+    LCHECK(textureDistance(tex("Ks8d3c"), tex("Kh8c3d")) == 0, "renaming suits does not change the texture");
+    LCHECK(textureDistance(tex("Ks8d3c"), tex("Ks8s3c")) < 0 && textureDistance(tex("Ks8d3c"), tex("Ks8d8c")) < 0 &&
+           textureDistance(tex("Jh8h4h"), tex("Jh8h4c")) < 0, "a different suit pattern or pairing is never a stand-in");
+    const double near = textureDistance(tex("Kd7s2h"), tex("Ks8d3c")), far = textureDistance(tex("Kd7s2h"), tex("9s8d6c"));
+    LCHECK(near > 0 && near < far && near == textureDistance(tex("Ks8d3c"), tex("Kd7s2h")), "K72 is nearer to K83 than to 986 (%.1f against %.1f), both ways round", near, far);
+
+    Library lib;
+    std::string err;
+    if (!lib.open("library", &err)) { LCHECK(false, "%s", err.c_str()); return; }
+    SolveSpec want;
+    std::vector<Card> f;
+    parseCards("Kd7s2h", f);
+    for (int i = 0; i < 3; i++) want.flop[i] = f[i];
+    int perm[4];
+    LCHECK(lib.findSolve(want, perm) == nullptr, "Kd7s2h is not expected in the library");
+    const std::vector<const LibEntry*> got = lib.similarSolves(want, 3);
+    LCHECK(!got.empty() && got[0]->id == "plo4-3p-Ks8d3c", "the nearest stand-in for Kd7s2h three-handed should be the Ks8d3c solve (got %s)",
+           got.empty() ? "nothing" : got[0]->id.c_str());
+    double last = 0;
+    for (const LibEntry* e : got) {
+        SolveSpec have;
+        LCHECK(Engine::loadSpec(lib.path(*e), have) && have.game == PLO4 && have.tree.players == 3, "%s is not a three-handed PLO4 solve", e->id.c_str());
+        const double d = textureDistance(flopTexture(want.flop), flopTexture(have.flop));
+        LCHECK(d >= last, "stand-ins must come nearest first (%s at %.1f after %.1f)", e->id.c_str(), d, last);
+        last = d;
+    }
+    LCHECK(lib.similarSolves(want, 1).size() == 1 && lib.similarSolves(want, 0).empty(), "the shortlist respects its size limit");
+    SolveSpec other = want;
+    other.tree.stack = 33;
+    LCHECK(lib.similarSolves(other, 3).empty(), "a different stack depth has no stand-ins");
+    other = want;
+    parseCards("7c7d7h", f);
+    for (int i = 0; i < 3; i++) other.flop[i] = f[i];
+    LCHECK(lib.similarSolves(other, 3).empty(), "no trips flop is stored, so trips have no stand-ins");
+    printf("    stand-ins for Kd7s2h, nearest first:");
+    for (const LibEntry* e : got) printf(" %s", e->id.c_str());
+    printf("\n");
+}
+
 // The suit-relabelled lookup rests on this: hand groups for Ts9s2d are exactly the groups for
 // Th9h2c with the suits renamed, on every street.
 static void testBucketSymmetry() {
@@ -470,6 +525,7 @@ int runLibraryTests() {
     testHandRanks();
     testShippedLibrary();
     testShowdownTables();
+    testTexture();
     testBucketSymmetry();
     return libFailures;
 }
