@@ -162,6 +162,60 @@ const LibEntry* Library::findSolve(const SolveSpec& want, int perm[4], std::stri
     return nullptr;
 }
 
+FlopTexture flopTexture(const Card* flop) {
+    FlopTexture t;
+    int r[3] = {rankOf(flop[0]), rankOf(flop[1]), rankOf(flop[2])};
+    std::sort(r, r + 3);
+    t.lo = r[0]; t.mid = r[1]; t.hi = r[2];
+    unsigned suitMask = 0, rankMask = 0;
+    for (int i = 0; i < 3; i++) { suitMask |= 1u << suitOf(flop[i]); rankMask |= 1u << r[i]; }
+    t.suits = __builtin_popcount(suitMask);
+    t.ranks = __builtin_popcount(rankMask);
+    // Straights as rank masks with the ace also low: A2345 is {12,0,1,2,3}.
+    for (int low = -1; low <= 8; low++) {
+        unsigned w = 0;
+        for (int k = 0; k < 5; k++) w |= 1u << (low + k < 0 ? 12 : low + k);
+        const int in = __builtin_popcount(w & rankMask);
+        t.two += in >= 2;
+        t.three += in >= 3;
+    }
+    return t;
+}
+
+std::string describeTexture(const FlopTexture& t) {
+    static const char* RANK_NAME[13] = {"deuce", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "jack", "queen", "king", "ace"};
+    std::string s = t.suits == 3 ? "rainbow" : t.suits == 2 ? "two-tone" : "monotone";
+    s += t.ranks == 3 ? ", unpaired" : t.ranks == 2 ? ", paired" : ", trips";
+    s += std::string(", ") + RANK_NAME[t.hi] + " high";
+    s += t.three ? ", three to a straight" : t.two >= 3 ? ", connected" : t.two ? ", loosely connected" : ", unconnected";
+    return s;
+}
+
+double textureDistance(const FlopTexture& a, const FlopTexture& b) {
+    if (a.suits != b.suits || a.ranks != b.ranks) return -1;
+    return 3.0 * std::abs(a.three - b.three) + 1.5 * std::abs(a.two - b.two) +
+           0.5 * (std::abs(a.hi - b.hi) + std::abs(a.mid - b.mid) + std::abs(a.lo - b.lo)) + ((a.hi == 12) != (b.hi == 12) ? 2.0 : 0.0);
+}
+
+std::vector<const LibEntry*> Library::similarSolves(const SolveSpec& want, int k) const {
+    const FlopTexture wt = flopTexture(want.flop);
+    std::vector<std::pair<double, const LibEntry*>> found;
+    for (const LibEntry& e : entries) {
+        if (e.kind != "solve") continue;
+        SolveSpec have;
+        if (!Engine::loadSpec(path(e), have)) continue;
+        if (have.game != want.game || !sameTree(have.tree, want.tree)) continue;
+        if (have.game == PLOJACK && have.bjButtonFirst != want.bjButtonFirst) continue;
+        const double d = textureDistance(wt, flopTexture(have.flop));
+        if (d < 0 || !problem(e).empty()) continue;
+        found.push_back({d, &e});
+    }
+    std::stable_sort(found.begin(), found.end(), [](const std::pair<double, const LibEntry*>& x, const std::pair<double, const LibEntry*>& y) { return x.first < y.first; });
+    std::vector<const LibEntry*> out;
+    for (size_t i = 0; i < found.size() && (int)i < k; i++) out.push_back(found[i].second);
+    return out;
+}
+
 bool readBjEvTsv(const std::string& path, std::vector<BJActionValues>& byPlayers, std::string* err) {
     std::ifstream f(path);
     if (!f) { if (err) *err = "cannot read " + path; return false; }

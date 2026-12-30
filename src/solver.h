@@ -121,6 +121,22 @@ public:
     // false otherwise.  Deterministic for a given (iters, seed, threads).
     bool showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t seed, int threads, ShowdownBJ& out) const;
     static const char* bjClassName(int cls);
+    // Best-response check: every other seat is frozen on `st` while one seat re-learns its play
+    // from scratch for `iters` deals; its result (the better of its mixed and its most-likely-
+    // action strategy, over `simIters` simulated deals) is compared with what it earned before.
+    // The largest gain over the seats is a lower bound on how far `st` is from unbeatable inside
+    // the bucketed game.  onSeat, if given, is called as each seat finishes.
+    struct CheckResult {
+        double ev[MAX_PLAYERS] = {0};    // antes per hand by seat under `st`
+        double best[MAX_PLAYERS] = {0};  // the responder's result in that seat
+        double gain[MAX_PLAYERS] = {0};
+        double worst = 0;                // largest gain (over the seats measured)
+        int seats = 0;                   // seats measured: all of them unless stopAbove cut it short
+    };
+    // stopAbove: give up as soon as one seat gains more than this (the strategy is already known
+    // to be worse than an alternative); the remaining seats are then not measured.
+    CheckResult check(const Strategy& st, uint64_t iters, uint64_t simIters, int threads,
+                      const std::function<void(int seat, const CheckResult&)>& onSeat = nullptr, double stopAbove = 1e300) const;
     // Three file formats, all of which load():
     //   SOLVE_FLOAT32  every probability and row weight as a 32-bit float;
     //   SOLVE_BYTES    16-bit log-scale row weights and 8-bit probabilities (each row rounded to

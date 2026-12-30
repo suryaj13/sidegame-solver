@@ -320,6 +320,9 @@ static int adviseBetting(const Args& a, const Library* lib) {
     Engine eng;
     Strategy st, second;  // `second`: the same spot solved again from other deals (live answers only)
     bool haveSecond = false;
+    const LibEntry* carried = nullptr;  // a stored solve of another flop that checked out better than the live solve
+    std::string carriedFlop;
+    Strategy carriedSt;
     SolveSpec spec = want;
     if (e && !Engine::loadSpec(lib->path(*e), spec)) e = nullptr;
     if (!eng.init(spec, a.str("cache", ""), a.str("policy", "data/bj_policy.bin"), threadArg(a), &err, false)) { printf("error: %s\n", err.c_str()); return 1; }
@@ -362,10 +365,67 @@ static int adviseBetting(const Args& a, const Library* lib) {
         st = eng.finish(t, iters);
         second = eng.finish(t2, iters);
         haveSecond = true;
-        snprintf(buf, sizeof buf, "solved live in %.0fs: %llu deals, NOT checked for exploitability. Treat as a rough guide;\n"
-                 "  the library solves use 10x the deals or more. `sgs solve` + `sgs check` gives a checked answer.",
-                 nowSec() - t0, (unsigned long long)iters);
-        source = buf;
+        const double solveSecs = nowSec() - t0;
+        if (a.has("no-check")) {
+            snprintf(buf, sizeof buf, "solved live in %.0fs: %llu deals, NOT checked for exploitability (--no-check). Treat as a rough guide;\n"
+                     "  the library solves use 10x the deals or more.",
+                     solveSecs, (unsigned long long)iters);
+            source = buf;
+        } else {
+            // A quick best-response check of the live solve, and of the nearest stored solves of
+            // the same shape of flop played on this one.  Whichever a deviating seat gains least
+            // against is the answer.  Each gets exactly the same check on exactly this flop.
+            const uint64_t q = (uint64_t)a.num("check-iters", (double)std::max<uint64_t>(1000, iters / 2));
+            const double liveGain = eng.check(st, q, q, threadArg(a)).worst;
+            std::string tried;
+            // A stored solve has to beat the flop's own solve by a clear margin (the check's own
+            // noise is a few thousandths of an ante); on a near tie the flop's own solve stays.
+            const double margin = 0.005;
+            double bestGain = liveGain - margin;
+            const FlopTexture wt = flopTexture(want.flop);
+            if (lib)
+                for (const LibEntry* c : lib->similarSolves(want, (int)a.integer("carry", 2))) {
+                    Strategy cs;
+                    SolveSpec from;
+                    if (!Engine::loadSpec(lib->path(*c), from) || !eng.load(cs, lib->path(*c))) continue;
+                    // Stops at the first seat that gains more than the best so far: it has lost already.
+                    const Engine::CheckResult cr = eng.check(cs, q, q, threadArg(a), nullptr, bestGain);
+                    const double g = cr.worst;
+                    snprintf(buf, sizeof buf, "\n  %s the stored solve of %s (%s) played on this flop: %s%.3f antes", g < bestGain ? "better:    " : "also tried:",
+                             cardsStr(from.flop, 3).c_str(), describeTexture(flopTexture(from.flop)).c_str(),
+                             cr.seats < spec.tree.players ? "at least " : "", g);
+                    tried += buf;
+                    if (g < bestGain) {
+                        bestGain = g;
+                        carried = c;
+                        carriedFlop = cardsStr(from.flop, 3);
+                        carriedSt = cs;
+                    }
+                }
+            snprintf(buf, sizeof buf, "this flop (%s) is not in the library.  Solved live in %.0fs (%llu deals) and checked in %.0fs:\n",
+                     describeTexture(wt).c_str(), solveSecs, (unsigned long long)iters, nowSec() - t0 - solveSecs);
+            source = buf;
+            if (liveGain < 0.0005) source += "  live solve: no seat found anything to gain by deviating in this check";
+            else {
+                snprintf(buf, sizeof buf, "  live solve: the most any seat gains by deviating is %.3f antes per hand", liveGain);
+                source += buf;
+            }
+            source += tried;
+            if (carried) {
+                // The stored solve wins: it becomes the answer and the live solve the comparison.
+                second = st;
+                st = carriedSt;
+                snprintf(buf, sizeof buf, "\n  => answering from library entry %s (%llu deals on %s), with hands regrouped for your flop.",
+                         carried->id.c_str(), (unsigned long long)st.iterations, carriedFlop.c_str());
+                source += buf;
+            } else {
+                source += tried.empty() ? "\n  => answering from the live solve (the library has no solve of a flop of this shape to try)."
+                                        : "\n  => answering from the live solve (a stored solve is used only when it does better by more than 0.005).";
+            }
+            snprintf(buf, sizeof buf, "\n  The check is a quick one (%llu deals per seat): it compares the candidates fairly but finds less than the long\n"
+                     "  checks behind library entries, so do not compare this number with theirs.", (unsigned long long)q);
+            source += buf;
+        }
     }
     for (Card& c : hand) c = mapSuit(c, perm);
     const int turn = tc.empty() ? -1 : mapSuit(tc[0], perm), river = rc.empty() ? -1 : mapSuit(rc[0], perm);
@@ -387,7 +447,7 @@ static int adviseBetting(const Args& a, const Library* lib) {
             if (st.rowWeight[eng.rowBase[node] + b] <= 0) printf("   this hand group never reached this spot in training; the numbers above are a default, not advice\n");
             if (haveSecond) {
                 const float* p2 = second.prob.data() + nd.offset + (uint64_t)b * nd.nact;
-                printf("   solved again from other deals: ");
+                printf("%s", carried ? "   this flop solved live:         " : "   solved again from other deals: ");
                 for (int k = 0; k < nd.nact; k++) printf("%s %.0f%%%s", nd.label[k], 100 * p2[k], k + 1 < nd.nact ? ", " : "");
                 const double d = eng.rowDisagreement(st, second, node, b);
                 printf("   (%s)\n", stabilityWord(d));
@@ -396,7 +456,10 @@ static int adviseBetting(const Args& a, const Library* lib) {
     }
     if (haveSecond && nd.type == DECISION) {
         const double d = eng.disagreement(st, second, node);
-        if (d >= 0)
+        if (d >= 0 && carried)
+            printf("\nthe stored solve and the live solve of this flop act differently %.0f%% of the time here, averaged over hand groups (%s).\n",
+                   100 * d, stabilityWord(d));
+        else if (d >= 0)
             printf("\nstability: two independent solves of this spot act differently %.0f%% of the time here, averaged over hand groups (%s).\n"
                    "  More deals (--live-iters) bring them together.\n", 100 * d, stabilityWord(d));
     }

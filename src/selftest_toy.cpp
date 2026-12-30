@@ -287,6 +287,26 @@ int runToyGameTests() {
                 CHECK(got > exact - 0.01, "responder in seat %d earned %.5f, exact best reply %.5f", seat, got, exact);
                 worstMiss = std::max(worstMiss, exact - got);
             }
+            // Engine::check is the packaged form of the same procedure (what `sgs check` and
+            // `sgs advise` call).  Against coin flips the exact gains are 1/2 - 1/8 for the first
+            // player and 5/12 + 1/8 for the second; against the textbook strategy there is nothing
+            // to gain.  It measures by simulation, so allow for sampling noise.
+            Strategy coin, book;
+            coin.prob = uni;
+            coin.rowWeight.assign(e.rows, 1.f);
+            book.prob = eq;
+            book.rowWeight.assign(e.rows, 1.f);
+            int calls = 0;
+            const Engine::CheckResult cr = e.check(coin, 500000, 1000000, 1, [&](int, const Engine::CheckResult&) { calls++; });
+            CHECK(std::fabs(cr.gain[0] - 0.375) < 0.02 && std::fabs(cr.gain[1] - (5.0 / 12 + 0.125)) < 0.02 && calls == 2,
+                  "check() against coin flips: gains %.4f and %.4f, want 0.3750 and 0.5417", cr.gain[0], cr.gain[1]);
+            CHECK(cr.worst == std::max(cr.gain[0], cr.gain[1]) && std::fabs(cr.ev[0] - 0.125) < 0.01 && std::fabs(cr.ev[0] + cr.ev[1]) < 1e-9,
+                  "check() baseline: %.4f for the first player, want 0.125, and the seats must sum to zero", cr.ev[0]);
+            const Engine::CheckResult early = e.check(coin, 500000, 1000000, 1, nullptr, 0.1);
+            CHECK(early.seats == 1 && cr.seats == 2 && early.gain[0] == cr.gain[0] && early.worst == cr.gain[0],
+                  "check() with a limit of 0.1 must stop after the first seat (measured %d seats)", early.seats);
+            const Engine::CheckResult cb = e.check(book, 500000, 1000000, 1);
+            CHECK(cb.worst < 0.01, "check() against the textbook strategy found a gain of %.4f", cb.worst);
             printf("    2M deals: value %.4f (exact answer -0.0556), beatable by %.4f antes in total; responder misses %.4f of the exact best reply to coin flips\n",
                    t.ev[0], t.conv, worstMiss);
         }

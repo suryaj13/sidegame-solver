@@ -89,6 +89,13 @@ static bool openSolve(const Args& a, Engine& e, Strategy& st) {
     const std::string path = a.str("solve", "out/solve.bin");
     SolveSpec spec;
     if (!Engine::loadSpec(path, spec)) { printf("cannot read %s\n", path.c_str()); return false; }
+    // --on-flop plays the stored strategy on another flop: same betting tree, hand groups rebuilt
+    // for that flop.  For measuring how well one flop's solution carries over to another.
+    if (a.has("on-flop")) {
+        std::vector<Card> flop;
+        if (!parseCards(a.str("on-flop"), flop) || flop.size() != 3) { printf("--on-flop needs three different cards, e.g. --on-flop Kd7s2h\n"); return false; }
+        for (int i = 0; i < 3; i++) spec.flop[i] = flop[i];
+    }
     std::string err;
     if (!e.init(spec, a.str("cache", ""), a.str("policy", "data/bj_policy.bin"), threadArg(a), &err, false)) {
         printf("error: %s\n", err.c_str());
@@ -270,34 +277,20 @@ int cmdCheck(const Args& a) {
     const uint64_t iters = (uint64_t)a.num("iters", 4000000);
     const uint64_t simIters = (uint64_t)a.num("sim", 4000000);
     const int threads = threadArg(a);
-    const std::vector<float>* base[MAX_PLAYERS];
-    for (int i = 0; i < n; i++) base[i] = &st.prob;
-    double ev[MAX_PLAYERS];
-    e.simulate(base, nullptr, simIters, 4242, ev, threads);
+    // The seat results print as they arrive, after a header that needs the baseline: so the
+    // baseline line is printed from the first callback.
     printf("%s bomb pot, flop %s, %s\n", gameName(e.spec.game), cardsStr(e.spec.flop, 3).c_str(), e.spec.tree.describe().c_str());
-    printf("winnings per hand by seat under the solved strategy (antes): ");
-    for (int i = 0; i < n; i++) printf("%+.3f ", ev[i]);
-    printf("\n");
-    double worst = 0;
-    for (int seat = 0; seat < n; seat++) {
-        Tables dev;
-        e.allocate(dev);
-        e.train(dev, &st.prob, seat, iters, threads, 500 + (uint64_t)seat, 0.1, nullptr);
-        Strategy ds = e.finish(dev, iters);
-        const std::vector<float>* mix[MAX_PLAYERS];
-        bool pure[MAX_PLAYERS] = {false};
-        for (int i = 0; i < n; i++) mix[i] = i == seat ? &ds.prob : &st.prob;
-        double e1[MAX_PLAYERS], e2[MAX_PLAYERS];
-        e.simulate(mix, nullptr, simIters, 4242, e1, threads);
-        pure[seat] = true;
-        e.simulate(mix, pure, simIters, 4242, e2, threads);
-        double best = std::max(e1[seat], e2[seat]);
-        double gain = best - ev[seat];
-        worst = std::max(worst, gain);
+    const Engine::CheckResult r = e.check(st, iters, simIters, threads, [&](int seat, const Engine::CheckResult& sofar) {
+        if (seat == 0) {
+            printf("winnings per hand by seat under the solved strategy (antes): ");
+            for (int i = 0; i < n; i++) printf("%+.3f ", sofar.ev[i]);
+            printf("\n");
+        }
         printf("  %-22s solved %+.3f   best responder %+.3f   gain %+.3f antes (%.1f%% of the starting pot)\n",
-               e.seatName(seat).c_str(), ev[seat], best, gain, 100 * gain / n);
+               e.seatName(seat).c_str(), sofar.ev[seat], sofar.best[seat], sofar.gain[seat], 100 * sofar.gain[seat] / n);
         fflush(stdout);
-    }
+    });
+    const double worst = r.worst;
     printf("largest gain from deviating: %.3f antes per hand (%.1f%% of the starting pot)\n", worst, 100 * worst / n);
     return 0;
 }

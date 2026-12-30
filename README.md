@@ -147,6 +147,8 @@ Each check compares the fast code with something computed a second, slower way.
 | Betting solver | Learns a heads-up pot; the best-response checker separates solved play from random play; a checked-down 3-way split-game pot pays what the equity calculator says |
 | Hit/stand order | The order starts at the button and goes round in betting order, skipping folded players: all 238 combinations of table size, players still in and variant, against a plain walk round the table. In a checked-down three-way pot the button-first and button-last variants must give the same results by hit/stand position, with the first to act doing worst |
 | Hit/stand at real showdowns | `sgs bj-ev --solve`: with everyone checking, every deal is a checked-down three-way showdown and 156 situations match hands dealt by hand in the test; with a strategy that bets the river only on 20-21, bets happen as often as 20-21 is dealt and the bettor holds 20-21 at every such showdown |
+| Flop texture and stand-ins | Suit pattern, pairing and straight windows of known flops (the ace plays low in A-2-3); a different suit pattern or pairing is never a stand-in; the shortlist for K♦7♠2♥ starts with the K♠8♦3♣ solve, is sorted, respects its size limit and is empty for another stack depth |
+| Best-response check | `Engine::check`, the routine behind `sgs check` and the live check in `sgs advise`, on Kuhn poker: against coin flips it reports the exact gains 3/8 and 13/24 within 0.02, against the textbook strategy less than 0.01, and with a limit it stops after the first seat |
 | Stability measure | The "act differently" number on hand-built strategies: identical is 0, never-against-always is 1, groups weighted by how often they occur, unseen groups ignored |
 | Betting trainer on small games | The same trainer, simulator and best-response checker run on Kuhn poker, a two-street Leduc-style game and three-player Kuhn, where every deal can be listed. Kuhn must reach the textbook value of −1/18; the exact amount a perfect opponent could gain must be small and shrink with more deals; the checker's gain must never exceed the exact best reply and must come close to it |
 
@@ -181,22 +183,72 @@ source: library entry plo4-3p-Th9h2c: 20000000 deals, built 2026-12-28 at 04c5a2
   your flop Ts9s2d is the stored Th9h2c with the suits renamed; the strategy is identical
 ```
 
-A flop that is not in the library is solved on the spot (`--live-iters`, default 2,000,000 deals) and labelled
-as an unchecked rough guide. It is solved twice, side by side, from different random deals, and the answer
-says how far the two solves agree, for your hand and for the whole decision:
+#### Flops that are not in the library
+
+A flop that is not in the library is solved on the spot (`--live-iters`, default 2,000,000 deals), twice, side by
+side, from different random deals. Since 2026-12-30 the answer is also checked on the spot, and the library gets a
+second chance: a stored strategy is kept per hand group (how strong, made or drawing), so the solve of another
+flop can be played on yours by regrouping the hands for your flop. `advise` runs the same quick best-response
+check on the live solve and on the two stored solves whose flops are nearest in shape (same suit pattern and
+pairing; then straight possibilities and ranks), and answers from whichever a deviating seat gains least
+against. A stored solve has to win by more than 0.005 antes.
 
 ```
 ./sgs advise --flop Kd7s2h --hand AsAdKsQd --path x/x
 
-=> your hand: x 0%, b50 91%, b100 9%   (most often: b50)
-   solved again from other deals: x 0%, b50 94%, b100 6%   (they agree)
+=> your hand: x 0%, b50 100%, b100 0%   (most often: b50)
+   this flop solved live:         x 5%, b50 90%, b100 5%   (they roughly agree)
 
-stability: two independent solves of this spot act differently 14% of the time here, averaged over hand groups (they roughly agree).
+source: this flop (rainbow, unpaired, king high, unconnected) is not in the library.  Solved live in 16s (2000000 deals) and checked in 22s:
+  live solve: the most any seat gains by deviating is 0.028 antes per hand
+  better:     the stored solve of Ks8d3c (rainbow, unpaired, king high, unconnected) played on this flop: 0.003 antes
+  also tried: the stored solve of 9s8d6c (rainbow, unpaired, nine high, three to a straight) played on this flop: at least 0.371 antes
+  => answering from library entry plo4-3p-Ks8d3c (20000000 deals on Ks8d3c), with hands regrouped for your flop.
+```
+
+Why bother: a stand-in of the right shape can beat a fresh 2M-deal solve, and one of the wrong shape is a
+disaster, so it has to be measured each time. Three-handed PLO4, the most any seat gains by deviating (antes per
+hand), each strategy checked on the flop in the first column with 1M deals per seat (`sgs check --on-flop`):
+
+| Flop (not in the library) | Live solve, 2M deals | Best stored solve of the same shape | Worst stored solve of any shape |
+|---|---|---|---|
+| K♦7♠2♥ | 0.018 | **0.004** (K♠8♦3♣) | 1.693 |
+| Q♠8♦3♣ | **0.027** | 0.139 (K♠8♦3♣) | 1.963 |
+| A♥8♥3♣ | **0.018** | 0.026 (A♠7♦4♦) | 1.695 |
+| T♠8♦7♣ | **0.022** | 0.030 (9♠8♦6♣) | 1.151 |
+| J♥4♥4♣ | **0.024** | 0.053 (Q♥7♥7♣) | 0.578 |
+| Q♠7♠3♠ | 0.020 | **0.015** (J♥8♥4♥) | 0.694 |
+| J♥T♥3♣ | 0.016 | **0.008** (T♥9♥2♣) | 1.741 |
+
+With a longer check on K♦7♠2♥ (8M deals per seat) the live solve gives up 0.066, the K♠8♦3♣ stand-in 0.030, and
+a full 20M-deal solve of K♦7♠2♥ itself 0.022. So the quick check ranks them the same way but finds less: its
+number compares the candidates with each other and is not comparable with the long checks behind library
+entries. A 500,000-deal check was tried and dropped: it found nothing at all against the live solve of Q♠8♦3♣,
+and nothing against the A♠7♦4♦ stand-in on A♥8♥3♣, which the 1M-deal check ranks behind the live solve there.
+(Table setup: live solves 2M deals, one thread, seed 1; checks 1M deals per seat and 1M simulated deals, 2 threads.)
+
+The check costs time. On 2 cores with nothing else running, the K♦7♠2♥ example took 41 to 45 s in all against
+19 s with `--no-check`; six-handed (`--players 6`) 77 s. "At least" marks a stand-in whose check was stopped at
+the first seat that gained more than the best candidate so far. The check trains on two threads that share
+tables, so its numbers move by a few thousandths of an ante from run to run. `--check-iters` sets the deals per seat (default half of
+`--live-iters`), `--carry N` how many stored solves to try (default 2, 0 for none). The answer still shows what
+the live solve does with your hand, and how far the two strategies disagree:
+
+```
+./sgs advise --flop Qs8d3c --hand AsAdKsQd --path x/x
+
+stability: two independent solves of this spot act differently 15% of the time here, averaged over hand groups (they roughly agree).
   More deals (--live-iters) bring them together.
+
+source: this flop (rainbow, unpaired, queen high, loosely connected) is not in the library.  Solved live in 13s (2000000 deals) and checked in 18s:
+  live solve: the most any seat gains by deviating is 0.030 antes per hand
+  also tried: the stored solve of Ks8d3c (rainbow, unpaired, king high, unconnected) played on this flop: at least 0.138 antes
+  also tried: the stored solve of 9s8d6c (rainbow, unpaired, nine high, three to a straight) played on this flop: at least 0.432 antes
+  => answering from the live solve (a stored solve is used only when it does better by more than 0.005).
 ```
 
 "They disagree" means the spot is close or under-sampled: do not read much into which action came out on top.
-Each of the two solves runs on half the cores.
+Each of the two live solves runs on half the cores.
 
 Hit or stand (`--bj`): `--players` is how many reached showdown, `--seat` is your place in the hit/stand
 order (1 is the button), `--pat` is how many of the players before you took no card, `--total` is your
@@ -422,7 +474,11 @@ Add `--hand` (and `--turn`, `--river` as needed) to mark the row your hand falls
 
 ```
 ./sgs check --solve out/plo4_3way.bin --iters 40000000
+./sgs check --solve library/solves/plo4-3p-Ks8d3c.bin --on-flop Kd7s2h     # the K83 strategy played on K72
 ```
+
+`--on-flop` keeps the stored strategy and rebuilds the hand groups for another flop: the measurement behind
+"Flops that are not in the library" above.
 
 ## Reference library
 
@@ -490,8 +546,8 @@ The three older solves in `out/` were trained on two threads and are marked `"re
 - **Multiway solutions carry no guarantee.** With three or more players CFR is not proven to reach an
   equilibrium. The best-response check is how this project measures what it actually got.
 - **One flop per solve.** The library covers six flops (and every suit-renamed version of them), three-, five-
-  and six-handed plus one four-handed solve; any other spot is solved live, twice, and reports how far the two
-  solves agree, but is not checked for exploitability.
+  and six-handed plus one four-handed solve; any other spot is solved live and given a quick check, alongside the
+  nearest stored solves played on that flop (see "Flops that are not in the library").
 - **Five- and six-handed solves use a coarser betting tree:** one pot-sized bet and one raise per street. Half-pot bets
   do not exist in those answers.
   There is no preflop (bomb pots have none).
