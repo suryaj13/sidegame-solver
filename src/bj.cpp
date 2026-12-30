@@ -375,6 +375,240 @@ void bjMeasureDeal(const BJPolicy& pol, int n, const BJState* start, const Card*
     acc.deals++;
 }
 
+bool bjValuesForCards(const BJPolicy& pol, int n, int seat, int pat, int one, const Card* hand4, const Card* board5,
+                      uint64_t wanted, uint64_t maxTries, uint64_t seed, int threads, BJCardsValues& out,
+                      const Card* took, int ntook) {
+    out = BJCardsValues();
+    if (n < 2 || n > BJ_MAX_PLAYERS || seat < 0 || seat >= n || pat < 0 || pat > seat || one > seat - pat) return false;
+    if (ntook < 0 || ntook >= BJ_MAX_HITS || (ntook > 0 && !took)) return false;
+    uint64_t seen = 0;
+    for (int i = 0; i < 9 + ntook; i++) {
+        const int c = i < 4 ? hand4[i] : i < 9 ? board5[i - 4] : took[i - 9];
+        if (c > 51 || (seen >> c & 1)) return false;
+        seen |= 1ULL << c;
+    }
+    Card unseen[52];
+    int nu = 0;
+    for (int c = 0; c < 52; c++)
+        if (!(seen >> c & 1)) unseen[nu++] = (Card)c;
+    Triples river;
+    makeTriples(board5, 5, river);
+    BJState hero;
+    splitHand(hand4, river, hero);
+    for (int i = 0; i < ntook; i++) {
+        if (hero.total() >= 21) return false;  // nobody takes a card on 21 or after busting
+        hero.add(took[i]);
+    }
+    if (hero.total() > 21) return false;  // bust: there is nothing left to decide
+    out.start = hero;
+    out.unseen = nu;
+    for (int i = 0; i < nu; i++) {
+        BJState nx = hero;
+        nx.add(unseen[i]);
+        out.bustCards += nx.total() > 21;
+    }
+    if (hero.total() >= 21) return true;  // nothing to decide
+    if (threads < 1) threads = 1;
+    const uint64_t perWanted = (wanted + (uint64_t)threads - 1) / (uint64_t)threads, perTries = std::max<uint64_t>(1, maxTries / (uint64_t)threads);
+    std::vector<BJCardsValues> part((size_t)threads);
+    auto worker = [&](int tid) {
+        BJCardsValues& acc = part[(size_t)tid];
+        Rng rng(seed * 0x2545F4914F6CDD1DULL + (uint64_t)tid * 0x9E3779B97F4A7C15ULL + 77);
+        Card deck[52];
+        memcpy(deck, unseen, (size_t)nu);
+        Deal d;
+        d.n = n;
+        d.start[seat] = hero;
+        // Only the cards that can come into play are shuffled: the other hands and five hits each.
+        const int need = std::min(nu, 4 * (n - 1) + BJ_MAX_HITS * n);
+        d.nstub = need - 4 * (n - 1);
+        int finals[BJ_MAX_PLAYERS], alt[BJ_MAX_PLAYERS];
+        while (acc.tried < perTries && acc.cell.n < (double)perWanted) {
+            acc.tried++;
+            dealFront(deck, nu, std::min(need, nu - 1), rng);
+            for (int p = 0, k = 0; p < n; p++)
+                if (p != seat) splitHand(deck + 4 * k++, river, d.start[p]);
+            memcpy(d.stub, deck + 4 * (n - 1), (size_t)d.nstub);
+            int cursor = 0, seenPat = 0, seenOne = 0;
+            for (int s = 0; s < seat; s++) finals[s] = playOneSeat(pol, false, d, s, d.start[s], 0, cursor, seenPat, seenOne, rng);
+            if (seenPat != pat || (one >= 0 && seenOne != one)) continue;
+            auto finish = [&](int c, int p, int o) {
+                for (int s = seat + 1; s < n; s++) alt[s] = playOneSeat(pol, false, d, s, d.start[s], 0, c, p, o, rng);
+                return payoff(alt, n, seat);
+            };
+            memcpy(alt, finals, sizeof(int) * (size_t)seat);
+            alt[seat] = hero.total();
+            const double vStand = finish(cursor, seenPat + (ntook == 0), seenOne + (ntook == 1));
+            BJState nx = hero;
+            nx.add(d.stub[cursor]);
+            acc.bustFirst += nx.total() > 21;
+            int c2 = cursor + 1, p2 = seenPat, o2 = seenOne;
+            alt[seat] = playOneSeat(pol, false, d, seat, nx, ntook + 1, c2, p2, o2, rng);
+            const double vHit = finish(c2, p2, o2);
+            acc.cell.n += 1;
+            acc.cell.stand += vStand;
+            acc.cell.hit += vHit;
+            acc.cell.diff2 += (vHit - vStand) * (vHit - vStand);
+            acc.cell.polHit += pol.hitProb(BJPolicy::key(n, seat, seenPat, seenOne, ntook, hero.soft(), hero.total()), hero.soft(), hero.total());
+        }
+    };
+    if (threads == 1) {
+        worker(0);  // callers that measure many hands one after another should not pay for a thread each time
+    } else {
+        std::vector<std::thread> th;
+        for (int t = 0; t < threads; t++) th.emplace_back(worker, t);
+        for (auto& t : th) t.join();
+    }
+    for (const BJCardsValues& p : part) {
+        out.cell.n += p.cell.n; out.cell.stand += p.cell.stand; out.cell.hit += p.cell.hit;
+        out.cell.diff2 += p.cell.diff2; out.cell.polHit += p.cell.polHit;
+        out.tried += p.tried;
+        out.bustFirst += p.bustFirst;
+    }
+    return true;
+}
+
+std::string bjBottomLine(const BJVerdict& cards, const BJVerdict& showdown, double tableGap) {
+    if (!cards.measured) return "";
+    char buf[400];
+    auto play = [](const BJVerdict& v) { return v.hit() ? "HIT" : "STAND"; };
+    if (!showdown.measured) {
+        if (cards.decided()) snprintf(buf, sizeof buf, "=> %s  (the answer for your cards)\n", play(cards));
+        else snprintf(buf, sizeof buf, "=> TOO CLOSE TO CALL with your cards: either play costs nothing measurable\n");
+    } else if (cards.decided() && showdown.decided() && cards.hit() == showdown.hit()) {
+        snprintf(buf, sizeof buf, "=> %s  (your cards and the showdown hands both say so)\n", play(cards));
+    } else if (cards.decided() && showdown.decided()) {
+        snprintf(buf, sizeof buf, "=> NO CLEAR PLAY: your cards say %s (%+.1f%% for hitting), the hands that reach this showdown say %s (%+.1f%%).\n"
+                 "   The two have not been measured together.  Applying both corrections to the table answer gives %+.1f%% for hitting:\n"
+                 "   a rough guide only.\n", play(cards), 100 * cards.gap, play(showdown), 100 * showdown.gap,
+                 100 * (cards.gap + showdown.gap - tableGap));
+    } else if (cards.decided()) {
+        snprintf(buf, sizeof buf, "=> %s  (your cards; the showdown answer is too close to call)\n", play(cards));
+    } else if (showdown.decided()) {
+        snprintf(buf, sizeof buf, "=> %s  (the showdown answer; with your cards alone it is too close to call)\n", play(showdown));
+    } else {
+        snprintf(buf, sizeof buf, "=> TOO CLOSE TO CALL: neither your cards nor the showdown hands decide it\n");
+    }
+    return buf;
+}
+
+double BJCardsStudy::gainPerHandSE() const {
+    if (deals < 2 || players < 1) return 0;
+    const double m = gain / (double)deals, var = gain2 / (double)deals - m * m;
+    return var > 0 ? std::sqrt(var / (double)deals) / players : 0;
+}
+
+void bjCardsStudy(const BJPolicy& pol, int n, uint64_t deals, uint64_t perHand, double sigmas, uint64_t seed, int threads, BJCardsStudy& out) {
+    out = BJCardsStudy();
+    out.players = n;
+    if (n < 2 || n > BJ_MAX_PLAYERS || deals == 0) return;
+    if (threads < 1) threads = 1;
+    std::vector<BJCardsStudy> part((size_t)threads);
+    auto worker = [&](int tid) {
+        BJCardsStudy& acc = part[(size_t)tid];
+        for (uint64_t it = (uint64_t)tid; it < deals; it += (uint64_t)threads) {
+            // Everything about deal `it` comes from its own seed, so the thread count does not matter.
+            const uint64_t dealSeed = seed * 1000003ULL + it * 7919ULL;
+            Rng rng(dealSeed);
+            Card deck[52];
+            for (int i = 0; i < 52; i++) deck[i] = (Card)i;
+            dealFront(deck, 52, 51, rng);
+            const Card* board = deck + 4 * n;
+            Deal d;
+            d.n = n;
+            Triples t;
+            makeTriples(board, 5, t);
+            for (int p = 0; p < n; p++) splitHand(deck + 4 * p, t, d.start[p]);
+            d.nstub = 52 - 4 * n - 5;
+            memcpy(d.stub, deck + 4 * n + 5, (size_t)d.nstub);
+            int cursor = 0, pat = 0, one = 0;
+            double dealGain = 0;
+            for (int seat = 0; seat < n; seat++) {
+                const BJState st = d.start[seat];
+                acc.hands += 1;
+                if (st.total() < 21) {
+                    BJCardsValues a, b;
+                    bjValuesForCards(pol, n, seat, pat, one, deck + 4 * seat, board, perHand, 20 * perHand, dealSeed + 11 + (uint64_t)seat, 1, a);
+                    bjValuesForCards(pol, n, seat, pat, one, deck + 4 * seat, board, perHand, 20 * perHand, dealSeed + 511 + (uint64_t)seat, 1, b);
+                    if (a.cell.n < (double)perHand / 4 || b.cell.n < (double)perHand / 4) {
+                        acc.unmeasured += 1;
+                    } else {
+                        const double ph = a.cell.polHit / a.cell.n;
+                        const bool decided = std::fabs(a.cell.gap()) >= sigmas * a.cell.gapSE();
+                        const bool hit = decided ? a.cell.gap() > 0 : ph > 0.5;
+                        // Against the chart's own mix: hitting always gains (1 - ph) gaps, standing always loses ph gaps.
+                        const double g = !decided ? 0 : hit ? (1 - ph) * b.cell.gap() : -ph * b.cell.gap();
+                        const bool differ = decided && hit != (ph > 0.5);
+                        BJCardsStudy::ByTotal& bt = (st.soft() ? acc.soft : acc.hard)[st.total()];
+                        acc.decisions += 1; bt.decisions += 1;
+                        acc.differ += differ; bt.differ += differ;
+                        bt.gain += g;
+                        dealGain += g;
+                        if (seat == 0 && !st.soft()) {
+                            BJCardsStudy::ByBust& bb = acc.firstSeat[st.total()][a.bustCards];
+                            const double gap = 0.5 * (a.cell.gap() + b.cell.gap());
+                            bb.n += 1; bb.gap += gap; bb.gap2 += gap * gap; bb.hit += gap > 0;
+                        }
+                    }
+                }
+                (void)playOneSeat(pol, false, d, seat, st, 0, cursor, pat, one, rng);
+            }
+            acc.gain += dealGain;
+            acc.gain2 += dealGain * dealGain;
+        }
+    };
+    std::vector<std::thread> th;
+    for (int t = 0; t < threads; t++) th.emplace_back(worker, t);
+    for (auto& t : th) t.join();
+    out.deals = deals;
+    for (const BJCardsStudy& p : part) {
+        out.hands += p.hands; out.decisions += p.decisions; out.unmeasured += p.unmeasured; out.differ += p.differ;
+        out.gain += p.gain; out.gain2 += p.gain2;
+        for (int t = 0; t < 21; t++) {
+            out.hard[t].decisions += p.hard[t].decisions; out.hard[t].differ += p.hard[t].differ; out.hard[t].gain += p.hard[t].gain;
+            out.soft[t].decisions += p.soft[t].decisions; out.soft[t].differ += p.soft[t].differ; out.soft[t].gain += p.soft[t].gain;
+            for (int k = 0; k < 44; k++) {
+                BJCardsStudy::ByBust& q = out.firstSeat[t][k];
+                const BJCardsStudy::ByBust& r = p.firstSeat[t][k];
+                q.n += r.n; q.gap += r.gap; q.gap2 += r.gap2; q.hit += r.hit;
+            }
+        }
+    }
+}
+
+std::string bjCardsStudyReport(const BJCardsStudy& s) {
+    char buf[400];
+    std::string out;
+    snprintf(buf, sizeof buf, "%d players, %llu deals played on the chart: %.0f hands, %.0f with a decision (%.0f more could not be measured).\n", s.players,
+             (unsigned long long)s.deals, s.hands, s.decisions, s.unmeasured);
+    out += buf;
+    snprintf(buf, sizeof buf, "  Knowing the nine cards you can see changes the play in %.1f%% of decisions.\n"
+             "  Following the card-aware play gains %.2f%% of the blackjack half per hand over the chart (+/- %.2f).\n",
+             s.decisions > 0 ? 100 * s.differ / s.decisions : 0, 100 * s.gainPerHand(), 100 * 2 * s.gainPerHandSE());
+    out += buf;
+    out += "  starting total   decisions   play changes   gain per such hand (% of the half)\n";
+    for (int soft = 0; soft < 2; soft++)
+        for (int t = 4; t <= 20; t++) {
+            const BJCardsStudy::ByTotal& b = (soft ? s.soft : s.hard)[t];
+            if (b.decisions < 30) continue;
+            snprintf(buf, sizeof buf, "  %s %-2d        %8.0f      %5.1f%%        %+.2f\n", soft ? "soft" : "hard", t, b.decisions, 100 * b.differ / b.decisions,
+                     100 * b.gain / b.decisions);
+            out += buf;
+        }
+    out += "  First to act, hard totals: what hitting gains (% of the half) by how many of the 43 unseen cards bust you\n";
+    out += "  total   bust cards   hands   hitting gains   hitting is better in\n";
+    for (int t = 12; t <= 19; t++)
+        for (int k = 0; k < 44; k++) {
+            const BJCardsStudy::ByBust& q = s.firstSeat[t][k];
+            if (q.n < 20) continue;
+            const double m = q.gap / q.n, var = q.gap2 / q.n - m * m;
+            snprintf(buf, sizeof buf, "  %-2d      %-2d          %6.0f   %+6.2f (+/- %.2f)   %3.0f%%\n", t, k, q.n, 100 * m, 100 * 2 * std::sqrt(std::max(var, 0.0) / q.n),
+                     100 * q.hit / q.n);
+            out += buf;
+        }
+    return out;
+}
+
 void BJActionValues::add(const BJActionValues& o) {
     if (o.cell.empty()) return;
     if (cell.empty()) { cell.assign((size_t)CELLS, BJActionCell()); players = o.players; }

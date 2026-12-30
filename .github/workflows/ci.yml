@@ -12,3 +12,5 @@ jobs:
         run: make CXXFLAGS="-O3 -std=c++17 -Wall -Wextra -Werror -pthread"
       - name: self-tests
         run: ./sgs selftest
+      - name: viewer library list matches the manifest
+        run: python3 tools/build_web.py --library && git diff --exit-code -- web/data/library.json

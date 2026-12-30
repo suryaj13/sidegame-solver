@@ -768,6 +768,135 @@ static void testAfterHit(const BJPolicy& pol) {
            bad.disagree);
 }
 
+// Hit/stand values for one player's exact cards (bjValuesForCards, behind `sgs advise --bj --hand`).
+// Three properties that pin it down without sharing its code path:
+//   * first to act, the first card taken is equally likely to be any unseen card, so the share of
+//     deals on which it busts must be the plain count over 43;
+//   * averaged over random hands and boards, the card-aware values must come back to the table
+//     values for the same situation, for the first seat and (weighting each hand by how often the
+//     player before does what was seen) for the second seat;
+//   * a deck stripped of the cards that help must make hitting worse than a deck stripped of the
+//     cards that bust.
+static void testCardsValues(const BJPolicy& pol) {
+    printf("[29] hit/stand values for exact cards: bust counts, and the average over hands is the table\n");
+    BJCardsValues cv;
+    const Card bad[9] = {0, 0, 1, 2, 3, 4, 5, 6, 7};
+    RCHECK(!bjValuesForCards(pol, 3, 0, 0, -1, bad, bad + 4, 1000, 1000, 1, 1, cv), "a repeated card must be refused");
+    std::vector<Card> h, b;
+    parseCards("AsKd7s5d", h);
+    parseCards("Th9h2h5c3d", b);
+    RCHECK(!bjValuesForCards(pol, 3, 0, 1, -1, h.data(), b.data(), 1000, 1000, 1, 1, cv), "nobody acts before the first seat, so --pat 1 must be refused");
+    RCHECK(!bjValuesForCards(pol, 7, 0, 0, -1, h.data(), b.data(), 1000, 1000, 1, 1, cv), "seven players must be refused");
+    RCHECK(!bjValuesForCards(pol, 3, 2, 1, 2, h.data(), b.data(), 1000, 1000, 1, 1, cv), "pat + one above the players before must be refused");
+    // K-7 against a deck with T 9 2 5 3 A K 7 5 gone: 43 unseen, of which A 2 3 4 do not bust.
+    RCHECK(bjValuesForCards(pol, 3, 0, 0, -1, h.data(), b.data(), 200000, 200000, 3, 2, cv), "a legal spot must be measured");
+    RCHECK(cv.start.total() == 17 && !cv.start.soft(), "A-5 goes to PLO, K-7 is the blackjack hand (got %d)", cv.start.total());
+    RCHECK(cv.unseen == 43, "nine cards seen leave 43 (%d)", cv.unseen);
+    RCHECK(cv.bustCards == 43 - (3 + 3 + 3 + 4), "bust cards for hard 17 with A, 2, 3 seen once each: %d", cv.bustCards);
+    RCHECK(cv.cell.n == 200000 && cv.tried == 200000, "first to act every deal matches (%.0f of %llu)", cv.cell.n, (unsigned long long)cv.tried);
+    const double pb = cv.bustCards / 43.0, got = cv.bustFirst / cv.cell.n;
+    RCHECK(std::fabs(got - pb) < 4 * std::sqrt(pb * (1 - pb) / cv.cell.n), "first card busts %.4f of the time, the count says %.4f", got, pb);
+    BJCardsValues again;
+    bjValuesForCards(pol, 3, 0, 0, -1, h.data(), b.data(), 200000, 200000, 3, 2, again);
+    RCHECK(again.cell.hit == cv.cell.hit && again.cell.stand == cv.cell.stand, "same seed and threads must reproduce the measurement exactly");
+    // After taking cards: the cards taken leave the deck too and the next card busts by the count again.
+    std::vector<Card> h4, b4, t4;
+    parseCards("Ts9s5c3d", h4);
+    parseCards("TdTc9h2s2h", b4);   // T-9 makes tens full; 5-3 is the blackjack hand
+    parseCards("4h4d", t4);         // 8, then 12, then 16
+    BJCardsValues after;
+    RCHECK(bjValuesForCards(pol, 3, 0, 0, -1, h4.data(), b4.data(), 200000, 200000, 3, 2, after, t4.data(), 2), "a hand that took two cards must be measured");
+    RCHECK(after.start.total() == 16 && after.unseen == 41, "5-3 plus two fours is 16 with 41 cards unseen (%d, %d)", after.start.total(), after.unseen);
+    // Bust cards for 16 are 6 and up: 32 in a full deck, less T T T 9 9 seen.
+    RCHECK(after.bustCards == 32 - 5, "bust cards after two fours: %d", after.bustCards);
+    const double pa = after.bustCards / 41.0, ga = after.bustFirst / after.cell.n;
+    RCHECK(std::fabs(ga - pa) < 4 * std::sqrt(pa * (1 - pa) / after.cell.n), "after two cards the next one busts %.4f of the time, the count says %.4f", ga, pa);
+    RCHECK(!bjValuesForCards(pol, 3, 0, 0, -1, h4.data(), b4.data(), 1000, 1000, 1, 1, cv, h4.data(), 1), "a taken card that is already in the hand must be refused");
+    std::vector<Card> bustTook;
+    parseCards("KhKdQh", bustTook);
+    RCHECK(!bjValuesForCards(pol, 3, 0, 0, -1, h4.data(), b4.data(), 1000, 1000, 1, 1, cv, bustTook.data(), 2), "a bust hand has no decision and must be refused");
+    RCHECK(!bjValuesForCards(pol, 3, 0, 0, -1, h4.data(), b4.data(), 1000, 1000, 1, 1, cv, bustTook.data(), 3), "cards taken after busting must be refused");
+    // Hard 16 (9-7 left over) with the small cards gone, against hard 16 with the big cards gone.
+    std::vector<Card> h2, b2, h3, b3;
+    parseCards("2s3d7s9d", h2);
+    parseCards("2h3h4h5c3c", b2);
+    parseCards("KsKd7s9d", h3);
+    parseCards("KhQhQsJcJd", b3);
+    BJCardsValues low, high;
+    bjValuesForCards(pol, 3, 0, 0, -1, h2.data(), b2.data(), 100000, 100000, 5, 2, low);
+    bjValuesForCards(pol, 3, 0, 0, -1, h3.data(), b3.data(), 100000, 100000, 5, 2, high);
+    RCHECK(low.start.total() == 16 && high.start.total() == 16, "both hands leave 9-7 for blackjack (%d, %d)", low.start.total(), high.start.total());
+    RCHECK(low.bustCards == 30 && high.bustCards == 23, "bust cards: %d with small cards gone, %d with big cards gone", low.bustCards, high.bustCards);
+    RCHECK(low.cell.gap() < high.cell.gap() - 0.03, "hitting 16 must be worse with the small cards gone (%+.3f against %+.3f)", low.cell.gap(), high.cell.gap());
+
+    // Average over hands.  A fixed number of deals per hand, counted or not, weights each hand by how
+    // often the earlier player does what was seen, which is what the table does.
+    const int HANDS = 20000, PER = 40;
+    BJActionValues table;
+    bjActionValues(pol, 3, 3000000, 11, 2, table);
+    struct Sum { double m = 0, x = 0, mm = 0, xm = 0, xx = 0; };
+    const int situations[3][2] = {{0, 0}, {1, 0}, {1, 1}};  // seat, pat
+    int compared = 0;
+    double worst = 0;
+    for (const auto& sit : situations) {
+        Sum sum[2][21];
+        Rng rng(1234 + (uint64_t)sit[0] * 10 + (uint64_t)sit[1]);
+        Card deck[52];
+        for (int i = 0; i < 52; i++) deck[i] = (Card)i;
+        for (int it = 0; it < HANDS; it++) {
+            dealFront(deck, 52, 9, rng);
+            BJCardsValues one;
+            bjValuesForCards(pol, 3, sit[0], sit[1], -1, deck, deck + 4, PER, PER, (uint64_t)it + 1, 1, one);
+            if (one.start.total() >= 21) continue;
+            Sum& q = sum[one.start.soft() ? 1 : 0][one.start.total()];
+            const double m = one.cell.n, x = one.cell.hit - one.cell.stand;
+            q.m += m; q.x += x; q.mm += m * m; q.xm += x * m; q.xx += x * x;
+        }
+        for (int soft = 0; soft < 2; soft++)
+            for (int total = 4; total <= 20; total++) {
+                const Sum& q = sum[soft][total];
+                const BJActionCell t = table.byPat(sit[0], sit[1], soft, total);
+                if (q.m < 8000 || t.n < 8000) continue;
+                // Ratio estimate over hands: gap = sum x / sum m, with the spread taken between hands.
+                const double r = q.x / q.m, var = (q.xx - 2 * r * q.xm + r * r * q.mm) / (q.m * q.m);
+                const double z = std::fabs(r - t.gap()) / std::sqrt(var + t.gapSE() * t.gapSE());
+                compared++;
+                if (z > worst) worst = z;
+                RCHECK(z < 4.5, "seat %d, %d pat, %s %d: averaged over hands %+.4f, table %+.4f (%.1f standard errors)", sit[0] + 1, sit[1],
+                       soft ? "soft" : "hard", total, r, t.gap(), z);
+            }
+    }
+    RCHECK(compared >= 30, "too few situations compared (%d)", compared);
+    // The closing line of `sgs advise --bj`: every combination of the two answers.
+    auto verdict = [](bool measured, double gap) { BJVerdict v; v.measured = measured; v.gap = gap; v.se = 0.004; return v; };
+    const BJVerdict none = verdict(false, 0), hitV = verdict(true, 0.03), standV = verdict(true, -0.03), closeV = verdict(true, 0.005);
+    auto starts = [](const std::string& line, const char* want) { return line.compare(0, strlen(want), want) == 0; };
+    RCHECK(bjBottomLine(none, hitV, 0.01).empty(), "no closing line unless the cards were measured");
+    RCHECK(starts(bjBottomLine(hitV, none, 0.01), "=> HIT") && starts(bjBottomLine(standV, none, 0.01), "=> STAND"), "cards alone decide");
+    RCHECK(starts(bjBottomLine(closeV, none, 0.01), "=> TOO CLOSE"), "a gap inside two standard errors is too close to call");
+    RCHECK(starts(bjBottomLine(hitV, hitV, 0.01), "=> HIT") && starts(bjBottomLine(standV, standV, 0.01), "=> STAND"), "two answers that agree");
+    RCHECK(starts(bjBottomLine(hitV, standV, 0.01), "=> NO CLEAR PLAY") && starts(bjBottomLine(standV, hitV, 0.01), "=> NO CLEAR PLAY"),
+           "two decided answers that point opposite ways must not be turned into one");
+    RCHECK(starts(bjBottomLine(hitV, closeV, 0.01), "=> HIT") && starts(bjBottomLine(closeV, standV, 0.01), "=> STAND"), "the decided answer wins over the undecided one");
+    RCHECK(starts(bjBottomLine(closeV, closeV, 0.01), "=> TOO CLOSE"), "neither decides");
+    // +3% for the cards, -3% for the showdown, table +1%: both corrections applied come to -1%.
+    RCHECK(bjBottomLine(hitV, standV, 0.01).find("gives -1.0% for hitting") != std::string::npos, "the rough guide is cards + showdown - table:\n%s",
+           bjBottomLine(hitV, standV, 0.01).c_str());
+    // The study built on it (`sgs bj-ev --cards-study`): its bookkeeping, and the same answer on any thread count.
+    BJCardsStudy s1, s2;
+    bjCardsStudy(pol, 3, 12, 4000, 3.0, 5, 1, s1);
+    bjCardsStudy(pol, 3, 12, 4000, 3.0, 5, 2, s2);
+    RCHECK(s1.gain == s2.gain && s1.differ == s2.differ && s1.decisions == s2.decisions, "the study must not depend on the thread count");
+    RCHECK(s1.hands == 36 && s1.decisions + s1.unmeasured <= 36 && s1.decisions >= 24, "12 three-handed deals are 36 hands, most with a decision (%.0f, %.0f)",
+           s1.hands, s1.decisions);
+    double byTotal = 0, dec = 0;
+    for (int t = 0; t < 21; t++) { byTotal += s1.hard[t].gain + s1.soft[t].gain; dec += s1.hard[t].decisions + s1.soft[t].decisions; }
+    RCHECK(std::fabs(byTotal - s1.gain) < 1e-9 && dec == s1.decisions, "the by-total rows must add up to the totals");
+    RCHECK(s1.differ <= s1.decisions && std::fabs(s1.gainPerHand()) < 0.2, "implausible study result (%.0f changes, gain %.3f)", s1.differ, s1.gainPerHand());
+    printf("    first card busts K-7 on %.2f%% of deals (count: %.2f%%); %d table situations reproduced, largest difference %.1f standard errors\n",
+           100 * got, 100 * pb, compared, worst);
+}
+
 int runRuleTests() {
     testShares();
     testPlayOut();
@@ -780,6 +909,7 @@ int runRuleTests() {
     if (havePol) testSolverShowdown();
     if (havePol) testActionValues(pol);
     if (havePol) testAfterHit(pol);
+    if (havePol) testCardsValues(pol);
     return ruleFailures;
 }
 

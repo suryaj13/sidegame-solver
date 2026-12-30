@@ -30,6 +30,10 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] `sgs advise` states the source, deal count and checked exploitability of every answer
 - [x] Live answers in `sgs advise` are solved twice from different deals and report how far the two solves agree
 - [x] Live answers in `sgs advise` get a best-response check on the spot (1M deals per seat by default)
+- [x] Hit/stand advice that uses the nine cards the player can see (`sgs advise --bj --hand --board`, self-test 29, Python cross-check)
+  - also for a hand that has already taken cards (`--took`)
+  - measured: what the cards are worth over the chart (`sgs bj-ev --cards-study`): three-handed the play changes in 5.2% of decisions, 0.15% of the half per hand
+  - not done: combining it with the showdown tables (`--table`, `--pot`); a chart that itself uses a count of bust cards, so the other players in the model use their cards too
 - [ ] Report hit/stand exploitability per table size in `sgs library` from `bj-check`
 - [ ] Hit/stand charts for players who bet their way to showdown (today: random hands at showdown)
   - done: measured (`sgs bj-ev --solve`, self-test 26) and stored as library tables. Six-handed over twelve flops the chart is the worse play in 18 of 2,318 decided situations: for the first to act on hard 15 to 17 in checked-down pots (by 0.8 to 1.8% of the blackjack half) and on hard 17 or 18 after betting (by 1.5 to 1.65%)
@@ -44,12 +48,13 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
   - done: three-handed, both games, six flops (Th9h2c plus rainbow dry, two-tone ace high, rainbow connected, paired, monotone)
   - done: five- and six-handed, both games, the same six flops, one pot-sized bet per street (20M and 40M deals each)
   - done: six-handed, both games, six more flops (A♠K♦6♣, K♥Q♥5♣, 7♠5♦2♣, Q♠J♦T♣, 6♥5♥4♣, 8♠8♦3♣), 2026-12-30
-  - planned in `tools/build_library.py` but not built: the same six flops three- and five-handed (24 solves; running the script builds them and then rebuilds the showdown tables)
+  - done: three-handed, both games, the same six more flops (2026-12-30), and `bj-showdown-3p` rebuilt over all twelve three-handed split-game solves
+  - done: five-handed, both games, the same six more flops (2026-12-30), and `bj-showdown-5p` rebuilt over all twelve five-handed split-game solves. Everything planned in `tools/build_library.py` is built. Note for the next addition: `--only=-5p-` does not match `bj-showdown-5p`, so the showdown table needs its own `--only bj-showdown-5p` run
   - not done: more flops per texture (1,755 distinct flops exist; one three-handed PLO4 solve took 115 s on one core, before its check; a six-handed one took 327 s while the machine was also running checks), four-handed beyond the one flop, five- and six-handed with two bet sizes, seven players and up (the solver stops at six)
   - four-handed and up: a four-handed solve takes 60M deals; not started
 - [x] Smaller solve files: 8-bit probabilities and 16-bit log-scale row weights, about a third of the 32-bit size
   - also leaves out rows never seen in training (2026-12-29)
-- [x] Library size: solve files are packed with a built-in range coder (2026-12-30). `library/` went from 45.0 MB to 12.7 MB with every strategy unchanged; a six-handed flop now adds about 0.9 MB for the two games instead of 4.8 MB. With the twelve solves added the same day it is 18.8 MB
+- [x] Library size: solve files are packed with a built-in range coder (2026-12-30). `library/` went from 45.0 MB to 12.7 MB with every strategy unchanged; a six-handed flop now adds about 0.9 MB for the two games instead of 4.8 MB. With the twelve six-handed solves added the same day it was 18.8 MB, with twelve three-handed ones 21.0 MB, and with twelve five-handed ones 23.1 MB (largest file 0.68 MB)
   - when it grows past what git should hold again: move solves to release assets fetched by `tools/build_library.py`
 - [ ] PLO4 and pineapple equity and hand-strength tables, starting-hand rankings per game
   - done: starting-hand rankings (`sgs rank-hands`) for PLO4 and the split game, 3 and 6 players
@@ -64,4 +69,4 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] After-a-card values in the library (`bj-ev-hit-2p` to `bj-ev-hit-6p`)
 - [x] Nearest-texture answer when the exact flop is not in the library (with a clear label): the two nearest stored solves are played on the flop and checked against the live solve; one that is not measurably worse answers
   - not done: the texture distance is a shortlist, not a prediction (Q♠8♦3♣ is "near" K♠8♦3♣ and the stand-in is poor); more stored flops per shape would make stand-ins win more often
-- [ ] Web viewer reads the library manifest
+- [x] Web viewer lists the library: a Library tab fed by `web/data/library.json`, which `tools/build_web.py --library` writes from the manifest (CI checks the two agree)
