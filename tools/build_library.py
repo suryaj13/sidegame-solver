@@ -39,6 +39,7 @@ SOLVE_DEALS = 20_000_000
 CHECK_DEALS = 20_000_000
 CHECK_SIM = 4_000_000
 RANK_SAMPLES = 20_000
+SHOWDOWN_DEALS = 20_000_000  # per solve, for the hit/stand values at solved-strategy showdowns
 # Starting-hand rankings: (game, players).  Bomb pots are multiway, so the big tables matter most.
 RANKS = [("plojack", 3), ("plojack", 6), ("plo4", 3), ("plo4", 6)]
 
@@ -89,7 +90,7 @@ def versions():
             sys.exit("cannot find %s in src/library.h" % name)
         return m.group(1)
     return grab("RULES_VERSION"), {"solve": grab("ALGO_SOLVE"), "bj-ev": grab("ALGO_BJ_EV"), "hand-rank": grab("ALGO_HAND_RANK"),
-                                   "bj-ev-hit": grab("ALGO_BJ_EV_HIT")}
+                                   "bj-ev-hit": grab("ALGO_BJ_EV_HIT"), "bj-ev-showdown": grab("ALGO_BJ_SHOWDOWN")}
 
 
 def file_hash(path):
@@ -204,6 +205,25 @@ def plan():
                     "cmd": ["./sgs", "solve", "--game", game, "--flop", flop, "--players", str(players), "--bets", bets,
                             "--iters", str(deals), "--seed", "1", "--threads", "1", "--out", "library/" + rel],
                 })
+    # Hit/stand values at the showdowns the split-game solves reach, one table per table size, added
+    # up over every solve of that size that exists.  Built after the solves; a new or rebuilt solve
+    # changes the parameters or a dependency hash, so the table is rebuilt with it.
+    for players in (3, 5, 6):
+        have = [e for e in entries if e["kind"] == "solve" and e["params"]["game"] == "plojack" and e["params"]["players"] == players
+                and os.path.exists(lib_path(e["file"]))]
+        if not have:
+            continue
+        rel = "bj_showdown_%dp.tsv" % players
+        entries.append({
+            "id": "bj-showdown-%dp" % players, "kind": "bj-ev-showdown", "file": rel,
+            "what": ("Measured value of hitting vs standing at the showdowns the solved betting strategies reach, %d players dealt in, "
+                     "by whether anyone bet and how many players are left" % players),
+            "params": {"players": players, "solves": len(have), "flops": " ".join(e["params"]["flop"] for e in have),
+                       "deals_per_solve": SHOWDOWN_DEALS, "seed": 1, "threads": 2, "policy": "data/bj_policy.bin"},
+            "depends": [POLICY] + [e["file"] for e in have],
+            "cmd": ["./sgs", "bj-ev", "--solve", ",".join(os.path.relpath(lib_path(e["file"]), ROOT) for e in have),
+                    "--iters", str(SHOWDOWN_DEALS), "--seed", "1", "--threads", "2", "--tsv", "library/" + rel],
+        })
     return entries
 
 
@@ -263,6 +283,24 @@ def measure(spec, output):
                 "chart_disagrees": int(m.group(3)), "too_close_to_call": int(m.group(4)),
                 "largest_gap_se_in_situations_with_10000_deals": max(float(r[se_col]) for r in rows if float(r[deals_col]) >= 10000),
                 "unit": "share of the blackjack half"}
+    if spec["kind"] == "bj-ev-showdown":
+        m = re.search(r"All showdowns together: (\d+) situations decided, the chart plays the worse action in (\d+) of them; a player following "
+                      r"the chart\s+gives up ([\d.]+)% of the blackjack half", output)
+        if not m:
+            sys.exit("could not read the showdown audit:\n" + output[-2000:])
+        acc = {"situations_decided_at_4se_with_400_showdowns": int(m.group(1)), "chart_plays_the_worse_action_in": int(m.group(2)),
+               "chart_gives_up_pct_of_half_per_showdown": float(m.group(3))}
+        for label, key in (("every hand dealt", "dealt"), ("at showdown, nobody bet", "showdown_nobody_bet"),
+                           ("at showdown, bets went in", "showdown_bets_went_in")):
+            c = re.search(re.escape(label) + r"\s+([\d.]+)%", output)
+            if c:
+                acc["pct_holding_20_or_21_" + key] = float(c.group(1))
+        rows = [r.split("\t") for r in open(path).read().splitlines()[1:]]
+        acc["largest_gap_se_in_situations_with_10000_showdowns"] = max(float(r[11]) for r in rows if float(r[7]) >= 10000)
+        acc["unit"] = "share of the blackjack half"
+        acc["meaning"] = ("the other players stay on the hit/stand chart; showdown hands are the ones the solver's own betting "
+                          "strategy brings there, which is not how every table plays")
+        return acc
     if spec["kind"] == "hand-rank":
         rows = [r.split("\t") for r in open(path).read().splitlines()[1:]]
         return {"hands": len(rows), "largest_se": max(float(r[3]) for r in rows), "unit": "share of the pot",
@@ -376,7 +414,7 @@ def main():
 
     solves = [t for t in todo if t[0]["kind"] == "solve" and not t[0].get("legacy")]
     for spec, why in todo:
-        if (spec, why) not in solves:
+        if (spec, why) not in solves and spec["kind"] != "bj-ev-showdown":
             finish(spec, why, "" if spec.get("legacy") else generate(spec))
     # Train single-threaded solves side by side, then check them one at a time (the check uses every
     # core).  One batch at a time, so an interrupted build keeps every entry it finished.
@@ -387,6 +425,16 @@ def main():
             list(pool.map(lambda t: generate(t[0]), batch))
         for spec, why in batch:
             finish(spec, why)
+    # Showdown tables last: they are measured on the solves, including the ones just built, so the
+    # plan is drawn up again now that those files exist.
+    now = {e["id"]: e for e in done}
+    for spec in plan():
+        if spec["kind"] != "bj-ev-showdown" or args.only not in spec["id"]:
+            continue
+        why = valid(now.get(spec["id"]), spec, rules, algos)
+        if why or args.force:
+            done[:] = [e for e in done if e["id"] != spec["id"]]
+            finish(spec, why or "forced", generate(spec))
     print("library: %d entries in manifest" % len(done))
 
 
