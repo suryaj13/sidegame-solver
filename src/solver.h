@@ -70,6 +70,11 @@ struct ShowdownBJ {
     // Two-card blackjack hands by class (20-21, 18-19, free hit, stiff 12-17), as counts of hands:
     // [0] and [1] the players at showdown on each line, [2] every hand dealt.
     double startClass[3][4] = {};
+    // Adds another measurement's sums (for example the same table size on another flop).
+    void add(const ShowdownBJ& o);
+    // One row per situation: line ("checked" or "bet"), players at showdown, then the columns of
+    // `sgs bj-ev --tsv`.  readBjShowdownTsv in library.h reads it back.
+    std::string tsv() const;
 };
 
 class Engine {

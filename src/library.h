@@ -25,6 +25,7 @@ static const char* const ALGO_SOLVE = "mccfr-buckets-1";  // betting solves (SGS
 static const char* const ALGO_BJ_EV = "bj-ev-1";          // measured hit/stand values (TSV)
 static const char* const ALGO_HAND_RANK = "hand-rank-1";  // starting-hand rankings (TSV)
 static const char* const ALGO_BJ_EV_HIT = "bj-ev-hit-1";  // hit/stand values after taking a card (TSV)
+static const char* const ALGO_BJ_SHOWDOWN = "bj-showdown-1";  // hit/stand values at solved-strategy showdowns (TSV)
 // Current algorithm version for an entry kind, or "" if this build does not know the kind.
 const char* algoVersion(const std::string& kind);
 
@@ -70,5 +71,12 @@ public:
 bool readBjEvTsv(const std::string& path, std::vector<BJActionValues>& byPlayers, std::string* err);
 // The same for a `sgs bj-ev --after-hit --tsv` file (decisions after taking a card).
 bool readBjAfterHitTsv(const std::string& path, std::vector<BJAfterHitValues>& byPlayers, std::string* err);
+
+// Hit/stand values at the showdowns solved betting strategies reach (`sgs bj-ev --solve ... --tsv`):
+// one table per line (0 = nobody bet, 1 = bets went in) and number of players at showdown.
+struct BJShowdownTable {
+    BJActionValues v[2][BJ_MAX_PLAYERS + 1];
+};
+bool readBjShowdownTsv(const std::string& path, BJShowdownTable& out, std::string* err);
 
 }  // namespace sg

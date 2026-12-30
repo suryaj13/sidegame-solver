@@ -268,6 +268,110 @@ static void testShippedLibrary() {
     }
 }
 
+// Showdown hit/stand tables (`sgs bj-ev --solve ... --tsv`): the writer and the reader agree, broken
+// files are refused, and the tables that ship are keyed the way the hit/stand policy is.
+static void testShowdownTables() {
+    printf("[27] showdown hit/stand tables\n");
+    ShowdownBJ sb;
+    BJState h18, h17;  // which hands does not matter, only that some cells fill
+    h18.add(8 * 4);      // ten
+    h18.add(6 * 4);      // eight
+    h17.add(9 * 4 + 1);  // jack
+    h17.add(5 * 4 + 1);  // seven
+    BJPolicy pol;
+    Rng rng(4);
+    Card stub[24];
+    for (int i = 0; i < 24; i++) stub[i] = (Card)(i * 2 + 2);
+    const BJState two[2] = {h18, h17}, three[3] = {h17, h18, h17};
+    for (int i = 0; i < 500; i++) {
+        dealFront(stub, 24, 24, rng);
+        bjMeasureDeal(pol, 2, two, stub, 24, rng, sb.values[1][2]);
+        bjMeasureDeal(pol, 3, three, stub, 24, rng, sb.values[0][3]);
+    }
+    const std::string text = sb.tsv();
+    char tmpl[] = "/tmp/sgs-showdown-XXXXXX";
+    const int fd = mkstemp(tmpl);
+    if (fd < 0) { LCHECK(false, "cannot create a temporary file"); return; }
+    auto put = [&](const std::string& t) {
+        FILE* f = fopen(tmpl, "w");
+        if (!f) return;
+        fputs(t.c_str(), f);
+        fclose(f);
+    };
+    BJShowdownTable back;
+    std::string err;
+    put(text);
+    LCHECK(readBjShowdownTsv(tmpl, back, &err), "a written showdown table must read back: %s", err.c_str());
+    int cells = 0, off = 0;
+    for (int line = 0; line < 2; line++)
+        for (int m = 2; m <= BJ_MAX_PLAYERS; m++) {
+            const BJActionValues& a = sb.values[line][m];
+            const BJActionValues& b = back.v[line][m];
+            if (a.cell.empty()) { if (!b.cell.empty()) off++; continue; }
+            if (b.cell.empty()) { off++; continue; }
+            for (int i = 0; i < BJActionValues::CELLS; i++) {
+                const BJActionCell& x = a.cell[(size_t)i];
+                const BJActionCell& y = b.cell[(size_t)i];
+                if (x.n != y.n) { off++; continue; }
+                if (x.n < 1) continue;
+                cells++;
+                // five decimals in the file
+                if (std::fabs(x.gap() - y.gap()) > 2e-5 || std::fabs(x.gapSE() - y.gapSE()) > 2e-5 || std::fabs(x.polHit / x.n - y.polHit / y.n) > 1e-3) off++;
+            }
+        }
+    LCHECK(cells >= 3 && off == 0, "showdown table round trip: %d of %d situations changed", off, cells);
+    LCHECK(back.v[0][2].cell.empty() && back.v[1][3].cell.empty(), "lines and table sizes must not leak into each other");
+    const std::string head = text.substr(0, text.find('\n') + 1);
+    const char* good = "bet\t3\t2\t1\t0\t0\t15\t1000\t0.10000\t0.20000\t+0.10000\t0.01000\t1.000\n";
+    put(head + good);
+    LCHECK(readBjShowdownTsv(tmpl, back, &err) && std::fabs(back.v[1][3].at(1, 1, 0, false, 15).gap() - 0.1) < 1e-9 &&
+           std::fabs(back.v[1][3].at(1, 1, 0, false, 15).gapSE() - 0.01) < 1e-9, "a good row must load with its gap and standard error");
+    put(head + "raised\t3\t2\t1\t0\t0\t15\t1000\t0.1\t0.2\t+0.1\t0.01\t1.000\n");
+    LCHECK(!readBjShowdownTsv(tmpl, back, &err) && err.find("line 2") != std::string::npos, "an unknown line name must be refused with its line number (%s)", err.c_str());
+    put(head + good + "bet\t3\t4\t1\t0\t0\t15\t1000\t0.1\t0.2\t+0.1\t0.01\t1.000\n");
+    LCHECK(!readBjShowdownTsv(tmpl, back, &err) && err.find("line 3") != std::string::npos, "a seat beyond the players at showdown must be refused");
+    put(head + "bet\t3\t2\t1\n");
+    LCHECK(!readBjShowdownTsv(tmpl, back, &err), "a short row must be refused");
+    put(std::string("players\tseat\tpat\tone\tsoft\ttotal\tdeals\tev_stand\tev_hit\tgap\tgap_se\tchart_hit\n"));
+    LCHECK(!readBjShowdownTsv(tmpl, back, &err), "a fresh-hand table must not load as a showdown table");
+    LCHECK(!readBjShowdownTsv("/nonexistent/x.tsv", back, &err), "a missing file must be refused");
+    close(fd);
+    unlink(tmpl);
+
+    // Shipped tables: the chart column is not sampled, so every row must show exactly what the
+    // policy does for (players at showdown, seat, pat, one-card, soft, total).  A row filed under
+    // the wrong line, seat or table size would not.
+    Library lib;
+    if (!lib.open("library", &err) || !pol.load("data/bj_policy.bin")) return;
+    int tables = 0, rows = 0, wrong = 0;
+    for (const LibEntry& e : lib.entries) {
+        if (e.kind != "bj-ev-showdown" || !lib.problem(e).empty()) continue;
+        BJShowdownTable t;
+        LCHECK(readBjShowdownTsv(lib.path(e), t, &err), "%s: %s", e.id.c_str(), err.c_str());
+        const int dealt = (int)e.params.number("players", 0);
+        tables++;
+        for (int line = 0; line < 2; line++)
+            for (int m = 2; m <= BJ_MAX_PLAYERS; m++) {
+                const BJActionValues& v = t.v[line][m];
+                if (v.cell.empty()) continue;
+                if (m > dealt || (line == 0 && m != dealt)) wrong++;  // nobody folds in a pot nobody bet into
+                for (int seat = 0; seat < m; seat++)
+                    for (int pat = 0; pat <= seat; pat++)
+                        for (int one = 0; pat + one <= seat; one++)
+                            for (int soft = 0; soft < 2; soft++)
+                                for (int total = 4; total <= 20; total++) {
+                                    const BJActionCell& c = v.at(seat, pat, one, soft != 0, total);
+                                    if (c.n < 1) continue;
+                                    rows++;
+                                    const double want = pol.hitProb(BJPolicy::key(m, seat, pat, one, 0, soft != 0, total), soft != 0, total);
+                                    if (std::fabs(c.polHit / c.n - want) > 6e-4) wrong++;  // three decimals in the file
+                                }
+            }
+    }
+    LCHECK(wrong == 0, "%d of %d shipped showdown rows do not match the hit/stand policy", wrong, rows);
+    printf("    %d shipped tables, %d rows match the policy's own chart\n", tables, rows);
+}
+
 // The suit-relabelled lookup rests on this: hand groups for Ts9s2d are exactly the groups for
 // Th9h2c with the suits renamed, on every street.
 static void testBucketSymmetry() {
@@ -365,6 +469,7 @@ int runLibraryTests() {
     testSuitMaps();
     testHandRanks();
     testShippedLibrary();
+    testShowdownTables();
     testBucketSymmetry();
     return libFailures;
 }

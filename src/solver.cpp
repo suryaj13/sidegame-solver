@@ -453,16 +453,41 @@ bool Engine::showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t
     for (int t = 0; t < threads; t++) th.emplace_back(worker, t);
     for (auto& t : th) t.join();
     out = ShowdownBJ();
-    out.deals = per * (uint64_t)threads;
-    for (const ShowdownBJ& p : part) {
-        for (int l = 0; l < 2; l++)
-            for (int m = 0; m <= MAX_PLAYERS; m++) {
-                out.reached[l][m] += p.reached[l][m];
-                out.values[l][m].add(p.values[l][m]);
-            }
-        for (int l = 0; l < 3; l++) for (int c = 0; c < 4; c++) out.startClass[l][c] += p.startClass[l][c];
+    for (ShowdownBJ& p : part) {
+        p.deals = per;
+        out.add(p);
     }
     return true;
+}
+
+void ShowdownBJ::add(const ShowdownBJ& o) {
+    deals += o.deals;
+    for (int l = 0; l < 2; l++)
+        for (int m = 0; m <= MAX_PLAYERS; m++) {
+            reached[l][m] += o.reached[l][m];
+            values[l][m].add(o.values[l][m]);
+        }
+    for (int l = 0; l < 3; l++) for (int c = 0; c < 4; c++) startClass[l][c] += o.startClass[l][c];
+}
+
+std::string ShowdownBJ::tsv() const {
+    std::string out;
+    for (int line = 0; line < 2; line++)
+        for (int m = MAX_PLAYERS; m >= 2; m--) {
+            if (values[line][m].deals == 0) continue;
+            const std::string t = bjActionTsv(values[line][m]);
+            size_t pos = 0;
+            bool header = true;
+            while (pos < t.size()) {
+                const size_t eol = t.find('\n', pos);
+                const std::string row = t.substr(pos, eol - pos);
+                if (header) { if (out.empty()) out = "line\t" + row + "\n"; }
+                else out += std::string(line ? "bet" : "checked") + "\t" + row + "\n";
+                header = false;
+                pos = eol + 1;
+            }
+        }
+    return out;
 }
 
 // ------------------------------------------------------------------------------------------------
