@@ -1,4 +1,5 @@
 #include "solver.h"
+#include "rangecoder.h"
 #include <thread>
 #include <atomic>
 #include <sstream>
@@ -49,6 +50,19 @@ bool Engine::init(const SolveSpec& s, const std::string& cacheDir, const std::st
         abs.build(spec.flop, opp, threads);
         if (!cacheDir.empty()) abs.saveCache(cacheDir);
     }
+    nb[0] = nb[1] = Abstraction::FT_BUCKETS;
+    nb[2] = spec.game == PLOJACK ? Abstraction::RIVER_BINS * 4 : Abstraction::RIVER_BINS;
+    indexTree();
+    return true;
+}
+
+bool Engine::initShape(const SolveSpec& s, std::string* err) {
+    spec = s;
+    toyDeals.clear();
+    toyCdf.clear();
+    if (spec.game != PLO4 && spec.game != PLOJACK) { if (err) *err = "solver games: plo4, plojack"; return false; }
+    if (spec.tree.players < 2 || spec.tree.players > MAX_PLAYERS) { if (err) *err = "players must be 2-6"; return false; }
+    tree.build(spec.tree);
     nb[0] = nb[1] = Abstraction::FT_BUCKETS;
     nb[2] = spec.game == PLOJACK ? Abstraction::RIVER_BINS * 4 : Abstraction::RIVER_BINS;
     indexTree();
@@ -391,6 +405,234 @@ void Engine::simulate(const std::vector<float>* const* seatProb, const bool* pur
     }
 }
 
+void Engine::simulatePaired(const std::vector<float>& base, const std::vector<float>& dev, int seat, uint64_t iters, uint64_t seed,
+                            int threads, double* evBase, double* evMixed, double* evPure, double* seMixed, double* sePure) const {
+    const int n = spec.tree.players;
+    if (threads < 1) threads = 1;
+    struct Sums { double base[MAX_PLAYERS] = {0}; double mixed = 0, pure = 0, dm2 = 0, dp2 = 0; };
+    std::vector<Sums> sums((size_t)threads);
+    const uint64_t per = std::max<uint64_t>(1, iters / (uint64_t)threads);
+    auto worker = [&](int tid) {
+        // Every deal gets its own random streams, derived from (seed, thread, deal number), so
+        // the cards do not depend on how many random numbers the play before them used up.
+        Rng cards, acts;
+        Iter it;
+        it.e = this;
+        it.learn = nullptr;
+        it.frozen = nullptr;
+        it.rng = &cards;
+        Dealer dealer(spec.flop);
+        Sums& sum = sums[(size_t)tid];
+        for (uint64_t i = 0; i < per; i++) {
+            const uint64_t key = seed * 0x9E3779B97F4A7C15ULL + (uint64_t)tid * 0xD1B54A32D192ED03ULL + i * 0x8CB92BA72F3D8DD7ULL;
+            cards = Rng(key);
+            dealer.deal(it);
+            double own = 0;  // what `seat` got in the baseline playout of this deal
+            for (int variant = 0; variant < 3; variant++) {
+                acts = Rng(key + (uint64_t)(variant + 1) * 0x2545F4914F6CDD1DULL);
+                int cur = 0;
+                for (;;) {
+                    const Node& nd = tree.nodes[(size_t)cur];
+                    if (nd.type == CHANCE) { cur = nd.child[0]; continue; }
+                    if (nd.type != DECISION) break;
+                    const int p = nd.player;
+                    const std::vector<float>& from = variant > 0 && p == seat ? dev : base;
+                    const float* fp = from.data() + nd.offset + (uint64_t)it.bucket[nd.street][p] * nd.nact;
+                    int a = 0;
+                    if (variant == 2 && p == seat) {
+                        for (int k = 1; k < nd.nact; k++) if (fp[k] > fp[a]) a = k;
+                    } else {
+                        double sg[MAX_ACTIONS];
+                        for (int k = 0; k < nd.nact; k++) sg[k] = fp[k];
+                        a = sampleAction(sg, nd.nact, acts);
+                    }
+                    cur = nd.child[a];
+                }
+                const Node& nd = tree.nodes[(size_t)cur];
+                // The blackjack half for a given set of players is played out once per deal and
+                // shared by the three variants; seeding it by that set makes it the same playout
+                // whichever variant gets there first.
+                if (spec.game == PLOJACK && nd.type == SHOWDOWN && !it.bjDone[nd.alive]) cards = Rng(key + (uint64_t)(nd.alive + 1) * 0xA24BAED4963EE407ULL);
+                if (variant == 0) {
+                    for (int p = 0; p < n; p++) {
+                        const double v = terminalValue(it, nd, p);
+                        sum.base[p] += v;
+                        if (p == seat) own = v;
+                    }
+                } else {
+                    const double v = terminalValue(it, nd, seat), d = v - own;
+                    (variant == 1 ? sum.mixed : sum.pure) += v;
+                    (variant == 1 ? sum.dm2 : sum.dp2) += d * d;
+                }
+            }
+        }
+    };
+    std::vector<std::thread> th;
+    for (int t = 0; t < threads; t++) th.emplace_back(worker, t);
+    for (auto& t : th) t.join();
+    const double total = (double)(per * (uint64_t)threads);
+    *evMixed = *evPure = 0;
+    double dm2 = 0, dp2 = 0;
+    for (int p = 0; p < n; p++) evBase[p] = 0;
+    for (const Sums& s : sums) {
+        for (int p = 0; p < n; p++) evBase[p] += s.base[p] / total;
+        *evMixed += s.mixed / total;
+        *evPure += s.pure / total;
+        dm2 += s.dm2 / total;
+        dp2 += s.dp2 / total;
+    }
+    const double dm = *evMixed - evBase[seat], dp = *evPure - evBase[seat];
+    if (seMixed) *seMixed = std::sqrt(std::max(0.0, dm2 - dm * dm) / total);
+    if (sePure) *sePure = std::sqrt(std::max(0.0, dp2 - dp * dp) / total);
+}
+
+Engine::CheckResult Engine::check(const Strategy& st, uint64_t iters, uint64_t simIters, int threads,
+                                  const std::function<void(int, const CheckResult&)>& onSeat, double stopAbove) const {
+    const int n = spec.tree.players;
+    CheckResult r;
+    for (int seat = 0; seat < n; seat++) {
+        Tables dev;
+        allocate(dev);
+        train(dev, &st.prob, seat, iters, threads, 500 + (uint64_t)seat, 0.1, nullptr);
+        const Strategy ds = finish(dev, iters);
+        // Every seat is measured on the same deals (same seed), so the baseline is the same each
+        // time round; it is recorded from the first.
+        double base[MAX_PLAYERS], mixed, pure, seMixed, sePure;
+        simulatePaired(st.prob, ds.prob, seat, simIters, 4242, threads, base, &mixed, &pure, &seMixed, &sePure);
+        if (seat == 0) for (int p = 0; p < n; p++) r.ev[p] = base[p];
+        r.best[seat] = std::max(mixed, pure);
+        r.gain[seat] = r.best[seat] - base[seat];
+        r.gainSE[seat] = mixed >= pure ? seMixed : sePure;
+        if (r.gain[seat] > r.worst) { r.worst = r.gain[seat]; r.worstSE = r.gainSE[seat]; }
+        r.seats = seat + 1;
+        if (onSeat) onSeat(seat, r);
+        if (r.worst > stopAbove) break;
+    }
+    // With nothing gained anywhere, the noise of "nothing" is the noisiest seat's.
+    if (r.worst <= 0) for (int seat = 0; seat < r.seats; seat++) r.worstSE = std::max(r.worstSE, r.gainSE[seat]);
+    return r;
+}
+
+const char* Engine::bjClassName(int cls) { return BJ_CLASS_NAME[cls & 3]; }
+
+bool Engine::showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t seed, int threads, ShowdownBJ& out) const {
+    if (spec.game != PLOJACK || !toyDeals.empty() || prob.size() != entries) return false;
+    const int n = spec.tree.players;
+    if (threads < 1) threads = 1;
+    const uint64_t per = std::max<uint64_t>(1, iters / (uint64_t)threads);
+    std::vector<ShowdownBJ> part((size_t)threads);
+    auto worker = [&](int tid) {
+        Rng rng(seed * 0x9E3779B97F4A7C15ULL + (uint64_t)tid * 0xD1B54A32D192ED03ULL + 7);
+        Iter it;
+        it.e = this;
+        it.learn = nullptr;
+        it.frozen = nullptr;
+        it.rng = &rng;
+        Dealer dealer(spec.flop);
+        ShowdownBJ& acc = part[(size_t)tid];
+        for (uint64_t i = 0; i < per; i++) {
+            dealer.deal(it);
+            int cur = 0;
+            for (;;) {
+                const Node& nd = tree.nodes[(size_t)cur];
+                if (nd.type == CHANCE) { cur = nd.child[0]; continue; }
+                if (nd.type != DECISION) break;
+                const float* fp = prob.data() + nd.offset + (uint64_t)it.bucket[nd.street][nd.player] * nd.nact;
+                double sg[MAX_ACTIONS];
+                for (int k = 0; k < nd.nact; k++) sg[k] = fp[k];
+                cur = nd.child[sampleAction(sg, nd.nact, rng)];
+            }
+            const Node& nd = tree.nodes[(size_t)cur];
+            const int line = nd.pot > n * spec.tree.ante + 1e-6 ? 1 : 0;  // any bet makes the pot bigger than the antes
+            for (int p = 0; p < n; p++) acc.startClass[2][bjClass(it.bjs[p])] += 1;
+            if (nd.type != SHOWDOWN) { acc.reached[line][1] += 1; continue; }
+            int order[MAX_PLAYERS];
+            const int m = bjOrder(nd.alive, n, spec.bjButtonFirst, order);
+            acc.reached[line][m] += 1;
+            BJState st[MAX_PLAYERS];
+            for (int k = 0; k < m; k++) {
+                st[k] = it.bjs[order[k]];
+                acc.startClass[line][bjClass(st[k])] += 1;
+            }
+            bjMeasureDeal(bj, m, st, it.stub, it.nstub, rng, acc.values[line][m]);
+        }
+    };
+    std::vector<std::thread> th;
+    for (int t = 0; t < threads; t++) th.emplace_back(worker, t);
+    for (auto& t : th) t.join();
+    out = ShowdownBJ();
+    for (ShowdownBJ& p : part) {
+        p.deals = per;
+        out.add(p);
+    }
+    return true;
+}
+
+long long Engine::dumpShowdowns(const std::vector<float>& prob, uint64_t deals, uint64_t seed, FILE* out) const {
+    if (spec.game != PLOJACK || !toyDeals.empty() || prob.size() != entries || !out) return -1;
+    const int n = spec.tree.players;
+    Rng rng(seed * 0x9E3779B97F4A7C15ULL + 0x5851F42D4C957F2DULL);
+    Iter it;
+    it.e = this;
+    it.learn = nullptr;
+    it.frozen = nullptr;
+    it.rng = &rng;
+    Dealer dealer(spec.flop);
+    long long written = 0;
+    for (uint64_t i = 0; i < deals; i++) {
+        dealer.deal(it);
+        int cur = 0;
+        for (;;) {
+            const Node& nd = tree.nodes[(size_t)cur];
+            if (nd.type == CHANCE) { cur = nd.child[0]; continue; }
+            if (nd.type != DECISION) break;
+            const float* fp = prob.data() + nd.offset + (uint64_t)it.bucket[nd.street][nd.player] * nd.nact;
+            double sg[MAX_ACTIONS];
+            for (int k = 0; k < nd.nact; k++) sg[k] = fp[k];
+            cur = nd.child[sampleAction(sg, nd.nact, rng)];
+        }
+        const Node& nd = tree.nodes[(size_t)cur];
+        if (nd.type != SHOWDOWN) continue;
+        std::string line = nd.pot > n * spec.tree.ante + 1e-6 ? "bet " : "checked ";
+        line += cardsStr(spec.flop, 3) + cardsStr(dealer.live + 4 * n, 2);
+        for (int p = 0; p < n; p++) line += " " + ((nd.alive >> p & 1) ? cardsStr(dealer.live + 4 * p, 4) : std::string("-"));
+        line += " " + cardsStr(it.stub, it.nstub) + "\n";
+        fputs(line.c_str(), out);
+        written++;
+    }
+    return written;
+}
+
+void ShowdownBJ::add(const ShowdownBJ& o) {
+    deals += o.deals;
+    for (int l = 0; l < 2; l++)
+        for (int m = 0; m <= MAX_PLAYERS; m++) {
+            reached[l][m] += o.reached[l][m];
+            values[l][m].add(o.values[l][m]);
+        }
+    for (int l = 0; l < 3; l++) for (int c = 0; c < 4; c++) startClass[l][c] += o.startClass[l][c];
+}
+
+std::string ShowdownBJ::tsv() const {
+    std::string out;
+    for (int line = 0; line < 2; line++)
+        for (int m = MAX_PLAYERS; m >= 2; m--) {
+            if (values[line][m].deals == 0) continue;
+            const std::string t = bjActionTsv(values[line][m]);
+            size_t pos = 0;
+            bool header = true;
+            while (pos < t.size()) {
+                const size_t eol = t.find('\n', pos);
+                const std::string row = t.substr(pos, eol - pos);
+                if (header) { if (out.empty()) out = "line\t" + row + "\n"; }
+                else out += std::string(line ? "bet" : "checked") + "\t" + row + "\n";
+                header = false;
+                pos = eol + 1;
+            }
+        }
+    return out;
+}
+
 // ------------------------------------------------------------------------------------------------
 // Files.
 namespace {
@@ -438,12 +680,97 @@ static inline float unpackWeight(uint16_t c) {
     return c == 0 ? 0.f : (float)std::exp2(((double)(c - 1) + 0.5) / 512.0 - 64.0);
 }
 
-bool Engine::save(const Strategy& st, const std::string& path, bool compact) const {
+static inline uint64_t fnv1a(const uint8_t* p, size_t n, uint64_t h = 0xcbf29ce484222325ULL) {
+    for (size_t i = 0; i < n; i++) h = (h ^ p[i]) * 0x100000001b3ULL;
+    return h;
+}
+
+namespace {
+// What the packed format learns as it goes: one adaptive probability per (question, context).
+struct PackModel {
+    static const int PROB_CTX = 4 * 4 * 5 * 4 * 4;
+    uint16_t seen[3][2][2];
+    std::vector<uint16_t> hi, lo, prob;
+    PackModel() : hi(256 * 256, RC_PROB_INIT), lo(256 * 256, RC_PROB_INIT), prob((size_t)PROB_CTX * 256, RC_PROB_INIT) {
+        for (auto& a : seen) for (auto& b : a) for (uint16_t& p : b) p = RC_PROB_INIT;
+    }
+};
+
+// The packed layout, written once and run in both directions: `c` is a RangeEncoder (w and q are
+// read) or a RangeDecoder (w and q are filled in).  w holds one 16-bit weight code per row, q the
+// probability bytes of the rows whose weight is not zero, in tree order.
+//
+// Per row: was it seen (given the row before it and the same hand group at the previous decision
+// point of the street); the weight's high byte given the previous seen row's; its low byte given
+// the high byte (rows seen a handful of times have only a few possible codes); then each
+// probability byte except the last, which is whatever is left of 255.  A probability is coded
+// given the number of actions, which action it is, how much of the 255 is still unassigned, how
+// often the row was seen, and what the row before it did with the same action.
+template <class Coder>
+bool codeRows(const Engine& e, Coder& c, std::vector<uint16_t>& w, std::vector<uint8_t>& q, bool decoding) {
+    PackModel m;
+    size_t qpos = 0;
+    uint8_t lastSeen[3][256];
+    memset(lastSeen, 1, sizeof lastSeen);
+    for (size_t i = 0; i < e.tree.nodes.size(); i++) {
+        const Node& nd = e.tree.nodes[i];
+        if (nd.type != DECISION) continue;
+        const int s = nd.street, na = nd.nact;
+        if (na < 2 || na > MAX_ACTIONS) return false;
+        int prevSeen = 1, prevHi = 0;
+        bool havePrev = false;
+        uint8_t prevRow[MAX_ACTIONS] = {0};
+        for (int b = 0; b < e.nb[s]; b++) {
+            uint16_t& wr = w[e.rowBase[i] + b];
+            const int seen = c.bit(m.seen[s][prevSeen][lastSeen[s][b]], wr != 0);
+            lastSeen[s][b] = (uint8_t)seen;
+            prevSeen = seen;
+            if (!seen) { wr = 0; continue; }
+            const int hi = c.byte(&m.hi[(size_t)prevHi * 256], wr >> 8);
+            const int lo = c.byte(&m.lo[(size_t)hi * 256], wr & 0xFF);
+            wr = (uint16_t)(hi << 8 | lo);
+            if (wr == 0) return false;  // a seen row cannot have weight code 0
+            prevHi = hi;
+            if (decoding) q.resize(qpos + (size_t)na);
+            if (qpos + (size_t)na > q.size()) return false;
+            uint8_t* row = q.data() + qpos;
+            qpos += (size_t)na;
+            // Weight codes start at 32768 for a row seen once and gain 512 per doubling.
+            const int often = hi < 134 ? 0 : hi < 142 ? 1 : hi < 150 ? 2 : 3;
+            int left = 255;
+            for (int a = 0; a < na - 1; a++) {
+                if (left == 0) { row[a] = 0; continue; }
+                const int before = !havePrev ? 0 : prevRow[a] == 0 ? 1 : prevRow[a] == 255 ? 2 : 3;
+                const int room = left == 255 ? 0 : 1 + (left >> 6);
+                const int ctx = ((((na - 2) * 4 + a) * 5 + room) * 4 + often) * 4 + before;
+                const int v = c.byte(&m.prob[(size_t)ctx * 256], row[a]);
+                if (v > left) return false;
+                row[a] = (uint8_t)v;
+                left -= v;
+            }
+            row[na - 1] = (uint8_t)left;
+            memcpy(prevRow, row, (size_t)na);
+            havePrev = true;
+        }
+    }
+    return decoding || qpos == q.size();
+}
+
+struct PackedHeader {
+    uint64_t bytes;     // length of the range-coded data that follows
+    uint64_t checksum;  // FNV-1a 64 of the weight codes followed by the probability bytes
+};
+uint64_t rowsChecksum(const std::vector<uint16_t>& w, const std::vector<uint8_t>& q) {
+    return fnv1a(q.data(), q.size(), fnv1a((const uint8_t*)w.data(), w.size() * sizeof(uint16_t)));
+}
+}  // namespace
+
+bool Engine::save(const Strategy& st, const std::string& path, SolveFormat format) const {
     FILE* f = fopen(path.c_str(), "wb");
     if (!f) return false;
     FileHeader h;
     memset(&h, 0, sizeof h);
-    memcpy(h.magic, compact ? "SGSOLV4" : "SGSOLV2", 7);
+    memcpy(h.magic, format == SOLVE_PACKED ? "SGSOLV5" : format == SOLVE_BYTES ? "SGSOLV4" : "SGSOLV2", 7);
     h.game = spec.game;
     h.players = spec.tree.players;
     h.bjButtonFirst = spec.bjButtonFirst;
@@ -460,7 +787,7 @@ bool Engine::save(const Strategy& st, const std::string& path, bool compact) con
     h.entries = entries;
     h.rows = rows;
     bool ok = fwrite(&h, sizeof h, 1, f) == 1;
-    if (compact) {
+    if (format != SOLVE_FLOAT32) {
         // Row weights first, then the probabilities of the rows that were seen at least once.
         // A row never seen in training holds no information (it reads back as "every action
         // equally often"), and on big tables such rows are half the file or more.
@@ -477,7 +804,15 @@ bool Engine::save(const Strategy& st, const std::string& path, bool compact) con
                 quantizeRow(st.prob.data() + nd.offset + (uint64_t)b * nd.nact, nd.nact, q.data() + q.size() - nd.nact);
             }
         }
-        ok = ok && fwrite(w.data(), sizeof(uint16_t), w.size(), f) == w.size() && fwrite(q.data(), 1, q.size(), f) == q.size();
+        if (format == SOLVE_PACKED) {
+            RangeEncoder enc;
+            ok = ok && codeRows(*this, enc, w, q, false);
+            enc.finish();
+            PackedHeader ph = {enc.out.size(), rowsChecksum(w, q)};
+            ok = ok && fwrite(&ph, sizeof ph, 1, f) == 1 && fwrite(enc.out.data(), 1, enc.out.size(), f) == enc.out.size();
+        } else {
+            ok = ok && fwrite(w.data(), sizeof(uint16_t), w.size(), f) == w.size() && fwrite(q.data(), 1, q.size(), f) == q.size();
+        }
     } else {
         ok = ok && fwrite(st.prob.data(), sizeof(float), st.prob.size(), f) == st.prob.size() &&
              fwrite(st.rowWeight.data(), sizeof(float), st.rowWeight.size(), f) == st.rowWeight.size();
@@ -485,17 +820,34 @@ bool Engine::save(const Strategy& st, const std::string& path, bool compact) con
     return fclose(f) == 0 && ok;
 }
 
+static const char* const SOLVE_MAGICS[4] = {"SGSOLV2", "SGSOLV3", "SGSOLV4", "SGSOLV5"};
+
+std::string Engine::fileFormat(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return "";
+    char magic[8] = {0};
+    const bool ok = fread(magic, 1, 8, f) == 8;
+    fclose(f);
+    static const char* const names[4] = {"float32", "bytes", "bytes", "packed"};
+    for (int i = 0; ok && i < 4; i++) if (memcmp(magic, SOLVE_MAGICS[i], 8) == 0) return names[i];
+    return "";
+}
+
 bool Engine::loadSpec(const std::string& path, SolveSpec& spec) {
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) return false;
     FileHeader h;
-    bool ok = fread(&h, sizeof h, 1, f) == 1 && (memcmp(h.magic, "SGSOLV2", 7) == 0 || memcmp(h.magic, "SGSOLV3", 7) == 0 || memcmp(h.magic, "SGSOLV4", 7) == 0);
+    memset(&h, 0, sizeof h);
+    bool ok = fread(&h, sizeof h, 1, f) == 1;
     fclose(f);
-    if (!ok) return false;
+    bool known = false;
+    for (const char* m : SOLVE_MAGICS) known = known || memcmp(h.magic, m, 8) == 0;
+    if (!ok || !known) return false;
     spec.game = (Game)h.game;
     spec.tree.players = h.players;
     spec.bjButtonFirst = h.bjButtonFirst != 0;
     for (int s = 0; s < 3; s++) {
+        if (h.nSizes[s] < 0 || h.nSizes[s] > 4) return false;
         spec.tree.betSizes[s].assign(h.sizes[s], h.sizes[s] + h.nSizes[s]);
         spec.tree.maxAggression[s] = h.maxAgg[s];
     }
@@ -515,33 +867,58 @@ bool Engine::load(Strategy& st, const std::string& path) const {
         st.iterations = h.iterations;
         st.prob.resize(entries);
         st.rowWeight.resize(rows);
-        if (memcmp(h.magic, "SGSOLV4", 7) == 0) {
+        const bool packed = memcmp(h.magic, "SGSOLV5", 8) == 0;
+        if (packed || memcmp(h.magic, "SGSOLV4", 8) == 0) {
             std::vector<uint16_t> w(rows);
-            ok = fread(w.data(), sizeof(uint16_t), rows, f) == rows;
-            uint8_t q[MAX_ACTIONS];
+            std::vector<uint8_t> q;
+            if (packed) {
+                // The stated length must be exactly what is left of the file, the data must decode
+                // using every byte and no more, and the decoded rows must have the recorded checksum.
+                PackedHeader ph;
+                std::vector<uint8_t> data;
+                ok = fread(&ph, sizeof ph, 1, f) == 1 && ph.bytes <= (uint64_t)3 * (entries + 2 * rows) + 64;
+                if (ok) {
+                    data.resize(ph.bytes);
+                    ok = fread(data.data(), 1, data.size(), f) == data.size() && fgetc(f) == EOF;
+                }
+                if (ok) {
+                    RangeDecoder dec(data.data(), data.size());
+                    ok = codeRows(*this, dec, w, q, true) && !dec.overrun() && dec.atEnd() && rowsChecksum(w, q) == ph.checksum;
+                }
+            } else {
+                ok = fread(w.data(), sizeof(uint16_t), rows, f) == rows;
+                uint64_t need = 0;
+                for (size_t i = 0; ok && i < tree.nodes.size(); i++) {
+                    const Node& nd = tree.nodes[i];
+                    if (nd.type != DECISION) continue;
+                    for (int b = 0; b < nb[nd.street]; b++) if (w[rowBase[i] + b] != 0) need += nd.nact;
+                }
+                q.resize(ok ? need : 0);
+                ok = ok && fread(q.data(), 1, q.size(), f) == q.size() && fgetc(f) == EOF;  // nothing may follow the last row
+            }
+            size_t qpos = 0;
             for (size_t i = 0; ok && i < tree.nodes.size(); i++) {
                 const Node& nd = tree.nodes[i];
                 if (nd.type != DECISION) continue;
-                for (int b = 0; ok && b < nb[nd.street]; b++) {
+                for (int b = 0; b < nb[nd.street]; b++) {
                     float* p = st.prob.data() + nd.offset + (uint64_t)b * nd.nact;
                     st.rowWeight[rowBase[i] + b] = unpackWeight(w[rowBase[i] + b]);
                     if (w[rowBase[i] + b] == 0) {
                         for (int a = 0; a < nd.nact; a++) p[a] = 1.f / nd.nact;
                         continue;
                     }
-                    ok = fread(q, 1, nd.nact, f) == nd.nact;
-                    for (int a = 0; ok && a < nd.nact; a++) p[a] = (float)q[a] / 255.f;
+                    for (int a = 0; a < nd.nact; a++) p[a] = (float)q[qpos + a] / 255.f;
+                    qpos += nd.nact;
                 }
             }
-            ok = ok && fgetc(f) == EOF;  // nothing may follow the last row
-        } else if (memcmp(h.magic, "SGSOLV3", 7) == 0) {
+        } else if (memcmp(h.magic, "SGSOLV3", 8) == 0) {
             std::vector<uint8_t> q(entries);
             std::vector<uint16_t> w(rows);
             ok = fread(q.data(), 1, entries, f) == entries && fread(w.data(), sizeof(uint16_t), rows, f) == rows;
             for (uint64_t i = 0; ok && i < entries; i++) st.prob[i] = (float)q[i] / 255.f;
             for (uint64_t i = 0; ok && i < rows; i++) st.rowWeight[i] = unpackWeight(w[i]);
         } else {
-            ok = memcmp(h.magic, "SGSOLV2", 7) == 0 && fread(st.prob.data(), sizeof(float), entries, f) == entries &&
+            ok = memcmp(h.magic, "SGSOLV2", 8) == 0 && fread(st.prob.data(), sizeof(float), entries, f) == entries &&
                  fread(st.rowWeight.data(), sizeof(float), rows, f) == rows;
         }
     }

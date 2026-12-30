@@ -7,6 +7,7 @@
 #include "bj.h"
 #include "equity.h"
 #include "solver.h"
+#include "rangecoder.h"
 #include <cstdio>
 #include <cmath>
 #include <set>
@@ -376,6 +377,110 @@ static void testSymmetry(const BJPolicy* bjPol) {
     }
 }
 
+// Hit/stand values measured at the showdowns a betting strategy reaches (`sgs bj-ev --solve`).
+// `e` is a three-handed split-game engine on `flop`, `allCheck` the strategy that always checks.
+static void testShowdownBJ(Engine& e, const std::vector<float>& allCheck, const std::vector<Card>& flop) {
+    printf("[26] hit/stand values at the showdowns a betting strategy reaches\n");
+    const uint64_t N = 600000;
+    ShowdownBJ sb, again;
+    RCHECK(e.showdownBJ(allCheck, N, 9, 2, sb) && e.showdownBJ(allCheck, N, 9, 2, again), "showdown measurement runs on a split-game engine");
+    {
+        std::vector<float> wrongSize(allCheck.size() + 1, 0.f);
+        ShowdownBJ none;
+        RCHECK(!e.showdownBJ(wrongSize, 1000, 1, 1, none), "a strategy of the wrong size must be refused");
+    }
+    // Everyone checks: every deal is a three-way showdown nobody bet into, and the players at
+    // showdown are exactly the players dealt in.
+    RCHECK(sb.deals == N && sb.reached[0][3] == (double)N && sb.values[0][3].deals == N, "all-check: %0.f of %llu deals reach a checked-down three-way showdown",
+           sb.reached[0][3], (unsigned long long)N);
+    bool nothingElse = sb.values[1][3].deals == 0 && sb.values[0][2].deals == 0 && sb.values[1][2].deals == 0 && sb.reached[1][1] == 0 && sb.reached[0][1] == 0;
+    double classTotal = 0;
+    for (int c = 0; c < 4; c++) {
+        if (sb.startClass[0][c] != sb.startClass[2][c] || sb.startClass[1][c] != 0) nothingElse = false;
+        classTotal += sb.startClass[2][c];
+    }
+    RCHECK(nothingElse && classTotal == 3.0 * (double)N, "all-check: no other kind of ending, and the showdown hands are the dealt hands");
+    // The same thing built by hand: deal from the 49 cards, split each hand, put the button first.
+    BJActionValues ref;
+    {
+        Rng rng(77);
+        Card live[49];
+        int m = 0;
+        for (int c = 0; c < 52; c++) if (c != flop[0] && c != flop[1] && c != flop[2]) live[m++] = (Card)c;
+        for (uint64_t i = 0; i < N; i++) {
+            dealFront(live, 49, 49, rng);
+            Card board[5] = {flop[0], flop[1], flop[2], live[12], live[13]};
+            Triples tri;
+            makeTriples(board, 5, tri);
+            BJState st[3];
+            const int seatOf[3] = {2, 0, 1};  // hit/stand order: button (seat 3), then seats 1 and 2
+            for (int k = 0; k < 3; k++) splitHand(live + 4 * seatOf[k], tri, st[k]);
+            bjMeasureDeal(e.bj, 3, st, live + 14, 24, rng, ref);
+        }
+    }
+    int compared = 0, off = 0;
+    double worst = 0;
+    for (int i = 0; i < BJActionValues::CELLS; i++) {
+        const BJActionCell& a = sb.values[0][3].cell[(size_t)i];
+        const BJActionCell& b = ref.cell[(size_t)i];
+        if (a.n < 2000 || b.n < 2000) continue;
+        compared++;
+        const double z = std::fabs(a.gap() - b.gap()) / std::sqrt(a.gapSE() * a.gapSE() + b.gapSE() * b.gapSE() + 1e-12);
+        const double zn = std::fabs(a.n - b.n) / std::sqrt(a.n + b.n);
+        worst = std::max(worst, std::max(z, zn));
+        if (z > 5 || zn > 5) off++;
+    }
+    RCHECK(compared > 80 && off == 0, "all-check showdowns vs hands dealt by hand: %d of %d situations differ", off, compared);
+    bool same = true;
+    for (int i = 0; i < BJActionValues::CELLS; i++)
+        if (sb.values[0][3].cell[(size_t)i].hit != again.values[0][3].cell[(size_t)i].hit) same = false;
+    RCHECK(same, "same seed and threads must reproduce the showdown table exactly");
+    printf("    all-check: %d situations agree with hands dealt by hand, largest difference %.1f standard errors\n", compared, worst);
+
+    // A strategy that gives its blackjack hand away: the first seat bets the river exactly when it
+    // holds 20 or 21, everyone calls, nothing else is ever bet.  So "bets went in" must happen as
+    // often as that seat is dealt 20-21, and at those showdowns the first seat, who is second to
+    // hit or stand, must hold 20 or 21 every time; when nobody bet it never does.
+    std::vector<float> tell = allCheck;
+    int riverRoots = 0;
+    for (const Node& nd : e.tree.nodes) {
+        if (nd.type != DECISION) continue;
+        int check = -1, call = -1, bet = -1;
+        for (int a = 0; a < nd.nact; a++) {
+            const std::string l = nd.label[a];
+            if (l == "x") check = a;
+            else if (l == "c") call = a;
+            else if (l[0] == 'b' && bet < 0) bet = a;
+        }
+        const bool root = nd.street == 2 && nd.player == 0 && check >= 0 && bet >= 0;
+        riverRoots += root;
+        for (int b = 0; b < e.nb[nd.street]; b++) {
+            int play = check >= 0 ? check : call;
+            if (root && (b & 3) == 0) play = bet;
+            for (int a = 0; a < nd.nact; a++) tell[nd.offset + (uint64_t)b * nd.nact + a] = a == play ? 1.f : 0.f;
+        }
+    }
+    RCHECK(riverRoots >= 1, "no river node where the first seat opens the betting");  // one per flop-and-turn line; only the checked one is reached
+    ShowdownBJ ts;
+    RCHECK(e.showdownBJ(tell, N, 10, 2, ts), "showdown measurement with the tell strategy");
+    const double dealt2021 = ts.startClass[2][0] / (3.0 * (double)N), betRate = ts.reached[1][3] / (double)N;
+    RCHECK(ts.reached[0][3] + ts.reached[1][3] == (double)N && std::fabs(betRate - dealt2021) < 0.002,
+           "bets went in on %.4f of deals; 20-21 is dealt %.4f of the time", betRate, dealt2021);
+    double wrongTotals = 0, rightTotals = 0, checked20 = 0;
+    for (int pat = 0; pat <= 1; pat++)
+        for (int one = 0; pat + one <= 1; one++)
+            for (int soft = 0; soft < 2; soft++)
+                for (int total = 4; total <= 20; total++) {
+                    (total == 20 ? rightTotals : wrongTotals) += ts.values[1][3].at(1, pat, one, soft != 0, total).n;
+                    if (total == 20) checked20 += ts.values[0][3].at(1, pat, one, soft != 0, total).n;
+                }
+    RCHECK(wrongTotals == 0 && rightTotals > 1000 && checked20 == 0,
+           "the bettor's hands: %.0f below 20 after a bet (want 0), %.0f on 20, %.0f on 20 in checked pots (want 0)", wrongTotals, rightTotals, checked20);
+    const double share2021 = ts.startClass[1][0] / (3.0 * ts.reached[1][3]);
+    RCHECK(share2021 > 1.0 / 3 + 0.02 && share2021 < 1.0 / 3 + 0.12, "after a bet %.3f of showdown hands are 20-21 (the bettor's third plus the callers')", share2021);
+    printf("    tell strategy: bets on %.2f%% of deals (20-21 dealt %.2f%%); after a bet the bettor holds 20-21 every time\n", 100 * betRate, 100 * dealt2021);
+}
+
 // The betting solver's showdown must pay the same as the equity calculator when nobody bets:
 // two separate implementations of "half to the best PLO hand, half to the best blackjack hand".
 static void testSolverShowdown() {
@@ -419,8 +524,8 @@ static void testSolverShowdown() {
         }
         const std::string base = "/tmp/sgs-selftest-" + std::to_string((long)getpid());
         Strategy f32, u8;
-        RCHECK(e.save(st, base + ".f32", false) && e.load(f32, base + ".f32"), "32-bit solve file round trip");
-        RCHECK(e.save(st, base + ".u8", true) && e.load(u8, base + ".u8"), "8-bit solve file round trip");
+        RCHECK(e.save(st, base + ".f32", Engine::SOLVE_FLOAT32) && e.load(f32, base + ".f32"), "32-bit solve file round trip");
+        RCHECK(e.save(st, base + ".u8", Engine::SOLVE_BYTES) && e.load(u8, base + ".u8"), "8-bit solve file round trip");
         RCHECK(!e.save(st, "/nonexistent-folder/x.bin"), "saving to a missing folder must fail");
         double worst8 = 0, worstSum = 0;
         bool unseenEven = true;
@@ -469,6 +574,73 @@ static void testSolverShowdown() {
             RCHECK(!e.load(bad, base + ".bad"), "a solve file with a stray byte at the end must not load");
             unlink((base + ".bad").c_str());
         }
+        {
+            // The packed format holds exactly what the 8-bit format holds: both must read back
+            // the same, number for number.  Any damage must be refused: a file cut short, a
+            // file with something appended, and a single changed byte anywhere in the data.
+            Strategy pk;
+            RCHECK(e.save(st, base + ".pk") && e.load(pk, base + ".pk"), "packed solve file round trip");
+            RCHECK(Engine::fileFormat(base + ".pk") == "packed" && Engine::fileFormat(base + ".u8") == "bytes" &&
+                   Engine::fileFormat(base + ".f32") == "float32" && Engine::fileFormat(base + ".missing") == "",
+                   "solve file format names");
+            RCHECK(pk.prob == u8.prob && pk.rowWeight == u8.rowWeight && pk.iterations == 123,
+                   "the packed file must read back exactly as the 8-bit file does");
+            FILE* f = fopen((base + ".pk").c_str(), "rb");
+            std::vector<uint8_t> bytes;
+            for (int c; f && (c = fgetc(f)) != EOF;) bytes.push_back((uint8_t)c);
+            if (f) fclose(f);
+            auto writeBytes = [&](const std::vector<uint8_t>& v) {
+                FILE* g = fopen((base + ".bad").c_str(), "wb");
+                if (!g) return;
+                fwrite(v.data(), 1, v.size(), g);
+                fclose(g);
+            };
+            Strategy bad;
+            std::vector<uint8_t> v(bytes.begin(), bytes.end() - (bytes.empty() ? 0 : 1));
+            writeBytes(v);
+            RCHECK(bytes.size() > 300 && !e.load(bad, base + ".bad"), "a packed file cut short by one byte must not load");
+            v = bytes;
+            v.push_back(0);
+            writeBytes(v);
+            RCHECK(!e.load(bad, base + ".bad"), "a packed file with a stray byte at the end must not load");
+            int accepted = 0, tried = 0;
+            for (size_t at = 200; at < bytes.size(); at += std::max<size_t>(1, bytes.size() / 64)) {  // past the spot header
+                v = bytes;
+                v[at] ^= (uint8_t)(1 + rng.below(255));
+                writeBytes(v);
+                tried++;
+                accepted += e.load(bad, base + ".bad");
+            }
+            RCHECK(tried >= 60 && accepted == 0, "a packed file with one changed byte must not load (%d of %d did)", accepted, tried);
+            unlink((base + ".bad").c_str());
+            unlink((base + ".pk").c_str());
+        }
+        {
+            // The coder underneath, on its own: bits that are mostly 0, mostly 1 and coin flips,
+            // plus whole bytes, must come back as written, and the decoder must use every byte.
+            for (int trial = 0; trial < 20; trial++) {
+                const int nsym = 1 + (int)rng.below(5000);
+                std::vector<int> bit((size_t)nsym), ctx((size_t)nsym), byt((size_t)nsym);
+                const double skew[3] = {0.02, 0.5, 0.97};
+                for (int i = 0; i < nsym; i++) {
+                    ctx[i] = (int)rng.below(3);
+                    bit[i] = rng.uniform() < skew[ctx[i]];
+                    byt[i] = rng.below(4) ? 255 : (int)rng.below(256);
+                }
+                RangeEncoder enc;
+                uint16_t p[3] = {RC_PROB_INIT, RC_PROB_INIT, RC_PROB_INIT};
+                std::vector<uint16_t> tree(256, RC_PROB_INIT);
+                for (int i = 0; i < nsym; i++) { enc.bit(p[ctx[i]], bit[i]); enc.byte(tree.data(), byt[i]); }
+                enc.finish();
+                RangeDecoder dec(enc.out.data(), enc.out.size());
+                uint16_t dp[3] = {RC_PROB_INIT, RC_PROB_INIT, RC_PROB_INIT};
+                std::vector<uint16_t> dtree(256, RC_PROB_INIT);
+                bool same = true;
+                for (int i = 0; i < nsym; i++) same = same && dec.bit(dp[ctx[i]]) == bit[i] && dec.byte(dtree.data()) == byt[i];
+                RCHECK(same && !dec.overrun() && dec.atEnd(), "range coder round trip, %d symbols", nsym);
+                RCHECK(enc.out.size() < (size_t)nsym * 9 / 8 + 16, "range coder output is %zu bytes for %d bits and %d bytes", enc.out.size(), nsym, nsym);
+            }
+        }
         RCHECK(u8.prob.size() == st.prob.size() && worst8 <= 1.0 / 255 + 1e-6 && worstSum < 1e-5,
                "8-bit file: worst error %.5f (limit %.5f), worst row sum error %.2g", worst8, 1.0 / 255, worstSum);
         SolveSpec back;
@@ -509,6 +681,7 @@ static void testSolverShowdown() {
     RCHECK(lf[0] < lf[2] - 0.005 && lf[0] < lf[1], "button-last: seat 1 acts first and should do worst (%.4f %.4f %.4f)", lf[0], lf[1], lf[2]);
     printf("    by hit/stand position, 1st 2nd 3rd (antes): button first %+.4f %+.4f %+.4f, button last %+.4f %+.4f %+.4f\n", bf[2], bf[0],
            bf[1], lf[0], lf[1], lf[2]);
+    testShowdownBJ(e, prob, f);
 }
 
 // The measured hit/stand values are plain simulation, so they can referee the trained charts.

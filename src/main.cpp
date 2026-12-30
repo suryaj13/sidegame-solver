@@ -14,6 +14,8 @@ int runSelfTest();
 int cmdSolve(const Args& a);
 int cmdQuery(const Args& a);
 int cmdCheck(const Args& a);
+int cmdRepack(const Args& a);
+int cmdBjShowdown(const Args& a);
 int cmdAdvise(const Args& a);
 int cmdLibrary(const Args& a);
 }
@@ -39,6 +41,7 @@ static int usage() {
         "               [--out out/solve.bin]            (see README for all options)\n"
         "  sgs query    --solve out/solve.bin [--path \"\"] [--hand AsKsQdJd] [--turn 5c] [--river 2d]\n"
         "  sgs check    --solve out/solve.bin [--iters 4000000]            best-response check\n"
+        "  sgs repack   --solve old.bin --out new.bin                      rewrite a solve file in the packed format\n"
         "  sgs advise   --flop Th9h2c [--hand AhKhQsJs] [--path x/b50] ...  what do I do here? (library first, live otherwise)\n"
         "  sgs advise   --bj --players 4 --seat 2 --pat 1 --total 16        hit or stand?\n"
         "  sgs advise   --hand AhKhTsTd [--game plojack] [--players 4]       how good is this starting hand?\n"
@@ -170,6 +173,7 @@ static int cmdBjCheck(const Args& a) {
 
 // Measured value of hitting vs standing in every situation, and how the chart compares.
 static int cmdBjEv(const Args& a) {
+    if (a.has("solve")) return cmdBjShowdown(a);  // the same measurement at a solved strategy's showdowns
     BJPolicy pol;
     if (a.str("policy") != "naive" && !pol.load(a.str("policy", DEFAULT_BJ))) { printf("cannot load policy\n"); return 1; }
     int lo, hi;
@@ -276,6 +280,7 @@ int main(int argc, char** argv) {
     if (cmd == "solve") return cmdSolve(a);
     if (cmd == "query") return cmdQuery(a);
     if (cmd == "check") return cmdCheck(a);
+    if (cmd == "repack") return cmdRepack(a);
     if (cmd == "advise") return cmdAdvise(a);
     if (cmd == "library") return cmdLibrary(a);
     return usage();

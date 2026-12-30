@@ -74,3 +74,38 @@ antes, mean of seeds 1 to 6, one thread; three-player Kuhn is the sum over three
 | regrets floored at zero, average weighted by deal number | 0.00126 | 0.03392 | 0.00677 |
 
 None beat the current trainer across the three games, so the trainer is unchanged.
+
+## 2026-12-30 - kept: the best-response check plays each deal three ways instead of dealing three times
+
+Intel(R) Xeon(R) Processor @ 2.60GHz, 2 cores, g++ 13.3.0, `-O3 -march=native`, 2 threads. Before is commit
+d884455, after is this change. `sgs check --solve <library solve> --iters I --sim S --cache <dir>`, old and new
+binary run alternately three times each with nothing else running; whole-command wall seconds, shown as the three
+runs and the change in the minimum.
+
+| workload | before | after | change in minimum |
+|---|---|---|---|
+| plo4 3-way Ks8d3c, 1M deals per seat, 1M simulated | 9.48, 8.71, 8.57 | 6.78, 6.44, 6.69 | -25% |
+| plojack 6-way Ks8d3c, 1M deals per seat, 1M simulated | 27.67, 28.00, 25.92 | 22.10, 19.25, 17.85 | -31% |
+| plo4 6-way Ks8d3c, 1,000 deals per seat, 4M simulated (simulation only) | 57.42, 57.98, 54.31 | 29.91, 30.61, 27.13 | -50% |
+| plojack 3-way Ks8d3c, 4M deals per seat, 4M simulated | 37.26, 38.70, 38.45 | 32.90, 30.56, 30.53 | -21% |
+
+What changed: for each seat the check used to run three separate simulations (everyone on the solved strategy; the
+responder mixing; the responder on its most likely action), each dealing its own cards, plus one more for the
+baseline. Now one pass per seat deals each hand once and plays it all three ways (`Engine::simulatePaired`), and
+reports the standard error of each gain from the deal-by-deal differences. Dealing (hand groups, Omaha ranks, the
+card split) is the expensive part of a simulated hand, so this roughly halves the simulation time. The training of
+the responders is untouched, which is why the full checks gain less than the simulation-only row.
+
+The numbers a check prints are not the same as before, because the deals differ: the same strategy checked the
+old and the new way gives the same answer within sampling noise (self-test 19 holds `Engine::check` to the exact
+gains on Kuhn poker either way).
+
+## 2026-12-30 - experiment dropped: the same random number per decision point in all three playouts
+
+Same machine. The hope was that sharing the cards would make the measured gain much less noisy than separate
+simulations; to push that further each decision point was given one random number per deal, shared by the three
+playouts, so they could only part ways where the responder really acts differently. `sgs check --solve
+library/solves/plo4-3p-Ks8d3c.bin --iters 1000000 --sim 1000000`: the gains were measured to +/- 0.010, 0.011 and
+0.011 antes (two standard errors, by seat) without it and +/- 0.010, 0.010 and 0.009 with it. A responder trained
+on 1M deals plays differently from the solved strategy on so many hands that there is little shared luck to
+cancel. No real gain, so not kept; the shared deal stays for its speed.

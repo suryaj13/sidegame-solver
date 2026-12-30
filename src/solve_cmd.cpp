@@ -72,8 +72,9 @@ int cmdSolve(const Args& a) {
     });
     printf("solved %llu deals in %.2fs\n", (unsigned long long)iters, nowSec() - t0);
     Strategy st = e.finish(t, iters);
-    // --float keeps the old 32-bit file; the default 8-bit file is about a third of the size.
-    if (!e.save(st, out, !a.has("float"))) { printf("cannot write %s\n", out.c_str()); return 1; }
+    // --float keeps the 32-bit file and --bytes the unpacked 8-bit one; the default is 8-bit and packed.
+    const Engine::SolveFormat fmt = a.has("float") ? Engine::SOLVE_FLOAT32 : a.has("bytes") ? Engine::SOLVE_BYTES : Engine::SOLVE_PACKED;
+    if (!e.save(st, out, fmt)) { printf("cannot write %s\n", out.c_str()); return 1; }
     printf("saved %s\n\n", out.c_str());
     printf("%s", e.describeNode(st, 0, {}, -1, -1).c_str());
     if (a.has("json")) {
@@ -88,6 +89,13 @@ static bool openSolve(const Args& a, Engine& e, Strategy& st) {
     const std::string path = a.str("solve", "out/solve.bin");
     SolveSpec spec;
     if (!Engine::loadSpec(path, spec)) { printf("cannot read %s\n", path.c_str()); return false; }
+    // --on-flop plays the stored strategy on another flop: same betting tree, hand groups rebuilt
+    // for that flop.  For measuring how well one flop's solution carries over to another.
+    if (a.has("on-flop")) {
+        std::vector<Card> flop;
+        if (!parseCards(a.str("on-flop"), flop) || flop.size() != 3) { printf("--on-flop needs three different cards, e.g. --on-flop Kd7s2h\n"); return false; }
+        for (int i = 0; i < 3; i++) spec.flop[i] = flop[i];
+    }
     std::string err;
     if (!e.init(spec, a.str("cache", ""), a.str("policy", "data/bj_policy.bin"), threadArg(a), &err, false)) {
         printf("error: %s\n", err.c_str());
@@ -119,6 +127,162 @@ int cmdQuery(const Args& a) {
     return 0;
 }
 
+// `sgs bj-ev --solve a.bin[,b.bin,...]`: the hit/stand chart against the showdowns a solved strategy
+// reaches.  Several solves of the same game, table size and betting tree (other flops) are added up.
+int cmdBjShowdown(const Args& a) {
+    const uint64_t iters = (uint64_t)a.num("iters", 4000000);
+    if (iters < 1000) { printf("--iters must be at least 1000\n"); return 1; }
+    const double sigmas = a.num("sigmas", 4), minDeals = a.num("min-deals", 400);
+    const std::vector<std::string> paths = splitStr(a.str("solve", ""), ',');
+    if (paths.empty()) { printf("--solve needs one or more solve files, separated by commas\n"); return 1; }
+    ShowdownBJ sb;
+    int n = 0;
+    std::string tree, flops;
+    double t0 = nowSec();
+    // --dump-showdowns writes the showdowns themselves instead of measuring them, so that other
+    // code can repeat the measurement (tools/verify_library.py does).
+    FILE* dump = nullptr;
+    long long dumped = 0;
+    if (a.has("dump-showdowns") && !(dump = fopen(a.str("dump-showdowns").c_str(), "w"))) { printf("cannot write %s\n", a.str("dump-showdowns").c_str()); return 1; }
+    for (size_t i = 0; i < paths.size(); i++) {
+        Engine e;
+        Strategy st;
+        SolveSpec spec;
+        if (!Engine::loadSpec(paths[i], spec)) { printf("cannot read %s\n", paths[i].c_str()); return 1; }
+        if (spec.game != PLOJACK) { printf("%s is a PLO4 solve; hit/stand only exists in the split game (--game plojack)\n", paths[i].c_str()); return 1; }
+        std::string err;
+        if (!e.init(spec, a.str("cache", ""), a.str("policy", "data/bj_policy.bin"), threadArg(a), &err, false)) { printf("error: %s\n", err.c_str()); return 1; }
+        if (!e.load(st, paths[i])) { printf("%s is damaged or does not match this build\n", paths[i].c_str()); return 1; }
+        const std::string desc = spec.tree.describe() + (spec.bjButtonFirst ? "" : ", button hits or stands last");
+        if (i == 0) { n = spec.tree.players; tree = desc; }
+        else if (desc != tree) { printf("%s was solved with a different table size or betting tree than %s; they cannot be added up\n", paths[i].c_str(), paths[0].c_str()); return 1; }
+        if (dump) {
+            dumped += e.dumpShowdowns(st.prob, iters, (uint64_t)a.integer("seed", 1) + i, dump);
+            continue;
+        }
+        ShowdownBJ one;
+        e.showdownBJ(st.prob, iters, (uint64_t)a.integer("seed", 1) + i, threadArg(a), one);
+        sb.add(one);
+        flops += (i ? " " : "") + cardsStr(spec.flop, 3);
+    }
+    if (dump) {
+        fclose(dump);
+        printf("wrote %lld showdowns from %zu solve%s (%llu deals each) to %s\n", dumped, paths.size(), paths.size() == 1 ? "" : "s",
+               (unsigned long long)iters, a.str("dump-showdowns").c_str());
+        return 0;
+    }
+    printf("%s bomb pot, %s\n", gameName(PLOJACK), tree.c_str());
+    printf("%zu flop%s (%s), %llu deals each played with every seat on the solved strategy (%.1fs)\n\n", paths.size(), paths.size() == 1 ? "" : "s",
+           flops.c_str(), (unsigned long long)(sb.deals / paths.size()), nowSec() - t0);
+    static const char* LINE[2] = {"nobody bet", "bets went in"};
+    printf("How the hand ends:\n");
+    for (int line = 0; line < 2; line++)
+        for (int m = n; m >= 2; m--)
+            if (sb.reached[line][m] > 0) printf("  %-13s %d at showdown   %5.1f%%\n", LINE[line], m, 100 * sb.reached[line][m] / (double)sb.deals);
+    printf("  everyone but one folds        %5.1f%%\n\n", 100 * (sb.reached[0][1] + sb.reached[1][1]) / (double)sb.deals);
+    printf("Two-card blackjack hands, share of players holding each kind:\n  %-26s", "");
+    for (int c = 0; c < 4; c++) printf(" %15s", Engine::bjClassName(c) + 3);
+    static const char* WHO[3] = {"at showdown, nobody bet", "at showdown, bets went in", "every hand dealt"};
+    for (int row : {2, 0, 1}) {
+        double tot = 0;
+        for (int c = 0; c < 4; c++) tot += sb.startClass[row][c];
+        if (tot <= 0) continue;
+        printf("\n  %-26s", WHO[row]);
+        for (int c = 0; c < 4; c++) printf(" %14.1f%%", 100 * sb.startClass[row][c] / tot);
+    }
+    printf("\n\nThe hit/stand chart at these showdowns.  Each situation's value of hitting and of standing is measured\n"
+           "with the other players on the chart; a situation counts as decided when the two differ by more than\n"
+           "%.0f standard errors and it came up at least %.0f times.\n", sigmas, minDeals);
+    int disagreements = 0, decided = 0;
+    double lossSum = 0, playerShowdowns = 0;
+    for (int line = 0; line < 2; line++)
+        for (int m = n; m >= 2; m--) {
+            const BJActionValues& v = sb.values[line][m];
+            if (v.deals == 0) continue;
+            BJActionAudit au = bjAudit(v, sigmas, minDeals);
+            printf("\n  %s, %d at showdown (%llu showdowns): %d situations decided, chart plays the better action in %d, the worse in %d; %d too close to call\n",
+                   LINE[line], m, (unsigned long long)v.deals, au.decided, au.agree, au.disagree, au.tooClose);
+            printf("%s", au.detail.c_str());
+            printf("    given up by the chart in decided situations, %% of the blackjack half per showdown by hit/stand position:");
+            for (int s = 0; s < m; s++) {
+                printf(" %.3f", 100 * au.lossPerDeal[s]);
+                lossSum += au.lossPerDeal[s] * (double)v.deals;
+            }
+            printf("\n");
+            playerShowdowns += (double)m * (double)v.deals;
+            disagreements += au.disagree;
+            decided += au.decided;
+        }
+    if (playerShowdowns > 0)
+        printf("\nAll showdowns together: %d situations decided, the chart plays the worse action in %d of them; a player following the chart\n"
+               "gives up %.4f%% of the blackjack half per showdown in decided situations.\n", decided, disagreements, 100 * lossSum / playerShowdowns);
+    printf("The other players stay on the chart in this measurement, so it shows where the chart is a poor reply to the hands\n"
+           "that really reach showdown, not what a re-solved hit/stand strategy would be.\n");
+    if (a.has("tsv")) {
+        std::ofstream f(a.str("tsv"));
+        if (!f) { printf("cannot write %s\n", a.str("tsv").c_str()); return 1; }
+        f << sb.tsv();
+        printf("wrote %s\n", a.str("tsv").c_str());
+    }
+    return a.has("strict") && disagreements ? 2 : 0;
+}
+
+// Rewrites a solve file in the packed format and proves the strategy did not change.
+int cmdRepack(const Args& a) {
+    const std::string in = a.str("solve", ""), out = a.str("out", "");
+    if (in.empty() || out.empty()) { printf("usage: sgs repack --solve old.bin --out new.bin  [--bytes for the unpacked 8-bit format]\n"); return 1; }
+    if (in == out) { printf("--out must be a different file from --solve (move it into place afterwards)\n"); return 1; }
+    const std::string was = Engine::fileFormat(in);
+    SolveSpec spec;
+    if (was.empty() || !Engine::loadSpec(in, spec)) { printf("cannot read %s as a solve file\n", in.c_str()); return 1; }
+    Engine e;
+    std::string err;
+    if (!e.initShape(spec, &err)) { printf("error: %s\n", err.c_str()); return 1; }
+    Strategy st, back;
+    if (!e.load(st, in)) { printf("%s is damaged or does not match this build\n", in.c_str()); return 1; }
+    if (!e.save(st, out, a.has("bytes") ? Engine::SOLVE_BYTES : Engine::SOLVE_PACKED)) { printf("cannot write %s\n", out.c_str()); return 1; }
+    if (!e.load(back, out)) { printf("error: %s does not read back\n", out.c_str()); return 1; }
+    // Rows seen in training must come back exactly.  A row never seen carries no information: it
+    // reads back as an even split, which the oldest 8-bit files stored rounded to steps of 1/255.
+    double worst = 0, worstUnseen = 0;
+    uint64_t unseen = 0;
+    const bool fromFloat = was == "float32";  // 32-bit input is rounded: weights to 0.1%, probabilities to 1/255
+    bool same = back.iterations == st.iterations && back.prob.size() == st.prob.size() && back.rowWeight.size() == st.rowWeight.size();
+    for (size_t i = 0; same && i < st.rowWeight.size(); i++) {
+        const float x = st.rowWeight[i], y = back.rowWeight[i];
+        same = fromFloat ? (x > 0) == (y > 0) && (x <= 0 || std::fabs((double)y / x - 1) < 1e-3) : x == y;
+    }
+    for (size_t i = 0; same && i < e.tree.nodes.size(); i++) {
+        const Node& nd = e.tree.nodes[i];
+        if (nd.type != DECISION) continue;
+        for (int b = 0; b < e.nb[nd.street]; b++) {
+            const bool seen = st.rowWeight[e.rowBase[i] + b] != 0;
+            unseen += !seen;
+            for (int k = 0; k < nd.nact; k++) {
+                const uint64_t at = nd.offset + (uint64_t)b * nd.nact + k;
+                const double d = std::fabs((double)st.prob[at] - (double)back.prob[at]);
+                if (seen) worst = std::max(worst, d);
+                else worstUnseen = std::max(worstUnseen, std::max(d, std::fabs((double)back.prob[at] - (double)(1.f / nd.nact))));
+            }
+        }
+    }
+    auto size = [](const std::string& p) { std::ifstream f(p, std::ios::binary | std::ios::ate); return (long long)f.tellg(); };
+    printf("%s (%s, %lld bytes) -> %s (%s, %lld bytes)\n", in.c_str(), was.c_str(), size(in), out.c_str(),
+           Engine::fileFormat(out).c_str(), size(out));
+    if (fromFloat && same && worst <= 1.0 / 255 + 1e-6) {
+        printf("rounded to 8 bits: the largest change in any probability is %.5f (one step is %.5f); row weights within 0.1%%\n", worst, 1.0 / 255);
+        return 0;
+    }
+    if (!fromFloat && same && worst == 0 && worstUnseen <= 1.0 / 255 + 1e-6) {
+        printf("identical strategy: every row seen in training reads back the same, weights included");
+        if (worstUnseen > 0) printf("; the %llu rows never seen were stored rounded and are now an exact even split", (unsigned long long)unseen);
+        printf("\n");
+        return 0;
+    }
+    printf("error: the strategy changed (largest difference %.5f); %s should not be used\n", std::max(worst, worstUnseen), out.c_str());
+    return 1;
+}
+
 // Best-response check: freeze everyone, let one seat re-learn against them, and see what it gains.
 int cmdCheck(const Args& a) {
     Engine e;
@@ -128,34 +292,20 @@ int cmdCheck(const Args& a) {
     const uint64_t iters = (uint64_t)a.num("iters", 4000000);
     const uint64_t simIters = (uint64_t)a.num("sim", 4000000);
     const int threads = threadArg(a);
-    const std::vector<float>* base[MAX_PLAYERS];
-    for (int i = 0; i < n; i++) base[i] = &st.prob;
-    double ev[MAX_PLAYERS];
-    e.simulate(base, nullptr, simIters, 4242, ev, threads);
+    // The seat results print as they arrive, after a header that needs the baseline: so the
+    // baseline line is printed from the first callback.
     printf("%s bomb pot, flop %s, %s\n", gameName(e.spec.game), cardsStr(e.spec.flop, 3).c_str(), e.spec.tree.describe().c_str());
-    printf("winnings per hand by seat under the solved strategy (antes): ");
-    for (int i = 0; i < n; i++) printf("%+.3f ", ev[i]);
-    printf("\n");
-    double worst = 0;
-    for (int seat = 0; seat < n; seat++) {
-        Tables dev;
-        e.allocate(dev);
-        e.train(dev, &st.prob, seat, iters, threads, 500 + (uint64_t)seat, 0.1, nullptr);
-        Strategy ds = e.finish(dev, iters);
-        const std::vector<float>* mix[MAX_PLAYERS];
-        bool pure[MAX_PLAYERS] = {false};
-        for (int i = 0; i < n; i++) mix[i] = i == seat ? &ds.prob : &st.prob;
-        double e1[MAX_PLAYERS], e2[MAX_PLAYERS];
-        e.simulate(mix, nullptr, simIters, 4242, e1, threads);
-        pure[seat] = true;
-        e.simulate(mix, pure, simIters, 4242, e2, threads);
-        double best = std::max(e1[seat], e2[seat]);
-        double gain = best - ev[seat];
-        worst = std::max(worst, gain);
-        printf("  %-22s solved %+.3f   best responder %+.3f   gain %+.3f antes (%.1f%% of the starting pot)\n",
-               e.seatName(seat).c_str(), ev[seat], best, gain, 100 * gain / n);
+    const Engine::CheckResult r = e.check(st, iters, simIters, threads, [&](int seat, const Engine::CheckResult& sofar) {
+        if (seat == 0) {
+            printf("winnings per hand by seat under the solved strategy (antes): ");
+            for (int i = 0; i < n; i++) printf("%+.3f ", sofar.ev[i]);
+            printf("\n");
+        }
+        printf("  %-22s solved %+.3f   best responder %+.3f   gain %+.3f antes (%.1f%% of the starting pot), measured to +/- %.3f\n",
+               e.seatName(seat).c_str(), sofar.ev[seat], sofar.best[seat], sofar.gain[seat], 100 * sofar.gain[seat] / n, 2 * sofar.gainSE[seat]);
         fflush(stdout);
-    }
+    });
+    const double worst = r.worst;
     printf("largest gain from deviating: %.3f antes per hand (%.1f%% of the starting pot)\n", worst, 100 * worst / n);
     return 0;
 }
