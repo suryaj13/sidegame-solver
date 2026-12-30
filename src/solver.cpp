@@ -405,28 +405,105 @@ void Engine::simulate(const std::vector<float>* const* seatProb, const bool* pur
     }
 }
 
+void Engine::simulatePaired(const std::vector<float>& base, const std::vector<float>& dev, int seat, uint64_t iters, uint64_t seed,
+                            int threads, double* evBase, double* evMixed, double* evPure, double* seMixed, double* sePure) const {
+    const int n = spec.tree.players;
+    if (threads < 1) threads = 1;
+    struct Sums { double base[MAX_PLAYERS] = {0}; double mixed = 0, pure = 0, dm2 = 0, dp2 = 0; };
+    std::vector<Sums> sums((size_t)threads);
+    const uint64_t per = std::max<uint64_t>(1, iters / (uint64_t)threads);
+    auto worker = [&](int tid) {
+        // Every deal gets its own random streams, derived from (seed, thread, deal number), so
+        // the cards do not depend on how many random numbers the play before them used up.
+        Rng cards, acts;
+        Iter it;
+        it.e = this;
+        it.learn = nullptr;
+        it.frozen = nullptr;
+        it.rng = &cards;
+        Dealer dealer(spec.flop);
+        Sums& sum = sums[(size_t)tid];
+        for (uint64_t i = 0; i < per; i++) {
+            const uint64_t key = seed * 0x9E3779B97F4A7C15ULL + (uint64_t)tid * 0xD1B54A32D192ED03ULL + i * 0x8CB92BA72F3D8DD7ULL;
+            cards = Rng(key);
+            dealer.deal(it);
+            double own = 0;  // what `seat` got in the baseline playout of this deal
+            for (int variant = 0; variant < 3; variant++) {
+                acts = Rng(key + (uint64_t)(variant + 1) * 0x2545F4914F6CDD1DULL);
+                int cur = 0;
+                for (;;) {
+                    const Node& nd = tree.nodes[(size_t)cur];
+                    if (nd.type == CHANCE) { cur = nd.child[0]; continue; }
+                    if (nd.type != DECISION) break;
+                    const int p = nd.player;
+                    const std::vector<float>& from = variant > 0 && p == seat ? dev : base;
+                    const float* fp = from.data() + nd.offset + (uint64_t)it.bucket[nd.street][p] * nd.nact;
+                    int a = 0;
+                    if (variant == 2 && p == seat) {
+                        for (int k = 1; k < nd.nact; k++) if (fp[k] > fp[a]) a = k;
+                    } else {
+                        double sg[MAX_ACTIONS];
+                        for (int k = 0; k < nd.nact; k++) sg[k] = fp[k];
+                        a = sampleAction(sg, nd.nact, acts);
+                    }
+                    cur = nd.child[a];
+                }
+                const Node& nd = tree.nodes[(size_t)cur];
+                // The blackjack half for a given set of players is played out once per deal and
+                // shared by the three variants; seeding it by that set makes it the same playout
+                // whichever variant gets there first.
+                if (spec.game == PLOJACK && nd.type == SHOWDOWN && !it.bjDone[nd.alive]) cards = Rng(key + (uint64_t)(nd.alive + 1) * 0xA24BAED4963EE407ULL);
+                if (variant == 0) {
+                    for (int p = 0; p < n; p++) {
+                        const double v = terminalValue(it, nd, p);
+                        sum.base[p] += v;
+                        if (p == seat) own = v;
+                    }
+                } else {
+                    const double v = terminalValue(it, nd, seat), d = v - own;
+                    (variant == 1 ? sum.mixed : sum.pure) += v;
+                    (variant == 1 ? sum.dm2 : sum.dp2) += d * d;
+                }
+            }
+        }
+    };
+    std::vector<std::thread> th;
+    for (int t = 0; t < threads; t++) th.emplace_back(worker, t);
+    for (auto& t : th) t.join();
+    const double total = (double)(per * (uint64_t)threads);
+    *evMixed = *evPure = 0;
+    double dm2 = 0, dp2 = 0;
+    for (int p = 0; p < n; p++) evBase[p] = 0;
+    for (const Sums& s : sums) {
+        for (int p = 0; p < n; p++) evBase[p] += s.base[p] / total;
+        *evMixed += s.mixed / total;
+        *evPure += s.pure / total;
+        dm2 += s.dm2 / total;
+        dp2 += s.dp2 / total;
+    }
+    const double dm = *evMixed - evBase[seat], dp = *evPure - evBase[seat];
+    if (seMixed) *seMixed = std::sqrt(std::max(0.0, dm2 - dm * dm) / total);
+    if (sePure) *sePure = std::sqrt(std::max(0.0, dp2 - dp * dp) / total);
+}
+
 Engine::CheckResult Engine::check(const Strategy& st, uint64_t iters, uint64_t simIters, int threads,
                                   const std::function<void(int, const CheckResult&)>& onSeat, double stopAbove) const {
     const int n = spec.tree.players;
     CheckResult r;
-    const std::vector<float>* base[MAX_PLAYERS] = {nullptr};
-    for (int i = 0; i < n; i++) base[i] = &st.prob;
-    simulate(base, nullptr, simIters, 4242, r.ev, threads);
     for (int seat = 0; seat < n; seat++) {
         Tables dev;
         allocate(dev);
         train(dev, &st.prob, seat, iters, threads, 500 + (uint64_t)seat, 0.1, nullptr);
         const Strategy ds = finish(dev, iters);
-        const std::vector<float>* mix[MAX_PLAYERS] = {nullptr};
-        bool pure[MAX_PLAYERS] = {false};
-        for (int i = 0; i < n; i++) mix[i] = i == seat ? &ds.prob : &st.prob;
-        double e1[MAX_PLAYERS], e2[MAX_PLAYERS];
-        simulate(mix, nullptr, simIters, 4242, e1, threads);  // the same deals as the baseline
-        pure[seat] = true;
-        simulate(mix, pure, simIters, 4242, e2, threads);
-        r.best[seat] = std::max(e1[seat], e2[seat]);
-        r.gain[seat] = r.best[seat] - r.ev[seat];
-        r.worst = std::max(r.worst, r.gain[seat]);
+        // Every seat is measured on the same deals (same seed), so the baseline is the same each
+        // time round; it is recorded from the first.
+        double base[MAX_PLAYERS], mixed, pure, seMixed, sePure;
+        simulatePaired(st.prob, ds.prob, seat, simIters, 4242, threads, base, &mixed, &pure, &seMixed, &sePure);
+        if (seat == 0) for (int p = 0; p < n; p++) r.ev[p] = base[p];
+        r.best[seat] = std::max(mixed, pure);
+        r.gain[seat] = r.best[seat] - base[seat];
+        r.gainSE[seat] = mixed >= pure ? seMixed : sePure;
+        if (r.gain[seat] > r.worst) { r.worst = r.gain[seat]; r.worstSE = r.gainSE[seat]; }
         r.seats = seat + 1;
         if (onSeat) onSeat(seat, r);
         if (r.worst > stopAbove) break;
