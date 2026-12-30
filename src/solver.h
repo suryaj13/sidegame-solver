@@ -57,6 +57,21 @@ struct Strategy {
     uint64_t iterations = 0;
 };
 
+// Hit/stand decisions at the showdowns a solved betting strategy actually reaches, as opposed to
+// the random hands the hit/stand charts were trained on.  "Line" 0 is a pot nobody bet into (all
+// players check to the river), line 1 a pot with at least one bet.
+struct ShowdownBJ {
+    uint64_t deals = 0;
+    // [line][players at showdown], as a count of deals; index 1 is "ended without a showdown".
+    double reached[2][MAX_PLAYERS + 1] = {};
+    // [line][players at showdown]: measured stand / hit values with everyone else on the chart;
+    // seats are places in the hit/stand order, seatShare is a sum over .deals showdowns.
+    BJActionValues values[2][MAX_PLAYERS + 1];
+    // Two-card blackjack hands by class (20-21, 18-19, free hit, stiff 12-17), as counts of hands:
+    // [0] and [1] the players at showdown on each line, [2] every hand dealt.
+    double startClass[3][4] = {};
+};
+
 class Engine {
 public:
     SolveSpec spec;
@@ -96,6 +111,11 @@ public:
     void simulate(const std::vector<float>* const* seatProb, const bool* purify, uint64_t iters, uint64_t seed,
                   double* ev, int threads = 1) const;
 
+    // Plays `iters` deals with every seat on `prob` and, at each showdown, measures the value of
+    // standing and of hitting for every player in turn (bjMeasureDeal).  Split game only: returns
+    // false otherwise.  Deterministic for a given (iters, seed, threads).
+    bool showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t seed, int threads, ShowdownBJ& out) const;
+    static const char* bjClassName(int cls);
     // Three file formats, all of which load():
     //   SOLVE_FLOAT32  every probability and row weight as a 32-bit float;
     //   SOLVE_BYTES    16-bit log-scale row weights and 8-bit probabilities (each row rounded to

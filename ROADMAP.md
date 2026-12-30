@@ -30,6 +30,8 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] Live answers in `sgs advise` are solved twice from different deals and report how far the two solves agree
 - [ ] Report hit/stand exploitability per table size in `sgs library` from `bj-check`
 - [ ] Hit/stand charts for players who bet their way to showdown (today: random hands at showdown)
+  - done: measured (`sgs bj-ev --solve`, self-test 26). Six-handed the chart is the worse play for the first to act on hard 15 to 17 in checked-down pots and on hard 17 or 18 after betting, by 2 to 3% of the blackjack half
+  - not done: hit/stand charts re-trained on those showdown hands, and betting solves that use them
 - [ ] Printed hit/stand chart should split "took exactly one card" from "took more" where the play differs (3 players, last seat, hard 18)
 
 ## Reference library

@@ -377,6 +377,110 @@ static void testSymmetry(const BJPolicy* bjPol) {
     }
 }
 
+// Hit/stand values measured at the showdowns a betting strategy reaches (`sgs bj-ev --solve`).
+// `e` is a three-handed split-game engine on `flop`, `allCheck` the strategy that always checks.
+static void testShowdownBJ(Engine& e, const std::vector<float>& allCheck, const std::vector<Card>& flop) {
+    printf("[26] hit/stand values at the showdowns a betting strategy reaches\n");
+    const uint64_t N = 600000;
+    ShowdownBJ sb, again;
+    RCHECK(e.showdownBJ(allCheck, N, 9, 2, sb) && e.showdownBJ(allCheck, N, 9, 2, again), "showdown measurement runs on a split-game engine");
+    {
+        std::vector<float> wrongSize(allCheck.size() + 1, 0.f);
+        ShowdownBJ none;
+        RCHECK(!e.showdownBJ(wrongSize, 1000, 1, 1, none), "a strategy of the wrong size must be refused");
+    }
+    // Everyone checks: every deal is a three-way showdown nobody bet into, and the players at
+    // showdown are exactly the players dealt in.
+    RCHECK(sb.deals == N && sb.reached[0][3] == (double)N && sb.values[0][3].deals == N, "all-check: %0.f of %llu deals reach a checked-down three-way showdown",
+           sb.reached[0][3], (unsigned long long)N);
+    bool nothingElse = sb.values[1][3].deals == 0 && sb.values[0][2].deals == 0 && sb.values[1][2].deals == 0 && sb.reached[1][1] == 0 && sb.reached[0][1] == 0;
+    double classTotal = 0;
+    for (int c = 0; c < 4; c++) {
+        if (sb.startClass[0][c] != sb.startClass[2][c] || sb.startClass[1][c] != 0) nothingElse = false;
+        classTotal += sb.startClass[2][c];
+    }
+    RCHECK(nothingElse && classTotal == 3.0 * (double)N, "all-check: no other kind of ending, and the showdown hands are the dealt hands");
+    // The same thing built by hand: deal from the 49 cards, split each hand, put the button first.
+    BJActionValues ref;
+    {
+        Rng rng(77);
+        Card live[49];
+        int m = 0;
+        for (int c = 0; c < 52; c++) if (c != flop[0] && c != flop[1] && c != flop[2]) live[m++] = (Card)c;
+        for (uint64_t i = 0; i < N; i++) {
+            dealFront(live, 49, 49, rng);
+            Card board[5] = {flop[0], flop[1], flop[2], live[12], live[13]};
+            Triples tri;
+            makeTriples(board, 5, tri);
+            BJState st[3];
+            const int seatOf[3] = {2, 0, 1};  // hit/stand order: button (seat 3), then seats 1 and 2
+            for (int k = 0; k < 3; k++) splitHand(live + 4 * seatOf[k], tri, st[k]);
+            bjMeasureDeal(e.bj, 3, st, live + 14, 24, rng, ref);
+        }
+    }
+    int compared = 0, off = 0;
+    double worst = 0;
+    for (int i = 0; i < BJActionValues::CELLS; i++) {
+        const BJActionCell& a = sb.values[0][3].cell[(size_t)i];
+        const BJActionCell& b = ref.cell[(size_t)i];
+        if (a.n < 2000 || b.n < 2000) continue;
+        compared++;
+        const double z = std::fabs(a.gap() - b.gap()) / std::sqrt(a.gapSE() * a.gapSE() + b.gapSE() * b.gapSE() + 1e-12);
+        const double zn = std::fabs(a.n - b.n) / std::sqrt(a.n + b.n);
+        worst = std::max(worst, std::max(z, zn));
+        if (z > 5 || zn > 5) off++;
+    }
+    RCHECK(compared > 80 && off == 0, "all-check showdowns vs hands dealt by hand: %d of %d situations differ", off, compared);
+    bool same = true;
+    for (int i = 0; i < BJActionValues::CELLS; i++)
+        if (sb.values[0][3].cell[(size_t)i].hit != again.values[0][3].cell[(size_t)i].hit) same = false;
+    RCHECK(same, "same seed and threads must reproduce the showdown table exactly");
+    printf("    all-check: %d situations agree with hands dealt by hand, largest difference %.1f standard errors\n", compared, worst);
+
+    // A strategy that gives its blackjack hand away: the first seat bets the river exactly when it
+    // holds 20 or 21, everyone calls, nothing else is ever bet.  So "bets went in" must happen as
+    // often as that seat is dealt 20-21, and at those showdowns the first seat, who is second to
+    // hit or stand, must hold 20 or 21 every time; when nobody bet it never does.
+    std::vector<float> tell = allCheck;
+    int riverRoots = 0;
+    for (const Node& nd : e.tree.nodes) {
+        if (nd.type != DECISION) continue;
+        int check = -1, call = -1, bet = -1;
+        for (int a = 0; a < nd.nact; a++) {
+            const std::string l = nd.label[a];
+            if (l == "x") check = a;
+            else if (l == "c") call = a;
+            else if (l[0] == 'b' && bet < 0) bet = a;
+        }
+        const bool root = nd.street == 2 && nd.player == 0 && check >= 0 && bet >= 0;
+        riverRoots += root;
+        for (int b = 0; b < e.nb[nd.street]; b++) {
+            int play = check >= 0 ? check : call;
+            if (root && (b & 3) == 0) play = bet;
+            for (int a = 0; a < nd.nact; a++) tell[nd.offset + (uint64_t)b * nd.nact + a] = a == play ? 1.f : 0.f;
+        }
+    }
+    RCHECK(riverRoots >= 1, "no river node where the first seat opens the betting");  // one per flop-and-turn line; only the checked one is reached
+    ShowdownBJ ts;
+    RCHECK(e.showdownBJ(tell, N, 10, 2, ts), "showdown measurement with the tell strategy");
+    const double dealt2021 = ts.startClass[2][0] / (3.0 * (double)N), betRate = ts.reached[1][3] / (double)N;
+    RCHECK(ts.reached[0][3] + ts.reached[1][3] == (double)N && std::fabs(betRate - dealt2021) < 0.002,
+           "bets went in on %.4f of deals; 20-21 is dealt %.4f of the time", betRate, dealt2021);
+    double wrongTotals = 0, rightTotals = 0, checked20 = 0;
+    for (int pat = 0; pat <= 1; pat++)
+        for (int one = 0; pat + one <= 1; one++)
+            for (int soft = 0; soft < 2; soft++)
+                for (int total = 4; total <= 20; total++) {
+                    (total == 20 ? rightTotals : wrongTotals) += ts.values[1][3].at(1, pat, one, soft != 0, total).n;
+                    if (total == 20) checked20 += ts.values[0][3].at(1, pat, one, soft != 0, total).n;
+                }
+    RCHECK(wrongTotals == 0 && rightTotals > 1000 && checked20 == 0,
+           "the bettor's hands: %.0f below 20 after a bet (want 0), %.0f on 20, %.0f on 20 in checked pots (want 0)", wrongTotals, rightTotals, checked20);
+    const double share2021 = ts.startClass[1][0] / (3.0 * ts.reached[1][3]);
+    RCHECK(share2021 > 1.0 / 3 + 0.02 && share2021 < 1.0 / 3 + 0.12, "after a bet %.3f of showdown hands are 20-21 (the bettor's third plus the callers')", share2021);
+    printf("    tell strategy: bets on %.2f%% of deals (20-21 dealt %.2f%%); after a bet the bettor holds 20-21 every time\n", 100 * betRate, 100 * dealt2021);
+}
+
 // The betting solver's showdown must pay the same as the equity calculator when nobody bets:
 // two separate implementations of "half to the best PLO hand, half to the best blackjack hand".
 static void testSolverShowdown() {
@@ -577,6 +681,7 @@ static void testSolverShowdown() {
     RCHECK(lf[0] < lf[2] - 0.005 && lf[0] < lf[1], "button-last: seat 1 acts first and should do worst (%.4f %.4f %.4f)", lf[0], lf[1], lf[2]);
     printf("    by hit/stand position, 1st 2nd 3rd (antes): button first %+.4f %+.4f %+.4f, button last %+.4f %+.4f %+.4f\n", bf[2], bf[0],
            bf[1], lf[0], lf[1], lf[2]);
+    testShowdownBJ(e, prob, f);
 }
 
 // The measured hit/stand values are plain simulation, so they can referee the trained charts.

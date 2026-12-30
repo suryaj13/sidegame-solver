@@ -405,6 +405,66 @@ void Engine::simulate(const std::vector<float>* const* seatProb, const bool* pur
     }
 }
 
+const char* Engine::bjClassName(int cls) { return BJ_CLASS_NAME[cls & 3]; }
+
+bool Engine::showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t seed, int threads, ShowdownBJ& out) const {
+    if (spec.game != PLOJACK || !toyDeals.empty() || prob.size() != entries) return false;
+    const int n = spec.tree.players;
+    if (threads < 1) threads = 1;
+    const uint64_t per = std::max<uint64_t>(1, iters / (uint64_t)threads);
+    std::vector<ShowdownBJ> part((size_t)threads);
+    auto worker = [&](int tid) {
+        Rng rng(seed * 0x9E3779B97F4A7C15ULL + (uint64_t)tid * 0xD1B54A32D192ED03ULL + 7);
+        Iter it;
+        it.e = this;
+        it.learn = nullptr;
+        it.frozen = nullptr;
+        it.rng = &rng;
+        Dealer dealer(spec.flop);
+        ShowdownBJ& acc = part[(size_t)tid];
+        for (uint64_t i = 0; i < per; i++) {
+            dealer.deal(it);
+            int cur = 0;
+            for (;;) {
+                const Node& nd = tree.nodes[(size_t)cur];
+                if (nd.type == CHANCE) { cur = nd.child[0]; continue; }
+                if (nd.type != DECISION) break;
+                const float* fp = prob.data() + nd.offset + (uint64_t)it.bucket[nd.street][nd.player] * nd.nact;
+                double sg[MAX_ACTIONS];
+                for (int k = 0; k < nd.nact; k++) sg[k] = fp[k];
+                cur = nd.child[sampleAction(sg, nd.nact, rng)];
+            }
+            const Node& nd = tree.nodes[(size_t)cur];
+            const int line = nd.pot > n * spec.tree.ante + 1e-6 ? 1 : 0;  // any bet makes the pot bigger than the antes
+            for (int p = 0; p < n; p++) acc.startClass[2][bjClass(it.bjs[p])] += 1;
+            if (nd.type != SHOWDOWN) { acc.reached[line][1] += 1; continue; }
+            int order[MAX_PLAYERS];
+            const int m = bjOrder(nd.alive, n, spec.bjButtonFirst, order);
+            acc.reached[line][m] += 1;
+            BJState st[MAX_PLAYERS];
+            for (int k = 0; k < m; k++) {
+                st[k] = it.bjs[order[k]];
+                acc.startClass[line][bjClass(st[k])] += 1;
+            }
+            bjMeasureDeal(bj, m, st, it.stub, it.nstub, rng, acc.values[line][m]);
+        }
+    };
+    std::vector<std::thread> th;
+    for (int t = 0; t < threads; t++) th.emplace_back(worker, t);
+    for (auto& t : th) t.join();
+    out = ShowdownBJ();
+    out.deals = per * (uint64_t)threads;
+    for (const ShowdownBJ& p : part) {
+        for (int l = 0; l < 2; l++)
+            for (int m = 0; m <= MAX_PLAYERS; m++) {
+                out.reached[l][m] += p.reached[l][m];
+                out.values[l][m].add(p.values[l][m]);
+            }
+        for (int l = 0; l < 3; l++) for (int c = 0; c < 4; c++) out.startClass[l][c] += p.startClass[l][c];
+    }
+    return true;
+}
+
 // ------------------------------------------------------------------------------------------------
 // Files.
 namespace {

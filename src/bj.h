@@ -149,7 +149,14 @@ struct BJActionValues {
     }
     // The same situation with the one-card count summed out (what the printed charts show).
     BJActionCell byPat(int seat, int pat, bool soft, int total) const;
+    // Adds another table's sums to this one (cells, seatShare and deals).
+    void add(const BJActionValues& other);
 };
+// The same measurement on one deal supplied by the caller, for showdowns that are not random hands
+// (see Engine::showdownBJ).  start[i] is the blackjack hand of the i-th player to act, `stub` the
+// cards hits are dealt from.  Adds raw sums to `acc`: seatShare is a sum of shares and acc.deals
+// counts the calls, so divide seatShare by deals when done.
+void bjMeasureDeal(const BJPolicy& pol, int n, const BJState* start, const Card* stub, int nstub, Rng& rng, BJActionValues& acc);
 // Deterministic for a given (iters, seed, threads).
 void bjActionValues(const BJPolicy& pol, int n, uint64_t iters, uint64_t seed, int threads, BJActionValues& out);
 
@@ -162,7 +169,9 @@ struct BJActionAudit {
     double lossPerDeal[BJ_MAX_PLAYERS] = {0};  // by seat: share given up per deal across decided situations
     std::string detail;    // one line per disagreement
 };
-BJActionAudit bjAudit(const BJActionValues& v, double sigmas = 3.0);
+// Situations seen fewer than `minDeals` times are left out: with a handful of deals the standard
+// error is itself a guess (three identical outcomes give a standard error of zero).
+BJActionAudit bjAudit(const BJActionValues& v, double sigmas = 3.0, double minDeals = 2);
 
 // The same measurement for a player who has already taken cards: stand now, or take one more and
 // then follow the policy.  Situations are the ones reached by playing the policy from a fresh hand,

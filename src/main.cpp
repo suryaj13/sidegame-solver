@@ -15,6 +15,7 @@ int cmdSolve(const Args& a);
 int cmdQuery(const Args& a);
 int cmdCheck(const Args& a);
 int cmdRepack(const Args& a);
+int cmdBjShowdown(const Args& a);
 int cmdAdvise(const Args& a);
 int cmdLibrary(const Args& a);
 }
@@ -172,6 +173,7 @@ static int cmdBjCheck(const Args& a) {
 
 // Measured value of hitting vs standing in every situation, and how the chart compares.
 static int cmdBjEv(const Args& a) {
+    if (a.has("solve")) return cmdBjShowdown(a);  // the same measurement at a solved strategy's showdowns
     BJPolicy pol;
     if (a.str("policy") != "naive" && !pol.load(a.str("policy", DEFAULT_BJ))) { printf("cannot load policy\n"); return 1; }
     int lo, hi;
