@@ -468,6 +468,30 @@ bool bjValuesForCards(const BJPolicy& pol, int n, int seat, int pat, int one, co
     return true;
 }
 
+std::string bjBottomLine(const BJVerdict& cards, const BJVerdict& showdown, double tableGap) {
+    if (!cards.measured) return "";
+    char buf[400];
+    auto play = [](const BJVerdict& v) { return v.hit() ? "HIT" : "STAND"; };
+    if (!showdown.measured) {
+        if (cards.decided()) snprintf(buf, sizeof buf, "=> %s  (the answer for your cards)\n", play(cards));
+        else snprintf(buf, sizeof buf, "=> TOO CLOSE TO CALL with your cards: either play costs nothing measurable\n");
+    } else if (cards.decided() && showdown.decided() && cards.hit() == showdown.hit()) {
+        snprintf(buf, sizeof buf, "=> %s  (your cards and the showdown hands both say so)\n", play(cards));
+    } else if (cards.decided() && showdown.decided()) {
+        snprintf(buf, sizeof buf, "=> NO CLEAR PLAY: your cards say %s (%+.1f%% for hitting), the hands that reach this showdown say %s (%+.1f%%).\n"
+                 "   The two have not been measured together.  Applying both corrections to the table answer gives %+.1f%% for hitting:\n"
+                 "   a rough guide only.\n", play(cards), 100 * cards.gap, play(showdown), 100 * showdown.gap,
+                 100 * (cards.gap + showdown.gap - tableGap));
+    } else if (cards.decided()) {
+        snprintf(buf, sizeof buf, "=> %s  (your cards; the showdown answer is too close to call)\n", play(cards));
+    } else if (showdown.decided()) {
+        snprintf(buf, sizeof buf, "=> %s  (the showdown answer; with your cards alone it is too close to call)\n", play(showdown));
+    } else {
+        snprintf(buf, sizeof buf, "=> TOO CLOSE TO CALL: neither your cards nor the showdown hands decide it\n");
+    }
+    return buf;
+}
+
 double BJCardsStudy::gainPerHandSE() const {
     if (deals < 2 || players < 1) return 0;
     const double m = gain / (double)deals, var = gain2 / (double)deals - m * m;

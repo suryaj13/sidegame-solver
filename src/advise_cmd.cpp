@@ -43,17 +43,17 @@ int cmdLibrary(const Args& a) {
 // The answer for the player's exact cards: the table answers know only the total, this one takes the
 // nine cards the player can see out of the deck (see bjValuesForCards).  `tableDecided` and
 // `tableHit` are the verdict of the table answer printed just before, for the comparison line.
-static void adviseBjCards(const Args& a, int n, int seat, int pat, int one, const std::vector<Card>& hand, const std::vector<Card>& board,
+static BJVerdict adviseBjCards(const Args& a, int n, int seat, int pat, int one, const std::vector<Card>& hand, const std::vector<Card>& board,
                           const std::vector<Card>& took, bool tableDecided, bool tableHit) {
     const int known = 9 + (int)took.size();
     printf("\nWith the %s cards you can see taken out of the deck:\n", known == 9 ? "nine" : known == 10 ? "ten" : known == 11 ? "eleven" : known == 12 ? "twelve" : "thirteen");
     BJPolicy pol;
     if (!pol.load(a.str("policy", "data/bj_policy.bin"))) {
         printf("  not measured: cannot load the hit/stand policy (data/bj_policy.bin, or --policy); the answer above stands.\n");
-        return;
+        return BJVerdict();
     }
     const uint64_t wanted = (uint64_t)a.num("cards-deals", 400000);
-    if (wanted < 1000) { printf("  not measured: --cards-deals must be at least 1000\n"); return; }
+    if (wanted < 1000) { printf("  not measured: --cards-deals must be at least 1000\n"); return BJVerdict(); }
     BJCardsValues cv;
     const double t0 = nowSec();
     bjValuesForCards(pol, n, seat - 1, pat, one, hand.data(), board.data(), wanted, 10 * wanted, (uint64_t)a.integer("seed", 1), threadArg(a), cv,
@@ -74,7 +74,7 @@ static void adviseBjCards(const Args& a, int n, int seat, int pat, int one, cons
     if (c.n < 2000) {
         printf("  not measured: only %.0f of %llu deals matched what the players before you did, too few.  Check --pat and --one,\n"
                "  or raise --cards-deals.  The answer above stands.\n", c.n, (unsigned long long)cv.tried);
-        return;
+        return BJVerdict();
     }
     const double gap = c.gap(), se = c.gapSE();
     const bool decided = std::fabs(gap) >= 2 * se;
@@ -97,6 +97,11 @@ static void adviseBjCards(const Args& a, int n, int seat, int pat, int one, cons
     printf("  Assumes everyone else plays the solved chart and holds random hands from the cards you cannot see.\n");
     if (a.has("raw"))  // for tools/verify_library.py
         printf("  raw: stand %.6f hit %.6f gap %.6f se %.6f matched %.0f tried %llu\n", c.evStand(), c.evHit(), gap, se, c.n, (unsigned long long)cv.tried);
+    BJVerdict v;
+    v.measured = true;
+    v.gap = gap;
+    v.se = se;
+    return v;
 }
 
 static int adviseBj(const Args& a, const Library* lib) {
@@ -267,8 +272,12 @@ static int adviseBj(const Args& a, const Library* lib) {
     if (anyHit && anyStand) printf("  It turns on how many cards the players who drew took (add --one N):\n%s", lines.c_str());
     printf("  source: %s\n", source.c_str());
     printf("  Assumes everyone else plays the solved chart and reached showdown with random hands.\n");
-    if (hand.size() == 4 && !a.has("no-cards")) adviseBjCards(a, n, seat, pat, one, hand, board, took, std::fabs(gap) >= 2 * se && !(anyHit && anyStand), gap > 0);
-    if (!wantShowdown) return 0;
+    BJVerdict cardsV, showV;
+    if (hand.size() == 4 && !a.has("no-cards"))
+        cardsV = adviseBjCards(a, n, seat, pat, one, hand, board, took, std::fabs(gap) >= 2 * se && !(anyHit && anyStand), gap > 0);
+    // Closing line, once every answer asked for is on the page (only when the cards were measured).
+    auto bottom = [&]() { const std::string b = bjBottomLine(cardsV, showV, gap); if (!b.empty()) printf("\n%s", b.c_str()); };
+    if (!wantShowdown) { bottom(); return 0; }
 
     // The same question at the showdowns solved betting strategies reach, where hands are not random.
     printf("\nAt showdowns the solver's own betting reaches (%d dealt in, %s, %d still in):\n", table, pot == "bet" ? "bets went in" : "nobody bet", n);
@@ -280,6 +289,7 @@ static int adviseBj(const Args& a, const Library* lib) {
     if (!se2 || !readBjShowdownTsv(lib->path(*se2), sd, &err)) {
         printf("  no usable library table for %d-handed pots%s%s.  Measure one solve with\n  `sgs bj-ev --solve <a plojack solve>`, or build the library with `python3 tools/build_library.py`.\n",
                table, err.empty() ? "" : ": ", err.c_str());
+        bottom();
         return 0;
     }
     const BJActionValues& sv = sd.v[pot == "bet" ? 1 : 0][n];
@@ -288,9 +298,13 @@ static int adviseBj(const Args& a, const Library* lib) {
                              " deals each, built " + se2->date + " at " + se2->commit + ")";
     if (sc.n < 400) {
         printf("  This situation came up only %.0f times in the data, too few to measure; use the answer above.\n  source: %s\n", sc.n, src2.c_str());
+        bottom();
         return 0;
     }
     const double g2 = sc.gap(), s2 = sc.gapSE();
+    showV.measured = true;
+    showV.gap = g2;
+    showV.se = s2;
     const char* v2 = std::fabs(g2) < 2 * s2 ? "TOO CLOSE TO CALL" : g2 > 0 ? "HIT" : "STAND";
     printf("  %s.  Hitting wins %.1f%% of the half, standing %.1f%%: %+.1f%% for hitting (+/- %.1f).\n", v2, 100 * sc.evHit(), 100 * sc.evStand(),
            100 * g2, 100 * 2 * s2);
@@ -308,6 +322,7 @@ static int adviseBj(const Args& a, const Library* lib) {
     printf("  source: %s\n", src2.c_str());
     printf("  Assumes the others play the solved chart.  The solver checks the river with weak blackjack hands and bets strong ones\n"
            "  more reliably than people do, so real tables sit somewhere between this answer and the one above.\n");
+    bottom();
     return 0;
 }
 
