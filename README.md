@@ -192,7 +192,8 @@ second chance: a stored strategy is kept per hand group (how strong, made or dra
 flop can be played on yours by regrouping the hands for your flop. `advise` runs the same quick best-response
 check on the live solve and on the two stored solves whose flops are nearest in shape (same suit pattern and
 pairing; then straight possibilities and ranks). A stored solve that is not measurably worse than the live solve
-answers instead of it; one that is, is thrown out.
+(by more than one combined standard error of the two measurements, and at least 0.005 antes) answers instead of
+it; one that is, is thrown out.
 
 ```
 ./sgs advise --flop Kd7s2h --hand AsAdKsQd --path x/x
@@ -225,10 +226,17 @@ gains by deviating (antes per hand) with 8M deals per seat and 4M simulated deal
 | A♥8♥3♣ | 0.055 | 0.054 (A♠7♦4♦) | does not fit (0.030 against 0.009) |
 | T♠8♦7♣ | 0.058 | 0.059 (9♠8♦6♣) | does not fit (0.040 against 0.021) |
 | J♥4♥4♣ | 0.056 | 0.070 (Q♥7♥7♣) | does not fit |
+| six-handed K♦7♠2♥ | 0.042 | 0.008 (K♠8♦3♣) | fits |
+| | | 0.078 (A♠K♦6♣, second nearest) | does not fit (0.044 against 0.011) |
+| six-handed 9♥8♥3♣ | 0.062 | 0.003 (T♥9♥2♣) | fits |
+| | | 0.118 (6♥5♥4♣; `advise` tried A♠7♦4♦ second) | A♠7♦4♦ does not fit (0.113 against 0.008) |
 
-So the three stand-ins the quick check accepted were better than the live solve by 0.007 to 0.041 in the long
-check, and of the three it rejected two were level and one was worse: it errs on the side of the flop's own
-solve. Six flops is a small sample; `sgs check --on-flop` repeats the measurement for any other pair.
+So the five stand-ins the quick check accepted were better than the live solve by 0.007 to 0.059 in the long
+check, and of the four it rejected that have a long check, two were level and two were worse: it errs on the side
+of the flop's own solve. Six-handed the gap is widest, because 2M deals is very little for that tree: there the
+right stand-in is about as good as a library solve. Eight flops is a small sample; `sgs check --on-flop` repeats
+the measurement for any other pair. (The six-handed rows use the one-pot-bet tree; their live solves are 2M
+deals, one thread, seed 1, like the rest.)
 
 For scale, a full 20M-deal solve of K♦7♠2♥ itself gave 0.022 in an 8M-deal check (measured the old way, before
 the check shared deals), and stored solves of the wrong shape scored 0.14 to 2.1 in quick checks: K♠8♦3♣ on
