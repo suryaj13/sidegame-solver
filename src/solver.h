@@ -149,7 +149,7 @@ public:
         double gain[MAX_PLAYERS] = {0};
         double gainSE[MAX_PLAYERS] = {0};  // standard error of the gain's measurement (not of the responder's skill)
         double worst = 0;                // largest gain (over the seats measured)
-        double worstSE = 0;              // its standard error
+        double worstSE = 0;              // its standard error (the largest of the seats' if nothing was gained)
         int seats = 0;                   // seats measured: all of them unless stopAbove cut it short
     };
     // stopAbove: give up as soon as one seat gains more than this (the strategy is already known
