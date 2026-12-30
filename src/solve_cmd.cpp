@@ -301,8 +301,8 @@ int cmdCheck(const Args& a) {
             for (int i = 0; i < n; i++) printf("%+.3f ", sofar.ev[i]);
             printf("\n");
         }
-        printf("  %-22s solved %+.3f   best responder %+.3f   gain %+.3f antes (%.1f%% of the starting pot)\n",
-               e.seatName(seat).c_str(), sofar.ev[seat], sofar.best[seat], sofar.gain[seat], 100 * sofar.gain[seat] / n);
+        printf("  %-22s solved %+.3f   best responder %+.3f   gain %+.3f antes (%.1f%% of the starting pot), measured to +/- %.3f\n",
+               e.seatName(seat).c_str(), sofar.ev[seat], sofar.best[seat], sofar.gain[seat], 100 * sofar.gain[seat] / n, 2 * sofar.gainSE[seat]);
         fflush(stdout);
     });
     const double worst = r.worst;

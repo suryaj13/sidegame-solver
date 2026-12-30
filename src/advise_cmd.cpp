@@ -376,12 +376,15 @@ static int adviseBetting(const Args& a, const Library* lib) {
             // the same shape of flop played on this one.  Whichever a deviating seat gains least
             // against is the answer.  Each gets exactly the same check on exactly this flop.
             const uint64_t q = (uint64_t)a.num("check-iters", (double)std::max<uint64_t>(1000, iters / 2));
-            const double liveGain = eng.check(st, q, q, threadArg(a)).worst;
+            const Engine::CheckResult live = eng.check(st, q, q, threadArg(a));
             std::string tried;
-            // A stored solve has to beat the flop's own solve by a clear margin (the check's own
-            // noise is a few thousandths of an ante); on a near tie the flop's own solve stays.
-            const double margin = 0.005;
-            double bestGain = liveGain - margin;
+            // A stored solve has to beat the flop's own solve by more than the measurements'
+            // noise (two combined standard errors, and never less than 0.005 antes); on a near
+            // tie the flop's own solve stays.
+            double bestGain = live.worst, bestSE = live.worstSE;
+            auto clearlyBelow = [&](const Engine::CheckResult& c) {
+                return c.seats == spec.tree.players && c.worst < bestGain - std::max(0.005, 2 * std::sqrt(c.worstSE * c.worstSE + bestSE * bestSE));
+            };
             const FlopTexture wt = flopTexture(want.flop);
             if (lib)
                 for (const LibEntry* c : lib->similarSolves(want, (int)a.integer("carry", 2))) {
@@ -390,13 +393,14 @@ static int adviseBetting(const Args& a, const Library* lib) {
                     if (!Engine::loadSpec(lib->path(*c), from) || !eng.load(cs, lib->path(*c))) continue;
                     // Stops at the first seat that gains more than the best so far: it has lost already.
                     const Engine::CheckResult cr = eng.check(cs, q, q, threadArg(a), nullptr, bestGain);
-                    const double g = cr.worst;
-                    snprintf(buf, sizeof buf, "\n  %s the stored solve of %s (%s) played on this flop: %s%.3f antes", g < bestGain ? "better:    " : "also tried:",
+                    const bool better = clearlyBelow(cr);
+                    snprintf(buf, sizeof buf, "\n  %s the stored solve of %s (%s) played on this flop: %s%.3f antes (+/- %.3f)", better ? "better:    " : "also tried:",
                              cardsStr(from.flop, 3).c_str(), describeTexture(flopTexture(from.flop)).c_str(),
-                             cr.seats < spec.tree.players ? "at least " : "", g);
+                             cr.seats < spec.tree.players ? "at least " : "", cr.worst, 2 * cr.worstSE);
                     tried += buf;
-                    if (g < bestGain) {
-                        bestGain = g;
+                    if (better) {
+                        bestGain = cr.worst;
+                        bestSE = cr.worstSE;
                         carried = c;
                         carriedFlop = cardsStr(from.flop, 3);
                         carriedSt = cs;
@@ -405,11 +409,9 @@ static int adviseBetting(const Args& a, const Library* lib) {
             snprintf(buf, sizeof buf, "this flop (%s) is not in the library.  Solved live in %.0fs (%llu deals) and checked in %.0fs:\n",
                      describeTexture(wt).c_str(), solveSecs, (unsigned long long)iters, nowSec() - t0 - solveSecs);
             source = buf;
-            if (liveGain < 0.0005) source += "  live solve: no seat found anything to gain by deviating in this check";
-            else {
-                snprintf(buf, sizeof buf, "  live solve: the most any seat gains by deviating is %.3f antes per hand", liveGain);
-                source += buf;
-            }
+            snprintf(buf, sizeof buf, "  live solve: the most any seat gains by deviating is %.3f antes per hand (+/- %.3f)", live.worst, 2 * live.worstSE);
+            source += buf;
+            if (live.worst <= 0) source = source.substr(0, source.rfind("  live solve:")) + "  live solve: no seat found anything to gain by deviating in this check";
             source += tried;
             if (carried) {
                 // The stored solve wins: it becomes the answer and the live solve the comparison.
@@ -420,7 +422,7 @@ static int adviseBetting(const Args& a, const Library* lib) {
                 source += buf;
             } else {
                 source += tried.empty() ? "\n  => answering from the live solve (the library has no solve of a flop of this shape to try)."
-                                        : "\n  => answering from the live solve (a stored solve is used only when it does better by more than 0.005).";
+                                        : "\n  => answering from the live solve (a stored solve is used only when it does clearly better).";
             }
             snprintf(buf, sizeof buf, "\n  The check is a quick one (%llu deals per seat): it compares the candidates fairly but finds less than the long\n"
                      "  checks behind library entries, so do not compare this number with theirs.", (unsigned long long)q);

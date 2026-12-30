@@ -127,16 +127,29 @@ public:
     //   checked|bet  <five board cards>  <one four-card hand per seat in betting order, "-" if folded>  <stub cards>
     // Returns the number of showdowns written, or -1 on error (not the split game, bad strategy).
     long long dumpShowdowns(const std::vector<float>& prob, uint64_t deals, uint64_t seed, FILE* out) const;
+    // Plays every deal three times with the same cards: everyone on `base`; `seat` on `dev`
+    // instead; `seat` on the most likely action of `dev` instead.  One deal serves all three (and,
+    // in the split game, one hit/stand playout per set of players), which is where the time
+    // goes; the measured noise of the differences is about what separate simulations give.  evBase gets every seat's result, evMixed and evPure the result of `seat` only.
+    // Deterministic for a given (iters, seed, threads).
+    // seMixed / sePure, if given, get the standard error of (evMixed - evBase[seat]) and of
+    // (evPure - evBase[seat]), from the deal-by-deal differences.
+    void simulatePaired(const std::vector<float>& base, const std::vector<float>& dev, int seat, uint64_t iters, uint64_t seed,
+                        int threads, double* evBase, double* evMixed, double* evPure, double* seMixed = nullptr,
+                        double* sePure = nullptr) const;
     // Best-response check: every other seat is frozen on `st` while one seat re-learns its play
     // from scratch for `iters` deals; its result (the better of its mixed and its most-likely-
-    // action strategy, over `simIters` simulated deals) is compared with what it earned before.
+    // action strategy, over `simIters` simulated deals) is compared with what it earned before
+    // on the same deals (simulatePaired).
     // The largest gain over the seats is a lower bound on how far `st` is from unbeatable inside
     // the bucketed game.  onSeat, if given, is called as each seat finishes.
     struct CheckResult {
         double ev[MAX_PLAYERS] = {0};    // antes per hand by seat under `st`
         double best[MAX_PLAYERS] = {0};  // the responder's result in that seat
         double gain[MAX_PLAYERS] = {0};
+        double gainSE[MAX_PLAYERS] = {0};  // standard error of the gain's measurement (not of the responder's skill)
         double worst = 0;                // largest gain (over the seats measured)
+        double worstSE = 0;              // its standard error
         int seats = 0;                   // seats measured: all of them unless stopAbove cut it short
     };
     // stopAbove: give up as soon as one seat gains more than this (the strategy is already known
