@@ -12,7 +12,8 @@ because the question is "given everyone plays this chart, what is hitting worth?
 
 It measures the value of standing and of hitting for every fresh two-card hand and compares the
 gap with the library row for the same situation.  It does the same for decisions made after
-taking a card, against `sgs bj-ev --after-hit` (the measurement behind `sgs advise --drawn`).  It also re-samples a spread of starting hands
+taking a card, against `sgs bj-ev --after-hit` (the measurement behind `sgs advise --drawn`), and for five
+spots with the player's exact cards known, against `sgs advise --bj --hand --board` (`--only-cards` runs just that).  It also re-samples a spread of starting hands
 (best, quartiles, worst, one at random) from the ranking tables.  Exit status 1 if anything
 differs by more than 4.5 combined standard errors.
 """
@@ -20,6 +21,7 @@ import argparse
 import math
 import os
 import random
+import re
 import struct
 import subprocess
 import sys
@@ -389,6 +391,92 @@ def check_showdown(chart, dealt, deals, seed, min_count):
                    % (dealt, count))
 
 
+CARD_SPOTS = [  # players, seat (1 = first to act), pat, hand, board
+    (3, 1, 0, "AsKd7s5d", "Th9h2h5c3d"),  # hard 17, small cards gone
+    (3, 1, 0, "2s3d7s9d", "2h3h4h5c3c"),  # hard 16, table says hit, cards say stand
+    (4, 3, 1, "KsKd7s9d", "ThJhQh5cTd"),  # hard 17, third to act, one of two before stood pat
+    (6, 2, 1, "Ah6c9d9s", "9h4c4dKsQd"),  # soft 17 six-handed behind a pat button
+    (2, 2, 0, "Td8cJsJh", "Jd7c2s2h5d"),  # heads up behind a player who drew
+]
+
+
+def measure_cards(chart, n, seat, pat, hand, board, deals, rng):
+    """[matched, sum stand, sum hit, sum diff^2, dealt] for one player's exact cards.
+
+    The others are dealt from the 43 cards the player cannot see; a deal counts when exactly `pat`
+    of the players before took no card.  Seat is 0-based here.
+    """
+    triples = [tuple(t) for t in combinations(board, 3)]
+    mine = split(hand, triples)[1]
+    total, _ = bj_total(mine)
+    deck = [c for c in range(52) if c not in hand and c not in board]
+    out = [0, 0.0, 0.0, 0.0, 0]
+    while out[0] < deals and out[4] < 40 * deals:
+        out[4] += 1
+        rng.shuffle(deck)
+        starts, k = [], 0
+        for p in range(n):
+            if p == seat:
+                starts.append(mine)
+            else:
+                starts.append(split(deck[4 * k:4 * k + 4], triples)[1])
+                k += 1
+        stub = deck[4 * (n - 1):]
+        cursor = seen_pat = one = 0
+        finals = []
+        for s in range(seat):
+            f, cursor, seen_pat, one = play_seat(chart, rng, n, s, starts[s], 0, stub, cursor, seen_pat, one)
+            finals.append(f)
+        if seen_pat != pat:
+            continue
+
+        def finish(mine_final, cursor, p, o):
+            fin = finals + [mine_final]
+            for s in range(seat + 1, n):
+                f, cursor, p, o = play_seat(chart, rng, n, s, starts[s], 0, stub, cursor, p, o)
+                fin.append(f)
+            return share(fin, seat)
+
+        v_stand = finish(total, cursor, seen_pat + 1, one)
+        f, c2, p2, o2 = play_seat(chart, rng, n, seat, mine + (stub[cursor],), 1, stub, cursor + 1, seen_pat, one)
+        v_hit = finish(f, c2, p2, o2)
+        out[0] += 1
+        out[1] += v_stand
+        out[2] += v_hit
+        out[3] += (v_hit - v_stand) ** 2
+    return out
+
+
+def check_cards(chart, deals, seed):
+    """`sgs advise --bj --hand ... --board ...` (values for the exact cards) against the same question answered here."""
+    ok, worst = True, 0.0
+    for i, (n, seat, pat, hand, board) in enumerate(CARD_SPOTS):
+        out = subprocess.run([os.path.join(ROOT, "sgs"), "advise", "--bj", "--players", str(n), "--seat", str(seat), "--pat", str(pat),
+                              "--hand", hand, "--board", board, "--raw", "--cards-deals", "400000", "--seed", "1"],
+                             cwd=ROOT, capture_output=True, text=True).stdout
+        m = re.search(r"raw: stand ([\d.]+) hit ([\d.]+) gap ([-\d.]+) se ([\d.]+) matched (\d+) tried (\d+)", out)
+        if not m:
+            print("  exact cards %s on %s: no answer from sgs advise:\n%s" % (hand, board, out[-600:]))
+            ok = False
+            continue
+        c_stand, c_hit, c_gap, c_se = (float(m.group(j)) for j in range(1, 5))
+        cnt, s_stand, s_hit, s_d2, dealt = measure_cards(chart, n, seat - 1, pat, parse_hand(hand), parse_hand(board), deals, random.Random(seed + i))
+        gap = (s_hit - s_stand) / cnt
+        se = math.sqrt(max(s_d2 / cnt - gap * gap, 0.0) / cnt)
+        z = abs(gap - c_gap) / math.sqrt(se * se + c_se * c_se + 1e-12)
+        # The match rate is a measurement too: how often the players before do what was seen.
+        rate, c_rate = cnt / dealt, int(m.group(5)) / int(m.group(6))
+        z_rate = abs(rate - c_rate) / math.sqrt(rate * (1 - rate) / dealt + c_rate * (1 - c_rate) / int(m.group(6)) + 1e-12)
+        worst = max(worst, z, z_rate)
+        print("  exact cards, %d players, seat %d, %d pat, %s on %s: hitting %+.4f here (stand %.4f), %+.4f in sgs (stand %.4f): %.2f standard errors;"
+              " deals matching %.3f here, %.3f in sgs" % (n, seat, pat, hand, board, gap, s_stand / cnt, c_gap, c_stand, z, rate, c_rate))
+        if z > 4.5 or z_rate > 4.5:
+            print("  MISMATCH")
+            ok = False
+    print("exact-card answers: %d spots, %d deals each here, largest difference %.2f standard errors" % (len(CARD_SPOTS), deals, worst))
+    return ok
+
+
 def parse_hand(text):
     return tuple("23456789TJQKA".index(text[i]) * 4 + "cdhs".index(text[i + 1]) for i in range(0, len(text), 2))
 
@@ -462,9 +550,16 @@ def main():
     ap.add_argument("--rank-deals", type=int, default=20000, help="Python deals per re-sampled starting hand")
     ap.add_argument("--showdown", default="3,6", help="showdown hit/stand tables to check, by players dealt in ('' for none)")
     ap.add_argument("--showdown-deals", type=int, default=60000, help="deals the solver plays per stored solve to collect showdowns")
+    ap.add_argument("--cards-deals", type=int, default=60000, help="Python deals per exact-cards spot (0 to skip)")
+    ap.add_argument("--only-cards", action="store_true", help="run only the exact-cards comparison")
     args = ap.parse_args()
     chart = Chart(os.path.join(ROOT, "data", "bj_policy.bin"))
     failed = False
+    if args.cards_deals > 0 and not check_cards(chart, args.cards_deals, args.seed + 900):
+        failed = True
+    if args.only_cards:
+        print("FAILED" if failed else "exact-card answers agree with the independent implementation")
+        sys.exit(1 if failed else 0)
     for n in [int(x) for x in args.players.split(",")]:
         if not 2 <= n <= 6:
             sys.exit("--players must be 2 to 6")

@@ -180,6 +180,19 @@ static int cmdBjEv(const Args& a) {
     if (!parseRange(a.str("players", "3"), lo, hi)) { printf("players must be within 2-6\n"); return 1; }
     const uint64_t iters = (uint64_t)a.num("iters", 4000000);
     if (iters < 1000) { printf("--iters must be at least 1000\n"); return 1; }
+    if (a.has("cards-study")) {
+        // What the cards a player can see are worth over the chart; --cards-study is the number of deals.
+        const uint64_t deals = (uint64_t)a.num("cards-study", 500), per = (uint64_t)a.num("per-hand", 100000);
+        if (deals < 1 || per < 1000) { printf("--cards-study is a number of deals (at least 1), --per-hand at least 1000\n"); return 1; }
+        for (int n = lo; n <= hi; n++) {
+            BJCardsStudy st;
+            double t0 = nowSec();
+            bjCardsStudy(pol, n, deals, per, 3.0, (uint64_t)a.integer("seed", 1), threadArg(a), st);
+            printf("%s  (%.1fs, %llu matching deals per hand and measurement, seed %lld)\n\n", bjCardsStudyReport(st).c_str(), nowSec() - t0,
+                   (unsigned long long)per, (long long)a.integer("seed", 1));
+        }
+        return 0;
+    }
     std::string tsv;
     int disagreements = 0;
     if (a.has("after-hit")) {

@@ -157,6 +157,51 @@ struct BJActionValues {
 // cards hits are dealt from.  Adds raw sums to `acc`: seatShare is a sum of shares and acc.deals
 // counts the calls, so divide seatShare by deals when done.
 void bjMeasureDeal(const BJPolicy& pol, int n, const BJState* start, const Card* stub, int nstub, Rng& rng, BJActionValues& acc);
+// The same measurement for one player's exact cards.  A player sees nine cards: their own four and
+// the board.  Those cards are missing from the hands the others can hold and from the cards a hit
+// can bring, which the tables above average away.  Here the other players' hands are dealt from
+// the 43 unseen cards and split on the real board; the players before the hero play the policy, and
+// a deal counts only if they did what the hero saw (`pat` of them took no card and, when `one` >= 0,
+// `one` took exactly one).  On each counted deal the hero stands, and takes one card and then
+// follows the policy, against the same cards.
+struct BJCardsValues {
+    BJActionCell cell;     // sums over the deals that matched what the hero saw
+    uint64_t tried = 0;    // deals dealt, matching or not
+    double bustFirst = 0;  // matching deals on which the first card taken busts the hero
+    int bustCards = 0;     // of the 43 unseen cards, how many bust the hero as a first card
+    BJState start;         // the hero's two-card blackjack hand after the split
+};
+// seat is the hero's place in the hit/stand order, 0 first.  Deals until `wanted` deals matched or
+// `maxTries` were dealt.  Deterministic for a given (wanted, maxTries, seed, threads).  Returns
+// false, measuring nothing, on input that is not a possible situation.
+bool bjValuesForCards(const BJPolicy& pol, int n, int seat, int pat, int one, const Card* hand4, const Card* board5,
+                      uint64_t wanted, uint64_t maxTries, uint64_t seed, int threads, BJCardsValues& out);
+// How much seeing your cards is worth over the chart.  Random deals are played on the chart; for
+// every player with a decision the values for their exact cards are measured twice from different
+// deals.  The first measurement picks the play (the better action if the gap is at least `sigmas`
+// standard errors, otherwise the chart's own play); the second, which the choice never saw, says
+// what that play gains over the chart, so the gain is not flattered by picking winners from noise.
+struct BJCardsStudy {
+    int players = 0;
+    uint64_t deals = 0;
+    double hands = 0;          // players at those showdowns (deals * players)
+    double decisions = 0;      // of them, hands under 21 whose situation could be measured
+    double unmeasured = 0;     // hands whose situation matched too few deals to measure
+    double differ = 0;         // decisions where the card-aware play is not what the chart mostly does
+    double gain = 0, gain2 = 0;  // sum and sum of squares, per deal, of the gain over the chart (share of the half, all seats added)
+    struct ByTotal { double decisions = 0, differ = 0, gain = 0; };
+    ByTotal hard[21], soft[21];  // by starting total
+    // First to act only, hard totals: the gap by how many of the 43 unseen cards bust the hand.
+    struct ByBust { double n = 0, gap = 0, gap2 = 0, hit = 0; };
+    ByBust firstSeat[21][44];
+    double gainPerHand() const { return hands > 0 ? gain / hands : 0; }
+    double gainPerHandSE() const;
+};
+// `perHand` deals must match in each of the two measurements (at most 20 times that are dealt).
+// Deterministic for a given (deals, perHand, seed), whatever the thread count.
+void bjCardsStudy(const BJPolicy& pol, int n, uint64_t deals, uint64_t perHand, double sigmas, uint64_t seed, int threads, BJCardsStudy& out);
+std::string bjCardsStudyReport(const BJCardsStudy& s);
+
 // Deterministic for a given (iters, seed, threads).
 void bjActionValues(const BJPolicy& pol, int n, uint64_t iters, uint64_t seed, int threads, BJActionValues& out);
 
