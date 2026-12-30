@@ -145,6 +145,7 @@ Each check compares the fast code with something computed a second, slower way.
 | Hit/stand phase | Scripted decks: silent busts, one player at a time, cards in stub order |
 | PLO / blackjack card split | Brute force on 200,000 random rivers: the locked pair makes the best PLO hand and the blackjack hand is the other two cards; the split `sgs advise` prints agrees on all of them and on five hands worked out by hand |
 | Hit/stand charts | Measured stand and hit values at 3 players: no decided situation where the chart plays the worse action, and the same referee catches the rule of thumb; the same for decisions after taking a card |
+| Hit/stand for your exact cards | `sgs advise --bj --hand`: first to act, the first card busts as often as the count of bust cards among the 43 unseen says; averaged over 20,000 random hands and boards the card-aware values come back to the table values for the first seat and for the second seat behind a pat or a drawing player (43 situations); a deck with the small cards gone makes hitting 16 worse than one with the big cards gone; impossible inputs are refused |
 | Reference library | Manifest reader on good and broken input; every staleness rule; all 22,100 flops reduce to the 1,755 distinct ones under suit renaming; every shipped entry is usable; every stored solve opens, passes its checksum and is the spot its manifest entry says; stored hit/stand values match a fresh measurement |
 | Solve files | 32-bit files read back exactly, 8-bit files within one step of 1/255 with rows still summing to one, packed files exactly as the 8-bit file; a file cut short, a file with a byte appended and a packed file with any one byte changed are all refused; the range coder on its own returns what was written |
 | Starting hands | 169 / 1,755 / 16,432 distinct two-, three- and four-card hands; aces rank first in hold'em at the known 85%; the table is identical on 1 and 2 threads |
@@ -337,6 +338,37 @@ Blackjack half, 3 players at showdown.  You act 1st, 0 of the 0 before you stood
 Here the ace is the kicker to the pair of fives, so it goes to PLO and the blackjack hand is K-7, not A-K.
 If two different pairs make the same PLO hand, it says so and keeps the better blackjack hand (assumption 3
 above).
+
+With your cards given, a second answer follows that uses them. The tables only know "hard 16". You know nine
+cards: your four and the board. Those nine cannot be in anyone else's hand and cannot come when you hit, and
+that moves the answer by more than most chart decisions are worth:
+
+```
+./sgs advise --bj --players 3 --seat 1 --hand 2s3d7s9d --board 2h3h4h5c3c
+Your cards 2s3d7s9d on 2h3h4h5c3c:
+  PLO hand: 2s3d (full house).  Blackjack hand: 7s9d = hard 16.
+Blackjack half, 3 players at showdown.  You act 1st, 0 of the 0 before you stood pat.  You hold hard 16.
+  HIT.  Hitting wins 21.8% of the half, standing 20.4%: +1.3% for hitting (+/- 0.1).
+  The solved chart hits 100% of the time here.
+  source: library entry bj-ev-3p (20000000 deals, built 2026-12-29 at a6a2d75)
+  Assumes everyone else plays the solved chart and reached showdown with random hands.
+
+With the nine cards you can see taken out of the deck:
+  STAND.  Hitting wins 15.6% of the half, standing 19.1%: -3.5% for hitting (+/- 0.2).
+  30 of the 43 cards you cannot see bust you (69.8%); going by your two blackjack cards alone it would be 30 of 50 (60.0%).
+  This is the opposite of the answer above.  Follow this one: it is the same measurement, but it knows which cards are gone.
+  source: measured live just now in 0.2s: 400000 deals that matched what you saw, of 400000 dealt
+  Assumes everyone else plays the solved chart and holds random hands from the cards you cannot see.
+```
+
+Every small card you can see is one that can no longer save a 16. (For the K-7 example above, which the table
+could not call, the card-aware answer is STAND: -2.4% for hitting, +/- 0.2.) For this answer the other players are dealt
+from the 43 cards you cannot see and split on the real board, the players before you play the chart, and only
+deals where they did what you saw (`--pat`, `--one`) count; on each you stand, and you take a card and then
+follow the chart. 400,000 matching deals by default (`--cards-deals`), at most ten times that dealt; `--no-cards`
+leaves it out. It keeps the table answer's other assumptions: the others play the chart and hold random hands.
+`python3 tools/verify_library.py --only-cards` repeats five such spots (2 to 6 players, first and later seats) in
+its independent Python implementation: largest difference 1.58 standard errors with 60,000 deals each (seed 2026).
 
 ### `sgs equity`
 

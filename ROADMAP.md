@@ -30,6 +30,8 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] `sgs advise` states the source, deal count and checked exploitability of every answer
 - [x] Live answers in `sgs advise` are solved twice from different deals and report how far the two solves agree
 - [x] Live answers in `sgs advise` get a best-response check on the spot (1M deals per seat by default)
+- [x] Hit/stand advice that uses the nine cards the player can see (`sgs advise --bj --hand --board`, self-test 29, Python cross-check)
+  - not done: the same for a hand that has already taken cards (`--drawn`), and combining it with the showdown tables (`--table`, `--pot`)
 - [ ] Report hit/stand exploitability per table size in `sgs library` from `bj-check`
 - [ ] Hit/stand charts for players who bet their way to showdown (today: random hands at showdown)
   - done: measured (`sgs bj-ev --solve`, self-test 26) and stored as library tables. Six-handed over twelve flops the chart is the worse play in 18 of 2,318 decided situations: for the first to act on hard 15 to 17 in checked-down pots (by 0.8 to 1.8% of the blackjack half) and on hard 17 or 18 after betting (by 1.5 to 1.65%)
