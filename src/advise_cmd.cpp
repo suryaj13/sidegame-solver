@@ -386,7 +386,11 @@ static int adviseBetting(const Args& a, const Library* lib) {
             // or better than a fresh 2M-deal solve every time, having been trained on ten times
             // the deals.  So: a stored solve answers unless it is measurably worse than the live
             // solve, and among several the one with the smallest gain.
-            auto noise = [](double se1, double se2) { return std::max(0.005, 2 * std::sqrt(se1 * se1 + se2 * se2)); };
+            // "Measurably worse" is one combined standard error (and never less than 0.005 antes).
+            // Two would be the usual yardstick, but six-handed the quick check has little power, and
+            // there two standard errors let through a stand-in that a long check showed to be worse
+            // than the live solve (A-K-6 for K-7-2: 0.078 against 0.042).
+            auto noise = [](double se1, double se2) { return std::max(0.005, std::sqrt(se1 * se1 + se2 * se2)); };
             const double limit = live.worst + noise(live.worstSE, live.worstSE);
             double bestGain = limit;
             const FlopTexture wt = flopTexture(want.flop);
