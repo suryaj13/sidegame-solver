@@ -59,6 +59,17 @@ SIX_FLOPS = [("Th9h2c", "two-tone, connected")] + FLOPS
 # Five-handed, same tree.  The tree is a quarter of the six-handed one, so half the deals.
 FIVE_DEALS = 20_000_000
 
+# A second set of textures, added 2026-12-30 once packed solve files made room for them.  Built
+# six-handed first (a full bomb pot), then three-handed, then five-handed.
+MORE_FLOPS = [
+    ("AsKd6c", "rainbow, ace-king high"),
+    ("KhQh5c", "two-tone, two broadway cards"),
+    ("7s5d2c", "rainbow, low"),
+    ("QsJdTc", "rainbow, three to a straight"),
+    ("6h5h4c", "two-tone, low and connected"),
+    ("8s8d3c", "paired, rainbow"),
+]
+
 LEGACY = [  # id, file, game, players, command from the Makefile
     ("plo4-3p-Th9h2c", "../out/plo4_3way.bin", "plo4", 3,
      "./sgs solve --flop Th9h2c --players 3 --iters 20000000 --out out/plo4_3way.bin"),
@@ -176,6 +187,21 @@ def plan():
                                "deals": deals, "seed": 1, "threads": 1, "reproducible": True},
                     "depends": [POLICY] if game == "plojack" else [],
                     "cmd": ["./sgs", "solve", "--game", game, "--flop", flop, "--players", str(players), "--bets", "100",
+                            "--iters", str(deals), "--seed", "1", "--threads", "1", "--out", "library/" + rel],
+                })
+    for players, deals in ((6, SIX_DEALS), (3, SOLVE_DEALS), (5, FIVE_DEALS)):
+        bets = "50,100" if players < 5 else "100"  # the command-line defaults for that table size
+        for flop, texture in MORE_FLOPS:
+            for game in ("plo4", "plojack"):
+                eid = "%s-%dp-%s" % (game, players, flop)
+                rel = "solves/%s.bin" % eid
+                entries.append({
+                    "id": eid, "kind": "solve", "file": rel,
+                    "what": "Bomb pot betting strategy, %s, %d players, flop %s (%s)" % (game, players, flop, texture),
+                    "params": {"game": game, "flop": flop, "players": players, "stack": 20, "bets": bets, "raises": 1,
+                               "deals": deals, "seed": 1, "threads": 1, "reproducible": True},
+                    "depends": [POLICY] if game == "plojack" else [],
+                    "cmd": ["./sgs", "solve", "--game", game, "--flop", flop, "--players", str(players), "--bets", bets,
                             "--iters", str(deals), "--seed", "1", "--threads", "1", "--out", "library/" + rel],
                 })
     return entries
