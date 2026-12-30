@@ -146,6 +146,7 @@ Each check compares the fast code with something computed a second, slower way.
 | Betting tree | Chips conserved, folded players never act; default bet sizes by table size, and that `--bets` overrides them |
 | Betting solver | Learns a heads-up pot; the best-response checker separates solved play from random play; a checked-down 3-way split-game pot pays what the equity calculator says |
 | Hit/stand order | The order starts at the button and goes round in betting order, skipping folded players: all 238 combinations of table size, players still in and variant, against a plain walk round the table. In a checked-down three-way pot the button-first and button-last variants must give the same results by hit/stand position, with the first to act doing worst |
+| Hit/stand at real showdowns | `sgs bj-ev --solve`: with everyone checking, every deal is a checked-down three-way showdown and 156 situations match hands dealt by hand in the test; with a strategy that bets the river only on 20-21, bets happen as often as 20-21 is dealt and the bettor holds 20-21 at every such showdown |
 | Stability measure | The "act differently" number on hand-built strategies: identical is 0, never-against-always is 1, groups weighted by how often they occur, unseen groups ignored |
 | Betting trainer on small games | The same trainer, simulator and best-response checker run on Kuhn poker, a two-street Leduc-style game and three-player Kuhn, where every deal can be listed. Kuhn must reach the textbook value of −1/18; the exact amount a perfect opponent could gain must be small and shrink with more deals; the checker's gain must never exceed the exact best reply and must come close to it |
 
@@ -306,6 +307,33 @@ with two more seeds and 700,000 Python deals each against 32 million solver deal
 differences average −0.13 and +0.01 standard errors with a spread of 0.97 and 1.05 (1.0 is what pure chance
 gives), largest 2.71 and 3.90. No sign of a systematic difference; the cells that stood out the first time
 did not repeat.
+
+`--solve file.bin` asks a different question: the charts were trained on random hands, but the players at a real
+showdown bet their way there. It plays deals with every seat on a solved split-game strategy and runs the same
+referee at the showdowns that strategy reaches, separately for pots nobody bet into and pots with bets, and for
+each number of players left.
+
+```
+./sgs bj-ev --solve library/solves/plojack-6p-Th9h2c.bin --iters 12000000
+```
+
+On that six-handed solve (12 million deals, seed 1) 15.5% of the players at a showdown after betting hold 20 or 21
+and 1.3% of the players in a checked-down pot do, against 8.3% of all hands dealt. The chart still plays the
+better action in almost every decided situation, but not all, and the exceptions point the way you would expect:
+
+- **Checked down, six at showdown, first to hit or stand:** the chart hits hard 15 and 16 and mostly hits 17;
+  standing is better by 2.1%, 1.7% and 3.0% of the blackjack half (standard errors 0.4%). Nobody showed strength,
+  so a middling total wins more often than it does against random hands.
+- **After betting, three or four at showdown, first to hit or stand:** the chart stands on hard 18 four-way and
+  mostly stands on 17 three-way; hitting is better by 1.9% and 2.5% (standard errors 0.4% and 0.15%).
+- Heads-up showdowns after betting (53% of all deals there): no disagreement in 102 decided situations.
+- For scale: under the solved strategy only 1.9% of deals are checked down six ways and 15.6% end three-way
+  after betting. A table that checks more than the solver does will see the first case far more often.
+
+On the three-handed T♥ 9♥ 2♣ solve (4 million deals) the chart plays the better action in all 335 decided
+situations. In this measurement the other players stay on the chart, so it shows where the chart is a poor reply
+to real showdown hands, not what a re-solved hit/stand strategy would be; and "real" means the solver's own
+betting strategy, which checks the river with its weak blackjack hands more reliably than people do.
 
 ### `sgs rank-hands`
 

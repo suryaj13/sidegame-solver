@@ -120,6 +120,85 @@ int cmdQuery(const Args& a) {
     return 0;
 }
 
+// `sgs bj-ev --solve file`: the hit/stand chart against the showdowns a solved strategy reaches.
+int cmdBjShowdown(const Args& a) {
+    Engine e;
+    Strategy st;
+    if (!openSolve(a, e, st)) return 1;
+    if (e.spec.game != PLOJACK) { printf("%s is a PLO4 solve; hit/stand only exists in the split game (--game plojack)\n", a.str("solve").c_str()); return 1; }
+    const uint64_t iters = (uint64_t)a.num("iters", 4000000);
+    if (iters < 1000) { printf("--iters must be at least 1000\n"); return 1; }
+    const double sigmas = a.num("sigmas", 4), minDeals = a.num("min-deals", 400);
+    const int n = e.spec.tree.players;
+    ShowdownBJ sb;
+    double t0 = nowSec();
+    e.showdownBJ(st.prob, iters, (uint64_t)a.integer("seed", 1), threadArg(a), sb);
+    printf("%s bomb pot, flop %s, %s\n", gameName(e.spec.game), cardsStr(e.spec.flop, 3).c_str(), e.spec.tree.describe().c_str());
+    printf("%llu deals played with every seat on the solved strategy (%.1fs)\n\n", (unsigned long long)sb.deals, nowSec() - t0);
+    static const char* LINE[2] = {"nobody bet", "bets went in"};
+    printf("How the hand ends:\n");
+    for (int line = 0; line < 2; line++)
+        for (int m = n; m >= 2; m--)
+            if (sb.reached[line][m] > 0) printf("  %-13s %d at showdown   %5.1f%%\n", LINE[line], m, 100 * sb.reached[line][m] / (double)sb.deals);
+    printf("  everyone but one folds        %5.1f%%\n\n", 100 * (sb.reached[0][1] + sb.reached[1][1]) / (double)sb.deals);
+    printf("Two-card blackjack hands, share of players holding each kind:\n  %-26s", "");
+    for (int c = 0; c < 4; c++) printf(" %15s", Engine::bjClassName(c) + 3);
+    static const char* WHO[3] = {"at showdown, nobody bet", "at showdown, bets went in", "every hand dealt"};
+    for (int row : {2, 0, 1}) {
+        double tot = 0;
+        for (int c = 0; c < 4; c++) tot += sb.startClass[row][c];
+        if (tot <= 0) continue;
+        printf("\n  %-26s", WHO[row]);
+        for (int c = 0; c < 4; c++) printf(" %14.1f%%", 100 * sb.startClass[row][c] / tot);
+    }
+    printf("\n\nThe hit/stand chart at these showdowns.  Each situation's value of hitting and of standing is measured\n"
+           "with the other players on the chart; a situation counts as decided when the two differ by more than\n"
+           "%.0f standard errors and it came up at least %.0f times.\n", sigmas, minDeals);
+    std::string tsv;
+    int disagreements = 0;
+    double lossSum = 0, playerShowdowns = 0;
+    for (int line = 0; line < 2; line++)
+        for (int m = n; m >= 2; m--) {
+            BJActionValues& v = sb.values[line][m];
+            if (v.deals == 0) continue;
+            BJActionAudit au = bjAudit(v, sigmas, minDeals);
+            printf("\n  %s, %d at showdown (%llu showdowns): %d situations decided, chart plays the better action in %d, the worse in %d; %d too close to call\n",
+                   LINE[line], m, (unsigned long long)v.deals, au.decided, au.agree, au.disagree, au.tooClose);
+            printf("%s", au.detail.c_str());
+            printf("    given up by the chart in decided situations, %% of the blackjack half per showdown by hit/stand position:");
+            for (int s = 0; s < m; s++) {
+                printf(" %.3f", 100 * au.lossPerDeal[s]);
+                lossSum += au.lossPerDeal[s] * (double)v.deals;
+            }
+            printf("\n");
+            playerShowdowns += (double)m * (double)v.deals;
+            disagreements += au.disagree;
+            std::string t = bjActionTsv(v);
+            size_t pos = 0;
+            bool header = true;
+            while (pos < t.size()) {
+                const size_t eol = t.find('\n', pos);
+                const std::string row = t.substr(pos, eol - pos);
+                if (header) { if (tsv.empty()) tsv = "line\t" + row + "\n"; }
+                else tsv += std::string(line ? "bet" : "checked") + "\t" + row + "\n";
+                header = false;
+                pos = eol + 1;
+            }
+        }
+    if (playerShowdowns > 0)
+        printf("\nAll showdowns together: a player following the chart gives up %.3f%% of the blackjack half per showdown in decided\n"
+               "situations; the chart plays the worse action in %d of them.\n", 100 * lossSum / playerShowdowns, disagreements);
+    printf("The other players stay on the chart in this measurement, so it shows where the chart is a poor reply to the hands\n"
+           "that really reach showdown, not what a re-solved hit/stand strategy would be.\n");
+    if (a.has("tsv")) {
+        std::ofstream f(a.str("tsv"));
+        if (!f) { printf("cannot write %s\n", a.str("tsv").c_str()); return 1; }
+        f << tsv;
+        printf("wrote %s\n", a.str("tsv").c_str());
+    }
+    return a.has("strict") && disagreements ? 2 : 0;
+}
+
 // Rewrites a solve file in the packed format and proves the strategy did not change.
 int cmdRepack(const Args& a) {
     const std::string in = a.str("solve", ""), out = a.str("out", "");
