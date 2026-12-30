@@ -23,6 +23,7 @@ make test       # runs the built-in checks, about 35 seconds on 2 cores
 ```
 ./sgs advise --flop Ts9s2d --hand AsKsQdJd --path x/x          # what do I do here?
 ./sgs advise --bj --players 4 --seat 2 --pat 1 --total 16     # hit or stand?
+./sgs advise --bj --players 3 --seat 1 --hand 2s3d7s9d --board 2h3h4h5c3c   # hit or stand with these exact cards?
 ./sgs equity --game plo4 --hands AsKsQdJd,random,random --board Th9h2c
 ./sgs bj-chart --players 4
 ./sgs query --solve out/plo4_3way.bin
@@ -32,7 +33,9 @@ make test       # runs the built-in checks, about 35 seconds on 2 cores
 The repo ships with a trained hit/stand strategy (`data/bj_policy.bin`) and three solved hands on
 T♥ 9♥ 2♣ (`out/*.bin`), so every command above works straight after `make`.
 
-To open the viewer: `cd web && python3 -m http.server`, then visit http://localhost:8000.
+To open the viewer: `cd web && python3 -m http.server`, then visit http://localhost:8000. Its Library tab lists every
+library entry with its deal count and accuracy; `python3 tools/build_web.py --library` refreshes that list after
+the library changes (CI fails if it is out of step with the manifest).
 
 ## The blackjack split game, as implemented
 

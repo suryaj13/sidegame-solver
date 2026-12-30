@@ -52,6 +52,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 <nav class="tabs" aria-label="Charts">
   <a class="tab" href="#hit-stand" id="tab-hit-stand">Hit or stand</a>
   <a class="tab" href="#bomb-pot" id="tab-bomb-pot">Bomb pot betting</a>
+  <a class="tab" href="#library" id="tab-library">Library</a>
 </nav>
 
 <style>
@@ -148,6 +149,30 @@ td.c.r{background:transparent;color:var(--muted);font-weight:600}
   <div class="keys" id="bp-keys"></div>
   <p class="callout" id="bp-check"></p>
   <p class="muted">Hand groups rank your four cards against everything the other players can hold on this board. "Made" hands are strong right now; "draw" hands get there on later cards. "Seen" is how much of the acting player's range each group makes up at this point of the hand.</p>
+</section>
+
+<style>
+.lib{display:flex;flex-direction:column;border-top:1.5px solid var(--line)}
+.lib-row{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr) 9.5em;gap:4px 20px;padding:12px 4px;border-bottom:1.5px solid var(--line);align-items:start}
+.lib-row h3{font:600 16px/1.35 var(--body);text-transform:none;letter-spacing:0;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.lib-row .lib-id{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.lib-row p{font-size:15px}
+.lib-row .lib-built{font-size:13px;color:var(--muted);text-align:right}
+.lib-empty{padding:20px 4px;color:var(--muted)}
+@media (max-width:720px){
+  .lib-row{grid-template-columns:minmax(0,1fr)}
+  .lib-row .lib-built{text-align:left}
+}
+</style>
+<section class="view" id="view-library" hidden>
+  <h2>Reference library</h2>
+  <p>Answers worked out ahead of time. <code>sgs advise</code> looks here first and only solves live when nothing here fits. Every entry records how it was built and how accurate it is.</p>
+  <div class="controls">
+    <div class="ctl"><span id="lbl-lib-group">Show</span><div class="seg" id="seg-lib-group" role="group" aria-labelledby="lbl-lib-group"></div></div>
+    <div class="ctl"><span id="lbl-lib-players">Players</span><div class="seg" id="seg-lib-players" role="group" aria-labelledby="lbl-lib-players"></div></div>
+  </div>
+  <p class="callout" id="lib-summary">Loading the library list.</p>
+  <div class="lib" id="lib-rows"></div>
 </section>
 
 </div>
@@ -353,10 +378,43 @@ function renderSolve() {
   $('bp-keys').replaceChildren(...[...kinds].map(([name, kind]) => el('span', {}, el('i', { class: 'k-' + kind }), name)));
 }
 
+/* ---------- library ---------- */
+let lib = null;
+const libState = { group: 'all', players: 0 };
+const LIB_GROUPS = [['all', 'Everything'], ['solves', 'Betting solves'], ['bj', 'Hit or stand tables'], ['hands', 'Starting hands']];
+const GAME_NAMES = { plo4: 'PLO4', plojack: 'PLO + blackjack', holdem: "Hold'em", pineapple: 'Pineapple' };
+async function loadLibrary() {
+  const records = await (await fetch('data/library.json')).json();
+  lib = { meta: records[0], entries: records.slice(1) };
+  renderLibrary();
+}
+function renderLibrary() {
+  segment($('seg-lib-group'), LIB_GROUPS, libState.group, (g) => { libState.group = g; renderLibrary(); });
+  const sizes = [...new Set(lib.entries.map((e) => e.players).filter(Boolean))].sort((a, b) => a - b);
+  segment($('seg-lib-players'), [[0, 'Any'], ...sizes.map((n) => [n, String(n)])], libState.players, (n) => { libState.players = n; renderLibrary(); });
+  const shown = lib.entries.filter((e) => (libState.group === 'all' || e.group === libState.group) && (!libState.players || e.players === libState.players));
+  $('lib-summary').textContent = `${lib.meta.entries} entries, ${(lib.meta.bytes / 1e6).toFixed(1)} MB, built for rules version ${lib.meta.rules}; newest entry ${lib.meta.newest}.` +
+    (shown.length === lib.meta.entries ? '' : ` Showing ${shown.length}.`);
+  if (!shown.length) {
+    $('lib-rows').replaceChildren(el('p', { class: 'lib-empty', text: 'Nothing in the library matches this choice. Try "Everything" or another table size.' }));
+    return;
+  }
+  $('lib-rows').replaceChildren(...shown.map((e) => {
+    const title = e.flop
+      ? el('h3', {}, `${GAME_NAMES[e.game] || e.game}, ${e.players} players`, el('span', { class: 'flop' }, ...e.flop.match(/../g).map(cardNode)))
+      : el('h3', { text: e.what });
+    const deals = e.deals ? `${(e.deals / 1e6).toLocaleString('en-US')} million deals${e.group === 'bj' && e.id.includes('showdown') ? ' per solve' : ''}. ` : '';
+    return el('div', { class: 'lib-row' },
+      el('div', {}, title, el('div', { class: 'lib-id', text: e.id })),
+      el('p', { text: deals + e.accuracy }),
+      el('div', { class: 'lib-built', text: `${e.date} · ${e.bytes >= 1048576 ? (e.bytes / 1048576).toFixed(1) + ' MB' : Math.ceil(e.bytes / 1024) + ' KB'}` }));
+  }));
+}
+
 /* ---------- views ---------- */
 function showView() {
-  const view = location.hash === '#bomb-pot' ? 'bomb-pot' : 'hit-stand';
-  for (const v of ['hit-stand', 'bomb-pot']) {
+  const view = location.hash === '#bomb-pot' ? 'bomb-pot' : location.hash === '#library' ? 'library' : 'hit-stand';
+  for (const v of ['hit-stand', 'bomb-pot', 'library']) {
     $('view-' + v).hidden = v !== view;
     if (v === view) $('tab-' + v).setAttribute('aria-current', 'page'); else $('tab-' + v).removeAttribute('aria-current');
   }
@@ -364,6 +422,7 @@ function showView() {
 addEventListener('hashchange', showView);
 showView();
 loadBJ().catch(() => { $('bj-share').textContent = 'The chart data did not load. If you opened this file directly, serve the folder instead: python3 -m http.server'; });
+loadLibrary().catch(() => { $('lib-summary').textContent = 'The library list did not load. Run python3 tools/build_web.py --library, and if you opened this file directly, serve the folder instead: python3 -m http.server'; });
 loadSolves().catch(() => { $('bp-title').textContent = 'The solved hands did not load'; $('bp-sub').textContent = 'If you opened this file directly, serve the folder instead: python3 -m http.server'; });
 </script>
 </body>
