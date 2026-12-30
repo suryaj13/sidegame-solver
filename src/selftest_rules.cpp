@@ -867,6 +867,21 @@ static void testCardsValues(const BJPolicy& pol) {
             }
     }
     RCHECK(compared >= 30, "too few situations compared (%d)", compared);
+    // The closing line of `sgs advise --bj`: every combination of the two answers.
+    auto verdict = [](bool measured, double gap) { BJVerdict v; v.measured = measured; v.gap = gap; v.se = 0.004; return v; };
+    const BJVerdict none = verdict(false, 0), hitV = verdict(true, 0.03), standV = verdict(true, -0.03), closeV = verdict(true, 0.005);
+    auto starts = [](const std::string& line, const char* want) { return line.compare(0, strlen(want), want) == 0; };
+    RCHECK(bjBottomLine(none, hitV, 0.01).empty(), "no closing line unless the cards were measured");
+    RCHECK(starts(bjBottomLine(hitV, none, 0.01), "=> HIT") && starts(bjBottomLine(standV, none, 0.01), "=> STAND"), "cards alone decide");
+    RCHECK(starts(bjBottomLine(closeV, none, 0.01), "=> TOO CLOSE"), "a gap inside two standard errors is too close to call");
+    RCHECK(starts(bjBottomLine(hitV, hitV, 0.01), "=> HIT") && starts(bjBottomLine(standV, standV, 0.01), "=> STAND"), "two answers that agree");
+    RCHECK(starts(bjBottomLine(hitV, standV, 0.01), "=> NO CLEAR PLAY") && starts(bjBottomLine(standV, hitV, 0.01), "=> NO CLEAR PLAY"),
+           "two decided answers that point opposite ways must not be turned into one");
+    RCHECK(starts(bjBottomLine(hitV, closeV, 0.01), "=> HIT") && starts(bjBottomLine(closeV, standV, 0.01), "=> STAND"), "the decided answer wins over the undecided one");
+    RCHECK(starts(bjBottomLine(closeV, closeV, 0.01), "=> TOO CLOSE"), "neither decides");
+    // +3% for the cards, -3% for the showdown, table +1%: both corrections applied come to -1%.
+    RCHECK(bjBottomLine(hitV, standV, 0.01).find("gives -1.0% for hitting") != std::string::npos, "the rough guide is cards + showdown - table:\n%s",
+           bjBottomLine(hitV, standV, 0.01).c_str());
     // The study built on it (`sgs bj-ev --cards-study`): its bookkeeping, and the same answer on any thread count.
     BJCardsStudy s1, s2;
     bjCardsStudy(pol, 3, 12, 4000, 3.0, 5, 1, s1);

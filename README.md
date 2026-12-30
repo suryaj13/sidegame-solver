@@ -359,8 +359,10 @@ With the nine cards you can see taken out of the deck:
   STAND.  Hitting wins 15.6% of the half, standing 19.1%: -3.5% for hitting (+/- 0.2).
   30 of the 43 cards you cannot see bust you (69.8%); going by your two blackjack cards alone it would be 30 of 50 (60.0%).
   This is the opposite of the answer above.  Follow this one: it is the same measurement, but it knows which cards are gone.
-  source: measured live just now in 0.2s: 400000 deals that matched what you saw, of 400000 dealt
+  source: measured live just now in 0.1s: 400000 deals that matched what you saw, of 400000 dealt
   Assumes everyone else plays the solved chart and holds random hands from the cards you cannot see.
+
+=> STAND  (the answer for your cards)
 ```
 
 Every small card you can see is one that can no longer save a 16. (For the K-7 example above, which the table
@@ -387,11 +389,18 @@ With the eleven cards you can see taken out of the deck:
   HIT.  Taking another card wins 17.4% of the half, standing 10.2%: +7.2% for hitting (+/- 0.1).
   27 of the 41 cards you cannot see bust you (65.9%); going by your four blackjack cards alone it would be 32 of 48 (66.7%).
   Same play as the answer above.
-  source: measured live just now in 0.3s: 400000 deals that matched what you saw, of 400000 dealt
+  source: measured live just now in 0.2s: 400000 deals that matched what you saw, of 400000 dealt
   Assumes everyone else plays the solved chart and holds random hands from the cards you cannot see.
+
+=> HIT  (the answer for your cards)
 ```
 
 A bust hand is told to say "stand", as the house rule has it.
+
+The last line (`=>`) is the play. With `--table` and `--pot` as well there are two corrections to the table
+answer, one for your cards and one for the hands that reach that kind of showdown. They have not been measured
+together, so when they point opposite ways the last line says NO CLEAR PLAY, shows both, and adds what the two
+corrections come to when both are applied to the table answer, as a rough guide.
 
 `python3 tools/verify_library.py --only-cards` repeats five such spots (2 to 6 players, first and later seats) in
 its independent Python implementation: largest difference 1.58 standard errors with 60,000 deals each (seed 2026).

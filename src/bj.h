@@ -12,6 +12,7 @@
 #include "eval.h"
 #include <vector>
 #include <string>
+#include <cmath>
 
 namespace sg {
 
@@ -179,6 +180,22 @@ struct BJCardsValues {
 bool bjValuesForCards(const BJPolicy& pol, int n, int seat, int pat, int one, const Card* hand4, const Card* board5,
                       uint64_t wanted, uint64_t maxTries, uint64_t seed, int threads, BJCardsValues& out,
                       const Card* took = nullptr, int ntook = 0);
+// One measured answer to "hit or stand": the gap (hitting minus standing, share of the half) and its
+// standard error.  Decided means at least two standard errors from zero, the rule `sgs advise` prints by.
+struct BJVerdict {
+    bool measured = false;
+    double gap = 0, se = 0;
+    bool decided() const { return measured && std::fabs(gap) >= 2 * se; }
+    bool hit() const { return gap > 0; }
+};
+// The closing line of `sgs advise --bj` when the player's cards were measured.  `cards` is the answer
+// for the exact cards, `showdown` the answer from the showdown tables (not measured when not asked
+// for).  The two correct the table answer for different things and have not been measured together,
+// so when they point opposite ways the line says so instead of picking one, and adds what the two
+// corrections come to when both are applied to the table answer's gap (`tableGap`), labelled as the
+// rough guide it is.  Empty when `cards` was not measured.
+std::string bjBottomLine(const BJVerdict& cards, const BJVerdict& showdown, double tableGap);
+
 // How much seeing your cards is worth over the chart.  Random deals are played on the chart; for
 // every player with a decision the values for their exact cards are measured twice from different
 // deals.  The first measurement picks the play (the better action if the gap is at least `sigmas`
