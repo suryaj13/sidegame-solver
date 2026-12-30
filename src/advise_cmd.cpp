@@ -614,7 +614,8 @@ int cmdAdvise(const Args& args) {
                "                (--board Th9h2c5d3h works in place of --flop / --turn / --river)\n"
                "                           [--path x/b50] [--turn 5d] [--river 3h] [--stack 20] [--bets 50,100]\n"
                "  hit or stand: sgs advise --bj --players 4 --seat 2 --pat 1 --total 16 [--soft] [--one 0]\n"
-               "                sgs advise --bj --players 4 --seat 2 --pat 1 --hand 5s6d9hKc --board 6h7c8s9dQs\n"
+               "                sgs advise --bj --players 4 --seat 2 --pat 1 --hand 5s6d9hKc --board 6h7c8s9dQs   (uses the cards you can see)\n"
+               "                sgs advise --bj --players 4 --seat 2 --pat 1 --hand 5s6d9hKc --board 6h7c8s9dQs --took 4c   (after taking the 4c)\n"
                "                sgs advise --bj --players 4 --seat 2 --pat 1 --drawn 1 --total 15   (after taking a card)\n"
                "  starting hand: sgs advise --hand AhKhTsTd [--game plojack] [--players 4]\n\n"
                "Looks in the reference library first (library/), computes live otherwise, and says which it did.\n");

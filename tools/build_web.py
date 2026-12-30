@@ -3,8 +3,10 @@
 
     python3 tools/build_web.py
 
-Reads   out/bj_charts.json, out/bj_check.log, out/<solve>.json, out/<solve>.check.log
+Reads   out/bj_charts.json, out/bj_check.log, out/<solve>.json, out/<solve>.check.log, library/manifest.json
 Writes  web/data/*.json  (one JSON array per file, one record per line)
+
+    python3 tools/build_web.py --library     # only web/data/library.json, after the library changed
 """
 import json, os, re, sys
 
@@ -57,8 +59,54 @@ def parse_solve_check(path):
     return {"ev": [float(x) for x in ev.group(1).split()], "gain": float(gain.group(1)), "gainPct": float(gain.group(2))}
 
 
+def accuracy_line(e):
+    """One sentence on how good a library entry is, from the accuracy figures in its manifest record."""
+    a, kind = e.get("accuracy") or {}, e["kind"]
+    try:
+        if kind == "solve":
+            return "The most a seat gains by deviating is %.3f antes per hand (%s%% of the starting pot)." % (
+                a["max_gain_antes"], a["max_gain_pct_of_starting_pot"])
+        if kind in ("bj-ev", "bj-ev-hit"):
+            return "The chart plays the better action in %d of %d decided situations; %d more are too close to call." % (
+                a["chart_agrees"], a["situations_decided_at_3se"], a["too_close_to_call"])
+        if kind == "bj-ev-showdown":
+            return "The chart plays the worse action in %d of %d decided situations." % (
+                a["chart_plays_the_worse_action_in"], a["situations_decided_at_4se_with_400_showdowns"])
+        if kind == "hand-rank":
+            return "%d distinct hands, each within %.1f%% of the pot (one standard error)." % (a["hands"], 100 * a["largest_se"])
+    except (KeyError, TypeError):
+        pass
+    return "No accuracy figures recorded."
+
+
+def library_records(manifest):
+    """The viewer's records for a parsed library manifest: a summary first, then one per entry."""
+    group = {"solve": "solves", "hand-rank": "hands", "bj-ev": "bj", "bj-ev-hit": "bj", "bj-ev-showdown": "bj"}
+    recs = []
+    for e in manifest["entries"]:
+        p = e.get("params") or {}
+        recs.append({"id": e["id"], "group": group.get(e["kind"], "other"), "what": e["what"], "game": p.get("game", ""),
+                     "flop": p.get("flop", "") if e["kind"] == "solve" else "", "players": p.get("players", 0),
+                     "deals": p.get("deals") or p.get("deals_per_solve") or 0, "bytes": e["bytes"], "date": e["date"],
+                     "commit": e["code_commit"], "accuracy": accuracy_line(e)})
+    head = {"meta": 1, "entries": len(recs), "bytes": sum(r["bytes"] for r in recs), "rules": manifest["rules_version"],
+            "newest": max([r["date"] for r in recs] or [""])}
+    return [head] + recs
+
+
+def write_library():
+    path = os.path.join(ROOT, "library", "manifest.json")
+    if not os.path.exists(path):
+        print("skipping the library page (no library/manifest.json)")
+        return
+    write_array(os.path.join(DATA, "library.json"), library_records(json.load(open(path))))
+
+
 def main():
     os.makedirs(DATA, exist_ok=True)
+    write_library()
+    if "--library" in sys.argv[1:]:
+        return
     charts = json.load(open(os.path.join(OUT, "bj_charts.json")))
     shares, gains = parse_bj_check(os.path.join(OUT, "bj_check.log"))
     records = [{"meta": 1, "shares": shares, "gains": gains}]

@@ -69,4 +69,4 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] After-a-card values in the library (`bj-ev-hit-2p` to `bj-ev-hit-6p`)
 - [x] Nearest-texture answer when the exact flop is not in the library (with a clear label): the two nearest stored solves are played on the flop and checked against the live solve; one that is not measurably worse answers
   - not done: the texture distance is a shortlist, not a prediction (Q♠8♦3♣ is "near" K♠8♦3♣ and the stand-in is poor); more stored flops per shape would make stand-ins win more often
-- [ ] Web viewer reads the library manifest
+- [x] Web viewer lists the library: a Library tab fed by `web/data/library.json`, which `tools/build_web.py --library` writes from the manifest (CI checks the two agree)
