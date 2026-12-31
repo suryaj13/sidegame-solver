@@ -3493,15 +3493,15 @@
     "reproducible": true
    },
    "accuracy": {
-    "max_gain_antes": 0.0,
-    "max_gain_pct_of_starting_pot": 0.0,
+    "max_gain_antes": 0.004,
+    "max_gain_pct_of_starting_pot": 0.1,
     "ev_by_seat_antes": [
      "-0.072",
      "-0.032",
      "+0.048",
      "+0.057"
     ],
-    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "check": "best-response check starting from the solved strategy, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
     "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
     "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
    },
@@ -3509,7 +3509,8 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-31",
-   "code_commit": "3f70502"
+   "code_commit": "3f70502",
+   "rechecked": "2026-12-31 at 8f41d67; the check recorded at build time (best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads) gave max_gain_antes 0.0"
   },
   {
    "id": "plo4-4p-Ks8d3c",
@@ -3542,13 +3543,14 @@
      "+0.020",
      "+0.152"
     ],
-    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "check": "best-response check starting from the solved strategy, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
     "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
     "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
    },
    "depends": {},
    "date": "2026-12-31",
-   "code_commit": "3f70502"
+   "code_commit": "3f70502",
+   "rechecked": "2026-12-31 at 8f41d67; the check recorded at build time (best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads) gave max_gain_antes 0.027"
   },
   {
    "id": "plojack-4p-Ks8d3c",
@@ -3573,15 +3575,15 @@
     "reproducible": true
    },
    "accuracy": {
-    "max_gain_antes": 0.0,
-    "max_gain_pct_of_starting_pot": 0.0,
+    "max_gain_antes": 0.002,
+    "max_gain_pct_of_starting_pot": 0.1,
     "ev_by_seat_antes": [
      "-0.090",
      "-0.044",
      "+0.035",
      "+0.098"
     ],
-    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "check": "best-response check starting from the solved strategy, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
     "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
     "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
    },
@@ -3589,7 +3591,8 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-31",
-   "code_commit": "3f70502"
+   "code_commit": "3f70502",
+   "rechecked": "2026-12-31 at 8f41d67; the check recorded at build time (best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads) gave max_gain_antes 0.0"
   },
   {
    "id": "plo4-4p-As7d4d",
@@ -3614,21 +3617,22 @@
     "reproducible": true
    },
    "accuracy": {
-    "max_gain_antes": 0.012,
-    "max_gain_pct_of_starting_pot": 0.3,
+    "max_gain_antes": 0.015,
+    "max_gain_pct_of_starting_pot": 0.4,
     "ev_by_seat_antes": [
      "-0.117",
      "-0.067",
      "+0.021",
      "+0.164"
     ],
-    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "check": "best-response check starting from the solved strategy, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
     "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
     "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
    },
    "depends": {},
    "date": "2026-12-31",
-   "code_commit": "3f70502"
+   "code_commit": "3f70502",
+   "rechecked": "2026-12-31 at 8f41d67; the check recorded at build time (best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads) gave max_gain_antes 0.012"
   },
   {
    "id": "plojack-4p-As7d4d",
@@ -3653,15 +3657,15 @@
     "reproducible": true
    },
    "accuracy": {
-    "max_gain_antes": 0.001,
-    "max_gain_pct_of_starting_pot": 0.0,
+    "max_gain_antes": 0.003,
+    "max_gain_pct_of_starting_pot": 0.1,
     "ev_by_seat_antes": [
      "-0.080",
      "-0.025",
      "+0.041",
      "+0.064"
     ],
-    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "check": "best-response check starting from the solved strategy, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
     "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
     "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
    },
@@ -3669,7 +3673,8 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-31",
-   "code_commit": "3f70502"
+   "code_commit": "3f70502",
+   "rechecked": "2026-12-31 at 8f41d67; the check recorded at build time (best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads) gave max_gain_antes 0.001"
   },
   {
    "id": "plo4-4p-9s8d6c",
@@ -3694,7 +3699,7 @@
     "reproducible": true
    },
    "accuracy": {
-    "max_gain_antes": 0.011,
+    "max_gain_antes": 0.012,
     "max_gain_pct_of_starting_pot": 0.3,
     "ev_by_seat_antes": [
      "-0.116",
@@ -3702,13 +3707,14 @@
      "+0.019",
      "+0.147"
     ],
-    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "check": "best-response check starting from the solved strategy, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
     "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
     "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
    },
    "depends": {},
    "date": "2026-12-31",
-   "code_commit": "3f70502"
+   "code_commit": "3f70502",
+   "rechecked": "2026-12-31 at 8f41d67; the check recorded at build time (best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads) gave max_gain_antes 0.011"
   },
   {
    "id": "plojack-4p-9s8d6c",
@@ -3733,7 +3739,7 @@
     "reproducible": true
    },
    "accuracy": {
-    "max_gain_antes": 0.0,
+    "max_gain_antes": 0.001,
     "max_gain_pct_of_starting_pot": 0.0,
     "ev_by_seat_antes": [
      "-0.093",
@@ -3741,7 +3747,7 @@
      "+0.050",
      "+0.072"
     ],
-    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "check": "best-response check starting from the solved strategy, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
     "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
     "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
    },
@@ -3749,7 +3755,8 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-31",
-   "code_commit": "3f70502"
+   "code_commit": "3f70502",
+   "rechecked": "2026-12-31 at 8f41d67; the check recorded at build time (best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads) gave max_gain_antes 0.0"
   },
   {
    "id": "plo4-4p-Qh7h7c",
@@ -3774,21 +3781,22 @@
     "reproducible": true
    },
    "accuracy": {
-    "max_gain_antes": 0.01,
-    "max_gain_pct_of_starting_pot": 0.2,
+    "max_gain_antes": 0.012,
+    "max_gain_pct_of_starting_pot": 0.3,
     "ev_by_seat_antes": [
      "-0.085",
      "-0.044",
      "+0.019",
      "+0.111"
     ],
-    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "check": "best-response check starting from the solved strategy, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
     "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
     "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
    },
    "depends": {},
    "date": "2026-12-31",
-   "code_commit": "3f70502"
+   "code_commit": "3f70502",
+   "rechecked": "2026-12-31 at 8f41d67; the check recorded at build time (best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads) gave max_gain_antes 0.01"
   },
   {
    "id": "plojack-4p-Qh7h7c",
@@ -3813,7 +3821,7 @@
     "reproducible": true
    },
    "accuracy": {
-    "max_gain_antes": 0.003,
+    "max_gain_antes": 0.005,
     "max_gain_pct_of_starting_pot": 0.1,
     "ev_by_seat_antes": [
      "-0.092",
@@ -3821,7 +3829,7 @@
      "+0.037",
      "+0.089"
     ],
-    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "check": "best-response check starting from the solved strategy, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
     "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
     "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
    },
@@ -3829,7 +3837,8 @@
     "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
    },
    "date": "2026-12-31",
-   "code_commit": "3f70502"
+   "code_commit": "3f70502",
+   "rechecked": "2026-12-31 at 8f41d67; the check recorded at build time (best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads) gave max_gain_antes 0.003"
   },
   {
    "id": "plo4-4p-Jh8h4h",
@@ -3862,13 +3871,56 @@
      "+0.018",
      "+0.110"
     ],
-    "check": "best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "check": "best-response check starting from the solved strategy, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
     "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
     "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
    },
    "depends": {},
    "date": "2026-12-31",
-   "code_commit": "3f70502"
+   "code_commit": "3f70502",
+   "rechecked": "2026-12-31 at 8f41d67; the check recorded at build time (best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads) gave max_gain_antes 0.019"
+  },
+  {
+   "id": "plojack-4p-Jh8h4h",
+   "kind": "solve",
+   "what": "Bomb pot betting strategy, plojack, 4 players, flop Jh8h4h (monotone)",
+   "file": "solves/plojack-4p-Jh8h4h.bin",
+   "bytes": 937750,
+   "hash": "fnv1a64:1762d08dabfad2af",
+   "rules_version": "house-1",
+   "algo_version": "mccfr-buckets-1",
+   "generated_by": "./sgs solve --game plojack --flop Jh8h4h --players 4 --bets 50,100 --iters 60000000 --seed 1 --threads 1 --out library/solves/plojack-4p-Jh8h4h.bin",
+   "params": {
+    "game": "plojack",
+    "flop": "Jh8h4h",
+    "players": 4,
+    "stack": 20,
+    "bets": "50,100",
+    "raises": 1,
+    "deals": 60000000,
+    "seed": 1,
+    "threads": 1,
+    "reproducible": true
+   },
+   "accuracy": {
+    "max_gain_antes": 0.006,
+    "max_gain_pct_of_starting_pot": 0.2,
+    "ev_by_seat_antes": [
+     "-0.091",
+     "-0.037",
+     "+0.034",
+     "+0.094"
+    ],
+    "check": "best-response check starting from the solved strategy, 20000000 deals per seat, 4000000 simulated deals, 2 threads",
+    "meaning": "max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside the solver's bucketed game; it is a lower bound on true exploitability",
+    "abstraction": "24 hand groups on flop and turn; 15 on the river (x4 blackjack classes in plojack)"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2"
+   },
+   "date": "2026-12-31",
+   "code_commit": "3f70502",
+   "rechecked": "2026-12-31 at 8f41d67; the check recorded at build time (best-response check, 20000000 deals per seat, 4000000 simulated deals, 2 threads) gave max_gain_antes 0.004"
   },
   {
    "id": "bj-check-2p",
@@ -4082,6 +4134,48 @@
    },
    "date": "2026-12-30",
    "code_commit": "936c29b"
+  },
+  {
+   "id": "bj-showdown-4p",
+   "kind": "bj-ev-showdown",
+   "what": "Measured value of hitting vs standing at the showdowns the solved betting strategies reach, 4 players dealt in, by whether anyone bet and how many players are left",
+   "file": "bj_showdown_4p.tsv",
+   "bytes": 87370,
+   "hash": "fnv1a64:79f172202d4a6926",
+   "rules_version": "house-1",
+   "algo_version": "bj-showdown-1",
+   "generated_by": "./sgs bj-ev --solve library/solves/plojack-4p-Th9h2c.bin,library/solves/plojack-4p-Ks8d3c.bin,library/solves/plojack-4p-As7d4d.bin,library/solves/plojack-4p-9s8d6c.bin,library/solves/plojack-4p-Qh7h7c.bin,library/solves/plojack-4p-Jh8h4h.bin --iters 20000000 --seed 1 --threads 2 --tsv library/bj_showdown_4p.tsv",
+   "params": {
+    "players": 4,
+    "solves": 6,
+    "flops": "Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h",
+    "deals_per_solve": 20000000,
+    "seed": 1,
+    "threads": 2,
+    "policy": "data/bj_policy.bin"
+   },
+   "accuracy": {
+    "situations_decided_at_4se_with_400_showdowns": 942,
+    "chart_plays_the_worse_action_in": 5,
+    "chart_gives_up_pct_of_half_per_showdown": 0.0291,
+    "pct_holding_20_or_21_dealt": 9.6,
+    "pct_holding_20_or_21_showdown_nobody_bet": 3.4,
+    "pct_holding_20_or_21_showdown_bets_went_in": 16.1,
+    "largest_gap_se_in_situations_with_10000_showdowns": 0.00567,
+    "unit": "share of the blackjack half",
+    "meaning": "the other players stay on the hit/stand chart; showdown hands are the ones the solver's own betting strategy brings there, which is not how every table plays"
+   },
+   "depends": {
+    "../data/bj_policy.bin": "fnv1a64:766f8a9944a17ba2",
+    "solves/plojack-4p-Th9h2c.bin": "fnv1a64:060a1212f253fe83",
+    "solves/plojack-4p-Ks8d3c.bin": "fnv1a64:a2b4c3ce990e5e52",
+    "solves/plojack-4p-As7d4d.bin": "fnv1a64:50b329f4563634be",
+    "solves/plojack-4p-9s8d6c.bin": "fnv1a64:0d210f1380137865",
+    "solves/plojack-4p-Qh7h7c.bin": "fnv1a64:02becebf812e0eb5",
+    "solves/plojack-4p-Jh8h4h.bin": "fnv1a64:1762d08dabfad2af"
+   },
+   "date": "2026-12-31",
+   "code_commit": "8f41d67"
   },
   {
    "id": "bj-showdown-5p",

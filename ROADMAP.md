@@ -52,16 +52,17 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
   - done: six-handed, both games, six more flops (A♠K♦6♣, K♥Q♥5♣, 7♠5♦2♣, Q♠J♦T♣, 6♥5♥4♣, 8♠8♦3♣), 2026-12-30
   - done: three-handed, both games, the same six more flops (2026-12-30), and `bj-showdown-3p` rebuilt over all twelve three-handed split-game solves
   - done: five-handed, both games, the same six more flops (2026-12-30), and `bj-showdown-5p` rebuilt over all twelve five-handed split-game solves. Everything planned in `tools/build_library.py` is built. Note for the next addition: `--only=-5p-` does not match `bj-showdown-5p`, so the showdown table needs its own `--only bj-showdown-5p` run
-  - not done: more flops per texture (1,755 distinct flops exist; one three-handed PLO4 solve took 115 s on one core, before its check; a six-handed one took 327 s while the machine was also running checks), four-handed beyond the one flop, five- and six-handed with two bet sizes, seven players and up (the solver stops at six)
-  - four-handed and up: a four-handed solve takes 60M deals; not started
+  - not done: more flops per texture (1,755 distinct flops exist; one three-handed PLO4 solve took 115 s on one core, before its check; a six-handed one took 327 s while the machine was also running checks), four-handed on the second six flops, five- and six-handed with two bet sizes, seven players and up (the solver stops at six)
+  - done: four-handed, both games, the first six flops, 60M deals each (2026-12-31), with `bj-showdown-4p` over the six split-game solves. About 10 minutes a solve on one core plus 4 to 5 for its check; the pair of games on one flop adds about 1.5 MB
+  - not done four-handed: the six flops of the second set
 - [x] Smaller solve files: 8-bit probabilities and 16-bit log-scale row weights, about a third of the 32-bit size
   - also leaves out rows never seen in training (2026-12-29)
-- [x] Library size: solve files are packed with a built-in range coder (2026-12-30). `library/` went from 45.0 MB to 12.7 MB with every strategy unchanged; a six-handed flop now adds about 0.9 MB for the two games instead of 4.8 MB. With the twelve six-handed solves added the same day it was 18.8 MB, with twelve three-handed ones 21.0 MB, and with twelve five-handed ones 23.1 MB (largest file 0.68 MB)
+- [x] Library size: solve files are packed with a built-in range coder (2026-12-30). `library/` went from 45.0 MB to 12.7 MB with every strategy unchanged; a six-handed flop now adds about 0.9 MB for the two games instead of 4.8 MB. With the twelve six-handed solves added the same day it was 18.8 MB, with twelve three-handed ones 21.0 MB, and with twelve five-handed ones 23.1 MB (largest file 0.68 MB); with eleven four-handed ones 31 MB (largest file 1.1 MB), and `out/` holds 11 MB more. That is about as much as should live in git: the next batch of solves should go to release assets
   - when it grows past what git should hold again: move solves to release assets fetched by `tools/build_library.py`
 - [ ] PLO4 and pineapple equity and hand-strength tables, starting-hand rankings per game
   - done: starting-hand rankings (`sgs rank-hands`) for PLO4 and the split game, 3 and 6 players
   - not done: pineapple (waiting on the discard rule), per-flop hand-strength tables
-- [x] Hit/stand tables by players left to act for non-random showdown ranges: `bj-showdown-3p`, `-5p`, `-6p`, read by `sgs advise --bj --table N --pot checked|bet`
+- [x] Hit/stand tables by players left to act for non-random showdown ranges: `bj-showdown-3p`, `-5p`, `-6p`, read by `sgs advise --bj --table N --pot checked|bet`; `-4p` added 2026-12-31
   - these are values against opponents on the random-hands chart; tables for a re-solved chart are the open item under "Solution quality"
 
 ## Usability
