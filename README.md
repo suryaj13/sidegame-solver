@@ -11,10 +11,10 @@ What it does today:
 | Piece | What you get | Status |
 |---|---|---|
 | Equity calculator | Multiway equity for PLO4, PLO5, hold'em and pineapple, one or two boards, exact when it can enumerate | Done, tested |
-| Hit/stand solver | Full strategy for the blackjack half, 2 to 6 players, every seat | Done, passes a best-response check |
+| Hit/stand solver | Full strategy for the blackjack half, 2 to 6 players, every seat; and solved again for the showdowns the betting solves really reach, 3 to 6 players dealt in | Done, both pass a best-response check |
 | Bomb pot betting solver | Flop-to-river strategy for one flop, 2 to 6 players, PLO4 or the blackjack split game | Done for 3 and 4 players with two bet sizes, and for 5 and 6 players with one (pot); 5 and 6 with two sizes run but need very long solves |
 | Web viewer | Hit/stand charts, a click-through explorer for solved hands, and "Ask the solver": `sgs` itself in the browser, on every core | Done |
-| Reference library | Precomputed answers with a manifest; `sgs advise` looks there first and solves live otherwise | 107 entries: hit/stand values for 2 to 6 players (fresh hands, after taking a card, and at the showdowns solved strategies reach), a best-response check of the hit/stand chart per table size, 84 solves (twelve flops three-, five- and six-handed, six flops four-handed), starting-hand rankings; see below |
+| Reference library | Precomputed answers with a manifest; `sgs advise` looks there first and solves live otherwise | 119 entries: hit/stand values for 2 to 6 players (fresh hands, after taking a card, and at the showdowns solved strategies reach), hit/stand charts re-solved for those showdowns with their value tables, a best-response check of the hit/stand chart per table size, 84 solves (twelve flops three-, five- and six-handed, six flops four-handed), starting-hand rankings; see below |
 
 ## Quick start
 
@@ -187,7 +187,8 @@ simulated deals per solve (antes per hand); T♥9♥2♣ in PLO4 is the older so
   checked-down pot hold 20 or 21 against 16.1% after betting and 9.6% of all hands dealt. The chart plays the worse
   action in 5 of 942 decided situations: checked down, first to hit or stand, stand on hard 15, 16 and 17 (hitting
   costs 0.5%, 0.6% and 2.1% of the blackjack half); after betting with three left, hit hard 17 first to act
-  (+1.85%) and hit hard 19 last to act behind two pat players (+4.2%).
+  (+1.85%) and hit hard 19 last to act behind two pat players (+4.2%). These are replies to players on the random-hands
+  chart; with the charts re-solved for these showdowns (below) the first player in a checked-down pot hits 15 and 16.
 
 ## What `make test` checks
 
@@ -211,11 +212,13 @@ Each check compares the fast code with something computed a second, slower way.
 | Betting solver | Learns a heads-up pot; the best-response checker separates solved play from random play; a checked-down 3-way split-game pot pays what the equity calculator says |
 | Hit/stand order | The order starts at the button and goes round in betting order, skipping folded players: all 238 combinations of table size, players still in and variant, against a plain walk round the table. In a checked-down three-way pot the button-first and button-last variants must give the same results by hit/stand position, with the first to act doing worst |
 | Hit/stand chart check | `sgs bj-check --tsv`: a written check reads back the same; a wrong header, a missing or repeated seat, a gain that is not "best minus solved", a share above one, a short or over-long row are all refused; `advise` quotes a check only from a usable entry for the table size asked; every shipped check is complete, its manifest headline equals its file, and the chart's share by seat in it matches a fresh simulation of the shipped policy (20 shares, 1 million deals each) |
-| Showdown tables | Written tables read back the same; unknown line names, impossible seats, short rows and other kinds of table are refused; every row of the shipped tables shows the policy's own hit rate for its key, and a checked-down table only has rows for full tables |
-| Hit/stand at real showdowns | `sgs bj-ev --solve`: with everyone checking, every deal is a checked-down three-way showdown and 156 situations match hands dealt by hand in the test; with a strategy that bets the river only on 20-21, bets happen as often as 20-21 is dealt and the bettor holds 20-21 at every such showdown |
+| Showdown tables | Written tables read back the same; unknown line names, impossible seats, short rows and other kinds of table are refused; every row of the shipped tables shows the policy's own hit rate for its key, and a checked-down table only has rows for full tables; the same for the tables on re-solved charts against their policy file, fresh hands and after a card; the after-a-card table reader refuses wrong headers, line names, card counts and extra columns |
+| Hit/stand at real showdowns | `sgs bj-ev --solve`: with everyone checking, every deal is a checked-down three-way showdown and 156 situations match hands dealt by hand in the test; with a strategy that bets the river only on 20-21, bets happen as often as 20-21 is dealt and the bettor holds 20-21 at every such showdown. Asking for after-a-card decisions leaves the fresh-hand table exactly as it was, and 154 after-a-card situations match hands dealt by hand |
 | Flop texture and stand-ins | Suit pattern, pairing and straight windows of known flops (the ace plays low in A-2-3); a different suit pattern or pairing is never a stand-in; the shortlist for K♦7♠2♥ starts with the K♠8♦3♣ solve, is sorted, respects its size limit and is empty for another stack depth |
 | Best-response check | `Engine::check`, the routine behind `sgs check` and the live check in `sgs advise`, on Kuhn poker: against coin flips it reports the exact gains 3/8 and 13/24 within 0.02, against the textbook strategy less than 0.01, and with a limit it stops after the first seat |
 | Best-response check, starting point | On the two-street game with exact answers: after 40 deals a responder that starts from the checked strategy still earns within 0.03 antes of it while one that starts from nothing is more than 0.2 below; after 1M deals it finds the exact best reply to within 0.02, never exceeds it, and is never below the strategy itself; against coin flips it finds the weakness; `Engine::check` uses it by default and the from-scratch flag gives the old behaviour |
+| Hit/stand re-solved at real showdowns | On a hand-made betting strategy that bets the river only with 20 or 21: after a bet the re-solved chart hits hard 17, 18 and 19 first to act and last to act (standing can no longer win), where the random-hands chart stands; the referee finds 5 decided situations where the random-hands chart plays the worse action there and none for the re-solved charts; a re-trained player gains over 1% of the half against the random-hands chart and under 0.4% against the re-solved ones, and after only 3,000 deals stays within 0.4% of the charts when it starts from them and falls over 2% behind when it starts from nothing. One thread repeats exactly; with everyone checking only the nobody-bet chart is trained; bad input is refused without touching the tables; the policy file reads back, and a file cut short, with a byte added or a bit flipped is refused |
+| Betting engine on re-solved charts | With everyone checking and the random-hands chart on both lines the results are exactly the plain engine's; with the tell strategy the bettor earns less and both callers more; chips are conserved |
 | Stability measure | The "act differently" number on hand-built strategies: identical is 0, never-against-always is 1, groups weighted by how often they occur, unseen groups ignored |
 | Betting trainer on small games | The same trainer, simulator and best-response checker run on Kuhn poker, a two-street Leduc-style game and three-player Kuhn, where every deal can be listed. Kuhn must reach the textbook value of −1/18; the exact amount a perfect opponent could gain must be small and shrink with more deals; the checker's gain must never exceed the exact best reply and must come close to it |
 
@@ -380,14 +383,35 @@ Blackjack half, 6 players at showdown.  You act 1st, 0 of the 0 before you stood
   HIT.  Hitting wins 10.5% of the half, standing 9.8%: +0.8% for hitting (+/- 0.1).
   ...
 At showdowns the solver's own betting reaches (6 dealt in, nobody bet, 6 still in):
-  STAND.  Hitting wins 11.1% of the half, standing 11.9%: -0.8% for hitting (+/- 0.1).
-  This is the opposite of the random-hands answer above.  Players who reach this kind of showdown hold weaker blackjack
-  hands than random ones, so follow this answer when your table bets and checks roughly the way the solver does.
-  source: library entry bj-showdown-6p (12 solved flops, 20000000 deals each, built 2026-12-30 at 2630a2f)
+  HIT.  Hitting wins 11.1% of the half, standing 9.9%: +1.2% for hitting (+/- 0.1).
+  Same play as the random-hands answer above.
+  source: library entry bj-showdown-solved-6p (12 solved flops, 20000000 deals each, built 2026-12-31 at 0c7d122)
+  Assumes everyone plays the hit/stand charts re-solved for these showdowns.  A player re-trained against them gained at most
+  0.004% of the half in any position (+/- 0.010; library entry bj-showdown-policy-6p).
+  The solver checks the river with weak blackjack hands and bets strong ones more reliably than people do, so real
+  tables sit somewhere between this answer and the one above.
+  If the others stay on the random-hands chart at these showdowns instead, the better play is to STAND (-0.8% for hitting,
+  +/- 0.1; library entry bj-showdown-6p).
 ```
 
-The second answer comes from the library tables `bj-showdown-3p`, `-4p`, `-5p` and `-6p` (see `sgs bj-ev --solve` below
-for how they are measured and what they assume). It covers fresh two-card hands, not `--drawn`.
+Since 2026-12-31 the second answer comes from the tables `bj-showdown-solved-3p` to `-6p`, in which every player is on the
+hit/stand charts re-solved for those showdowns (see "Hit or stand, re-solved for real showdowns" below). Until then it
+came from `bj-showdown-3p` to `-6p`, which keep the other players on the random-hands chart; that answer is still
+quoted, on the last line, whenever it says the opposite. In this example it does: STAND was the best reply to five players
+who hit their weak hands as the random-hands chart does, and it stops being right once they adjust too. The older
+tables still answer on their own if the newer ones are missing or stale.
+
+It also works after you have taken a card (`--drawn`, with your current `--total`), from `bj-showdown-solved-hit-3p`
+to `-6p`:
+
+```
+./sgs advise --bj --players 3 --seat 1 --total 15 --drawn 1 --table 6 --pot bet
+  ...
+At showdowns the solver's own betting reaches (6 dealt in, bets went in, 3 still in):
+  HIT.  Taking another card wins 19.9% of the half, standing 12.0%: +7.9% for hitting (+/- 0.1).
+  Same play as the random-hands answer above.
+  source: library entry bj-showdown-solved-hit-6p (12 solved flops, 40000000 deals each, built 2026-12-31 at 1be0a66)
+```
 
 Give your four cards and the board instead of `--total` and it works out the split first, which is the easy
 part to get wrong at the table: the two cards that make your best PLO hand are locked, whatever they would
@@ -636,7 +660,82 @@ Three- and five-handed (twelve flops each since 2026-12-30) the chart plays the 
 1,721 decided situations. On the single three-handed T♥ 9♥ 2♣ solve (4 million deals) it plays the better action in all 335
 decided situations. In this measurement the other players stay on the chart, so it shows where the chart is a poor reply
 to real showdown hands, not what a re-solved hit/stand strategy would be; and "real" means the solver's own
-betting strategy, which checks the river with its weak blackjack hands more reliably than people do.
+betting strategy, which checks the river with its weak blackjack hands more reliably than people do. Every exception
+listed in this section is a best reply to players who stay on the random-hands chart; the next section solves the
+hit/stand phase again on these showdowns, and most of them do not survive.
+
+### Hit or stand, re-solved for real showdowns
+
+Added 2026-12-31. The measurement above keeps the other players on the random-hands chart, so its exceptions are
+best replies to people who play that chart, and a best reply to one fixed chart can itself be exploited. `sgs bj-train
+--solve` solves the hit/stand phase again where it is really played: every deal is played through a stored betting
+strategy, and at the showdowns reached the hit/stand strategy is learned by self-play, with one chart for pots nobody
+bet into and one for pots with a bet, each by the number of players left. The betting strategies stay as stored.
+
+```
+./sgs bj-train --solve library/solves/plojack-6p-Th9h2c.bin,library/solves/plojack-6p-Ks8d3c.bin --out my_charts.bin
+./sgs bj-ev    --solve <the same solves> --showdown-policy my_charts.bin      # the referee, everyone on the new charts
+./sgs bj-ev    --solve <the same solves> --showdown-policy my_charts.bin --after-hit
+./sgs bj-check --solve <the same solves> --showdown-policy my_charts.bin      # best-response check
+./sgs bj-check --solve <the same solves>                                      # the same check of the random-hands chart
+./sgs bj-chart --table 6 --line checked --players 6     # the library's chart: six dealt in, nobody bet, six left
+```
+
+The viewer's Hit or stand tab shows these charts: pick how many players were dealt in and whether anybody bet. Cells
+trained on fewer than 2,000 visits are drawn as dots, and a showdown too rare for a full chart says so instead of
+offering a rule of thumb (`python3 tools/build_web.py` rewrites `web/data/bj.json` from the library's policy files).
+
+`--iters` is deals per solve; deals are taken from the solves in turn, so every flop is seen all through training.
+The library holds one pair of charts per table size (`bj-showdown-policy-3p` to `-6p`: every stored split-game solve
+of that size, 20 million deals each, one thread, seed 1; 24 to 166 KB a file). Both checks on the same showdowns, the
+referee at 20 million deals per solve and the best-response check at 4 million per solve:
+
+| Players dealt in | Stored solves | Random-hands chart: worse action in | Random-hands chart: most a position gains against it | Re-solved charts: worse action in | Re-solved charts: most a position gains against them |
+|---|---|---|---|---|---|
+| 3 | 12 | 5 of 607 | 0.079% (+/- 0.006) | 0 of 599 | 0.004% (+/- 0.013) |
+| 4 | 6 | 5 of 942 | 0.121% (+/- 0.033) | 0 of 930 | 0.012% (+/- 0.017) |
+| 5 | 12 | 12 of 1,721 | 0.080% (+/- 0.006) | 0 of 1,700 | 0.008% (+/- 0.008) |
+| 6 | 12 | 18 of 2,318 | 0.132% (+/- 0.019) | 0 of 2,282 | 0.004% (+/- 0.010) |
+
+"Worse action in" counts decided situations (4 standard errors, at least 400 showdowns) in which the chart mostly plays
+the action that measures worse with everyone else on that same chart. "Most a position gains" is the best-response
+check: for each hit/stand position on each line a player is re-trained against the charts and compared with them on
+the same cards; the figure is the largest gain, in % of the blackjack half per showdown with a player in that position
+(+/- two standard errors). It is a lower bound on what a perfect opponent could gain, and each re-trained player sees
+only what the chart sees.
+
+What changed, and what did not:
+
+- **The corrections largely cancel once everyone makes them.** Six-handed, checked down, first to hit or stand with
+  hard 16: against five players on the random-hands chart standing is better by 0.8% of the half; with everyone on the
+  re-solved charts hitting is better by 1.2%. The re-solved first player takes a card on everything up to 18, so a
+  player who stands pat in a checked pot really has 19 or better, and the players behind draw to beat that. Standing on
+  a weak total only worked while they did not.
+- **The charts differ in few places.** Counting situations seen at least 400 times, the re-solved chart's usual action
+  differs from the random-hands chart's in 11 of 624 (three dealt in), 19 of 1,018, 29 of 1,820 and 33 of 2,475 (six),
+  which is 2.6% to 2.9% of all decisions, and most of those are close calls either way.
+- **The clear ones:** heads-up after a bet, second to act behind a player who drew, hard 15: stand (the random-hands
+  chart hits 86% of the time; five- and six-handed hitting costs 0.6% of the half). Five- and six-handed, checked
+  down, first to act, hard 18: hit (+0.3% and +0.2%). Three left after a bet, first to act, hard 17: stand, where the
+  measurement against the random-hands chart said hit.
+- **After a card** (`--after-hit`, 40 million deals per solve): the charts play the worse action in 2 of 1,165, 2 of
+  1,795, 3 of 3,158 and 1 of 4,216 decided situations. Seven of the eight are spots where the chart mixes (for example
+  fifth to act of five after a bet, hard 17 after one card); the eighth is heads-up after a bet, first to act, hard 16
+  after two cards, where the chart stands and hitting measures 0.15% of the half better. `sgs advise` answers from the
+  measured values, not the chart. The full lists are in `library/bj_showdown_solved_hit_*.report.txt`.
+- **It barely moves the betting.** `sgs check --solve ... --showdown-policy` plays a stored betting strategy with
+  these charts at showdown. Results by seat, antes per hand, random-hands chart then re-solved charts (8 million deals
+  per seat and simulated, one thread; four-handed 6 million): three-handed K♠8♦3♣ −0.105, −0.001, +0.106 both ways;
+  four-handed K♠8♦3♣ −0.093, −0.042, +0.040, +0.096 against −0.094, −0.043, +0.039, +0.097; six-handed T♥9♥2♣ −0.050,
+  −0.024, −0.013, +0.025, +0.054, +0.007 against −0.049, −0.024, −0.014, +0.026, +0.053, +0.008. The most a seat gained
+  by deviating in the betting was 0.004, 0.002 and 0.003 antes before and 0.005, 0.001 and 0.003 after, all inside the
+  measurement's +/- 0.002 to 0.003. Solving six-handed T♥9♥2♣ again with the charts in place (`sgs solve
+  --showdown-policy`, 40 million deals, seed 1) gave a first player who checks 83% of hands, as in the stored solve,
+  and a button that bets 41% when checked to against 43%. So the stored betting solves were left as they are.
+
+Still a model: the charts are an equilibrium of the hit/stand phase given the solver's own betting, which checks the
+river with weak blackjack hands and bets strong ones more reliably than people do. They are per table size, not per
+flop, and the hit/stand position is counted among the players left, whichever seats those are.
 
 ### `sgs rank-hands`
 
@@ -764,6 +863,9 @@ python3 tools/verify_library.py      # independent check of the hit/stand tables
 | `bj-ev-2p` to `bj-ev-6p` | Value of standing and of hitting for every fresh two-card hand, every seat and situation, 20 million deals per table size | A second implementation of the game in Python (`tools/verify_library.py`: own evaluator, own card split, own dealing and payouts) agrees on all 131 situations it sampled enough to compare at 2 and 3 players, largest difference 2.07 standard errors. `make test` re-measures 205 three-player situations with another seed: largest difference 3.3 standard errors. |
 | `bj-ev-hit-2p` to `bj-ev-hit-6p` | Value of standing and of taking another card for a hand that has already taken one, two, or three or more cards, every seat and situation, 40 million deals per table size | The Python implementation agrees on all 151 situations it sampled enough to compare at 2, 3 and 4 players (largest difference 3.20 standard errors; see `sgs bj-ev` above for the follow-up on the first comparison). `make test` re-measures 247 three-player situations with another seed: largest difference 2.8 standard errors. The chart plays the better action in 5886 of 5889 decided situations; the 3 exceptions are near-even mixes (the chart hits 47%, 52% and 66% where standing or hitting is better by 0.2% to 7% of the half), and `sgs advise` answers from the measured values, not the chart. |
 | `bj-showdown-3p`, `bj-showdown-4p`, `bj-showdown-5p`, `bj-showdown-6p` | Value of standing and of hitting at the showdowns the stored split-game solves reach, by whether anyone bet and how many players are left; 20 million deals per solve, on the twelve flops solved three-, five- and six-handed. Each table has a `.report.txt` beside it listing where the chart plays the worse action | `tools/verify_library.py` has the solver write out showdowns (who is in, their cards, the board, the hit cards) and replays them in its own Python implementation: its own hit/stand order, card split, chart play and payouts. 96,985 three-handed, 124,115 five-handed and 284,901 six-handed showdowns replayed: 22, 27 and 77 situations with at least 2,000 samples, largest difference 1.61, 1.74 and 3.24 standard errors (3.24 is on the high side for 77 comparisons, so the six-handed replay was repeated: with another seed the largest of 78 was 2.04, and with 854,040 showdowns the 196 situations differ by −0.07 standard errors on average with a spread of 1.07, where pure chance gives 1.0, largest 2.66). `make test` checks that all 7,804 rows show exactly what the hit/stand policy does for their key The three-handed table was rebuilt over twelve flops on 2026-12-30 and replayed again: 298,070 showdowns, 59 situations, largest difference 3.23 standard errors; a second replay with another seed and twice the deals: 596,545 showdowns, 90 situations, largest 2.87. The five-handed table was rebuilt over twelve flops the same day: 384,166 showdowns replayed, 71 situations, largest difference 2.92. |
+| `bj-showdown-policy-3p` to `-6p` | Hit/stand charts re-solved on the showdowns the stored split-game solves reach: one chart for pots nobody bet into and one for pots with a bet, by players left; 20 million deals per solve, one thread, seed 1 (added 2026-12-31) | Best-response check on the same showdowns, 4 million deals per solve per responder (table under "Hit or stand, re-solved for real showdowns"; the full output is in `library/bj_showdown_policy_*.check.txt`). `make test` loads every file through its checksum |
+| `bj-showdown-solved-3p` to `-6p` | Value of standing and of hitting at those showdowns with every player on the re-solved charts, 20 million deals per solve; read first by `sgs advise --bj --table N --pot ...` | `tools/verify_library.py` reads the charts from the policy file with its own reader and replays showdowns the solver writes out, in its independent Python implementation: 298,377 three-handed, 167,609 four-handed, 384,195 five-handed and 427,585 six-handed showdowns; 60, 27, 71 and 77 situations compared, largest difference 2.52, 2.29, 2.85 and 2.13 standard errors. `make test` checks that all 9,257 rows show exactly what the policy file does for their line and key |
+| `bj-showdown-solved-hit-3p` to `-6p` | The same for a hand that has already taken one, two, or three or more cards, 40 million deals per solve; read by `sgs advise --bj --drawn N --table N --pot ...` | The same replay in Python, one decision at a time after the first card: 298,456 three-handed and 428,002 six-handed showdowns, 38 and 45 situations compared, largest difference 2.00 and 2.24 standard errors. `make test` checks all 18,330 rows against the policy file for their line, key and cards taken |
 | `bj-check-2p` to `bj-check-6p` | Best-response check of the hit/stand chart itself: per seat, what the chart wins and what a player re-trained against it wins, 8 million deals per training run and simulation (added 2026-12-31) | `make test` re-simulates the chart's share in all 20 seats from the shipped policy (largest difference 2.1 standard errors) and checks each manifest headline against its file; the gains themselves (0.013 to 0.040% of the half) are at the check's noise (0.035%) |
 | `plo4-4p-<flop>` for K♠8♦3♣, A♠7♦4♦, 9♠8♦6♣, Q♥7♥7♣, J♥8♥4♥ and `plojack-4p-<flop>` for those and T♥9♥2♣ | Four-handed betting strategy, half-pot and pot bets and one raise per street, 60 million deals each, one thread, seed 1 (added 2026-12-31, 01:09 sprint run) | Best-response check starting from the solved strategy, 20 million deals per seat: the most a seat gains by deviating is 0.012 to 0.027 antes per hand in PLO4 and 0.001 to 0.006 in the split game. `bj-showdown-4p`, measured on the six split-game solves, was replayed by the independent Python implementation (167,136 showdowns, 27 situations compared, largest difference 2.03 standard errors) |
 | `plo4-3p-Th9h2c`, `plo4-4p-Th9h2c`, `plojack-3p-Th9h2c` | The three solves in `out/` | Best-response check, 40 million deals per seat (the logs in `out/`) |
@@ -826,9 +928,12 @@ The three older solves in `out/` were trained on two threads and are marked `"re
   There is no preflop (bomb pots have none).
 - **Bucketed hands.** 24 groups on the flop and turn and 15 on the river. Blockers are invisible to the
   strategy, and two hands in the same group always play the same.
-- **Blackjack and betting are solved separately.** Players at a real showdown are not random, since they
-  bet their way there, but the hit/stand charts assume random hands. Flop and turn buckets in the split
-  game also ignore the blackjack hand, because it is not fixed until the river.
+- **Blackjack and betting are solved separately.** The betting solves play the random-hands hit/stand chart at
+  showdown, although players at a real showdown bet their way there. Since 2026-12-31 the hit/stand phase is also
+  solved on those showdowns, and playing the stored betting strategies with the re-solved charts moved no seat's
+  result by more than 0.001 antes a hand on the three flops measured, so this limit is known to be small; the two are
+  still not solved in one piece. Flop and turn buckets in the split game also ignore the blackjack hand, because it is
+  not fixed until the river.
 - **Few bet sizes.** Two bet sizes and one raise per street by default (one bet size for 5 and 6 players).
 - **No double-board or pineapple betting solver.** Both have equity support only.
 - **Equal stacks.** Uneven stacks and side pots are not modelled.
