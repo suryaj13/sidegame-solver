@@ -35,10 +35,11 @@ int cmdLibrary(const Args& a) {
                    e.params.text("players").c_str(), e.accuracy.text("largest_gain_pct_of_half").c_str(), e.accuracy.text("noise_pct_of_half").c_str());
         if (e.kind == "bj-showdown-policy" && why.empty() && !a.has("verbose")) {
             const JVal* base = e.accuracy.get("random_hands_chart_on_the_same_showdowns");
-            printf("      hit/stand re-solved for the showdowns %s-handed solves reach: a position re-trained against it gained no more than %s%% of the\n"
-                   "      blackjack half (+/- %s)%s%s%s\n", e.params.text("players").c_str(), e.accuracy.text("largest_gain_pct_of_half").c_str(),
-                   e.accuracy.text("its_two_sigma_noise_pct_of_half").c_str(), base ? "; against the random-hands chart at the same showdowns, " : "",
-                   base ? base->text("largest_gain_pct_of_half").c_str() : "", base ? "%" : "");
+            printf("      hit/stand re-solved for the showdowns %s-handed solves reach: a player re-trained against it gained %s%% of the blackjack half\n"
+                   "      per showdown on average%s%s%s, and at most %s%% in one position (+/- %s; %s)\n", e.params.text("players").c_str(),
+                   e.accuracy.text("average_gain_pct_of_half", "?").c_str(), base ? " (against the random-hands chart at the same showdowns: " : "",
+                   base ? base->text("average_gain_pct_of_half", "?").c_str() : "", base ? "%)" : "", e.accuracy.text("largest_gain_pct_of_half").c_str(),
+                   e.accuracy.text("its_two_sigma_noise_pct_of_half").c_str(), e.accuracy.text("largest_gain_where").c_str());
         }
         if (a.has("verbose")) {
             printf("      built by: %s\n      commit %s, rules %s, algorithm %s\n", e.generatedBy.c_str(), e.commit.c_str(), e.rules.c_str(),
@@ -363,7 +364,11 @@ static int adviseBj(const Args& a, const Library* lib) {
         const LibEntry* pe = lib->find("bj-showdown-policy", {{"players", std::to_string(table)}});
         const double worst = pe ? pe->accuracy.number("largest_gain_pct_of_half", -1) : -1;
         printf("  Assumes everyone plays the hit/stand charts re-solved for these showdowns.");
-        if (worst >= 0)
+        if (worst >= 0 && pe->accuracy.get("average_gain_pct_of_half"))
+            printf("  A player re-trained against them gained\n  %.3f%% of the half per showdown on average, and at most %.3f%% in one position (+/- %.3f).\n"
+                   "  That position: %s (library entry %s).", pe->accuracy.number("average_gain_pct_of_half", 0), worst,
+                   pe->accuracy.number("its_two_sigma_noise_pct_of_half", 0), pe->accuracy.text("largest_gain_where").c_str(), pe->id.c_str());
+        else if (worst >= 0)
             printf("  A player re-trained against them gained at most\n  %.3f%% of the half in any position (+/- %.3f; library entry %s).", worst,
                    pe->accuracy.number("its_two_sigma_noise_pct_of_half", 0), pe->id.c_str());
         printf("\n  The solver checks the river with weak blackjack hands and bets strong ones more reliably than people do, so real\n"

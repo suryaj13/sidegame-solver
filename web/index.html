@@ -311,8 +311,9 @@ function renderBJ() {
                                : 'Hands that get here after a bet are stronger than random ones, and every player knows it.');
     $('bj-method').textContent = `Solved again on the showdowns the solver's own betting reaches: ${note.solves} solved flops, ` +
       `${(note.deals / 1e6).toFixed(0)} million deals each, one chart for pots nobody bet into and one for pots with a bet. ` +
-      `A player re-trained against these charts gained at most ${note.gain.toFixed(3)}% of the blackjack half in any position (+/- ${note.noise.toFixed(3)}); ` +
-      `against the random-hands chart at the same showdowns, ${note.randomGain.toFixed(3)}%. ` +
+      `A player re-trained against these charts gained ${note.gain.toFixed(3)}% of the blackjack half per showdown on average ` +
+      `(against the random-hands chart at the same showdowns: ${note.randomGain.toFixed(3)}%), and at most ${note.worst.toFixed(3)}% in one position ` +
+      `(+/- ${note.noise.toFixed(3)}; ${note.where}). ` +
       'The solver checks the river with weak blackjack hands and bets strong ones more reliably than people do, so a real table sits between this chart and the one for random hands.';
     renderBJNotes();
     return;

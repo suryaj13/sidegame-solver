@@ -306,24 +306,52 @@ def plan():
 
 # The responders in `sgs bj-check --solve` start from the charts they check (checkShowdownBJ).
 SHOWDOWN_CHECK_LABEL = "best-response check with responders that start from the checked charts, %d deals per solve per responder and to compare, 2 threads"
+SHOWDOWN_OLD_CHECK_LABEL = "best-response check, %d deals per solve per responder and to compare, 2 threads"
 
 
 def parse_showdown_check(text):
-    """Largest gain and per-position gains from `sgs bj-check --solve` output, in % of the blackjack half."""
+    """Accuracy fields from `sgs bj-check --solve` output, in % of the blackjack half.
+
+    The largest gain of any position can come from a showdown that is hardly ever reached (four
+    left after a bet, four-handed), so the fields also say where it was and give the gain averaged
+    over every player at every showdown.
+    """
     m = re.search(r"largest gain from deviating: ([\d.]+)% of the half \(\+/- ([\d.]+)\)", text)
     if not m:
         sys.exit("could not read the showdown chart check:\n" + text[-2000:])
-    by = {}
+    by, rows = {}, []
     line = None
     for row in text.splitlines():
         if row.startswith("nobody bet"):
             line = "nobody_bet"
         elif row.startswith("bets went in"):
             line = "bets_went_in"
-        g = re.search(r"position (\d+) .*gain ([-+][\d.]+)% of the half \(\+/- ([\d.]+)\)", row)
+        g = re.search(r"position (\d+) \((\d+) showdowns\).*gain ([-+][\d.]+)% of the half \(\+/- ([\d.]+)\)", row)
         if g and line:
-            by.setdefault(line, []).append("%s (+/- %s)" % (g.group(2), g.group(3)))
-    return float(m.group(1)), float(m.group(2)), by
+            by.setdefault(line, []).append("%s (+/- %s)" % (g.group(3), g.group(4)))
+            rows.append((float(g.group(3)), int(g.group(2)), line, int(g.group(1))))
+    total = sum(r[1] for r in rows)
+    top = max(rows)
+    return {"largest_gain_pct_of_half": float(m.group(1)), "its_two_sigma_noise_pct_of_half": float(m.group(2)),
+            "largest_gain_where": "%s, position %d: %.2f%% of all players at showdowns" % (top[2].replace("_", " "), top[3], 100.0 * top[1] / total),
+            "average_gain_pct_of_half": round(sum(r[0] * r[1] for r in rows) / total, 4),
+            "gain_by_position_pct_of_half": by}
+
+
+def showdown_policy_accuracy(path):
+    """The manifest's accuracy record for a re-solved showdown policy, from the check output stored beside it."""
+    text = open(path[:-4] + ".check.txt").read()
+    cut = text.index("\n$ ", 1)
+    acc = parse_showdown_check(text[:cut])
+    acc["random_hands_chart_on_the_same_showdowns"] = parse_showdown_check(text[cut:])
+    acc["check"] = (SHOWDOWN_CHECK_LABEL if "Responders started from the chart" in text[:cut] else SHOWDOWN_OLD_CHECK_LABEL) % SHOWDOWN_CHECK_DEALS
+    acc["report"] = os.path.basename(path)[:-4] + ".check.txt"
+    acc["meaning"] = ("what a responder trained against the charts gains in one hit/stand position, per showdown with a player there: "
+                      "a lower bound on what a perfect opponent could gain. average_gain is over every player at every showdown; the "
+                      "largest gain can sit in a showdown that is rarely reached, where the charts saw few deals. The betting strategies "
+                      "are the stored ones, solved with the random-hands chart at showdown; showdown hands are the ones those strategies "
+                      "bring there")
+    return acc
 
 
 def valid(old, spec, rules, algos):
@@ -405,16 +433,7 @@ def measure(spec, output):
         with open(path[:-4] + ".check.txt", "w") as f:
             f.write("$ " + " ".join(base + ["--showdown-policy", "library/" + spec["file"]]) + "\n\n" + re.sub(r" \(\d+\.\ds\)", "", out_new)
                     + "\n$ " + " ".join(base) + "\n\n" + re.sub(r" \(\d+\.\ds\)", "", out_old))
-        worst, noise, by = parse_showdown_check(out_new)
-        worst_old, noise_old, by_old = parse_showdown_check(out_old)
-        return {"largest_gain_pct_of_half": worst, "its_two_sigma_noise_pct_of_half": noise, "gain_by_position_pct_of_half": by,
-                "random_hands_chart_on_the_same_showdowns": {"largest_gain_pct_of_half": worst_old, "its_two_sigma_noise_pct_of_half": noise_old,
-                                                             "gain_by_position_pct_of_half": by_old},
-                "check": SHOWDOWN_CHECK_LABEL % SHOWDOWN_CHECK_DEALS,
-                "report": os.path.basename(path)[:-4] + ".check.txt",
-                "meaning": ("what a responder trained against the charts gains in one hit/stand position, per showdown with a player there: "
-                            "a lower bound on what a perfect opponent could gain. The betting strategies are the stored ones, solved with the "
-                            "random-hands chart at showdown; showdown hands are the ones those strategies bring there")}
+        return showdown_policy_accuracy(path)
     if spec["kind"] == "bj-ev-showdown-solved-hit":
         m = re.search(r"All showdowns together, after a card: (\d+) situations decided, the chart plays the worse action in (\d+) of them", output)
         if not m:
@@ -500,6 +519,12 @@ def recheck(old, only, rules):
                           % (datetime.date.today().isoformat(), commit, before.get("check", "?"), before.get("largest_gain_pct_of_half", "?")))
         write_manifest(list(old.values()), rules)
         print("rechecked %-24s %s -> %s %% of the half" % (e["id"], before.get("largest_gain_pct_of_half"), e["accuracy"]["largest_gain_pct_of_half"]), flush=True)
+    # Entries whose stored check output is current but whose summary predates a field: derived again from the stored output.
+    for e in old.values():
+        if e["kind"] == "bj-showdown-policy" and only in e["id"] and "average_gain_pct_of_half" not in e["accuracy"]:
+            e["accuracy"] = showdown_policy_accuracy(lib_path(e["file"]))
+            write_manifest(list(old.values()), rules)
+            print("summarised %s again from %s" % (e["id"], e["accuracy"]["report"]))
 
 
 def record(spec, accuracy, rules, algos, commit):

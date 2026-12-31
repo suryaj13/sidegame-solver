@@ -83,10 +83,10 @@ def accuracy_line(e):
             return "After a card, the re-solved charts play the worse action in %d of %d decided situations; the stored values answer, not the chart." % (
                 a["chart_plays_the_worse_action_in"], a["situations_decided_at_4se_with_200_showdowns"])
         if kind == "bj-showdown-policy":
-            return ("A position re-trained against the re-solved charts gained no more than %.3f%% of the blackjack half (+/- %.3f); "
-                    "against the random-hands chart on the same showdowns, %.3f%%." % (
-                        a["largest_gain_pct_of_half"], a["its_two_sigma_noise_pct_of_half"],
-                        a["random_hands_chart_on_the_same_showdowns"]["largest_gain_pct_of_half"]))
+            return ("A player re-trained against the re-solved charts gained %.4f%% of the blackjack half per showdown on average "
+                    "(against the random-hands chart on the same showdowns: %.4f%%), and at most %.3f%% in one position (+/- %.3f; %s)." % (
+                        a["average_gain_pct_of_half"], a["random_hands_chart_on_the_same_showdowns"]["average_gain_pct_of_half"],
+                        a["largest_gain_pct_of_half"], a["its_two_sigma_noise_pct_of_half"], a["largest_gain_where"]))
         if kind == "bj-check":
             return "A seat re-trained against the chart gained no more than %.3f%% of the blackjack half (the check's noise is about %.3f%%)." % (
                 a["largest_gain_pct_of_half"], a["noise_pct_of_half"])
@@ -161,8 +161,9 @@ def showdown_charts():
                                             "soft": 1 if row["soft"] else 0, "total": row["total"], "hit": row["hit"]})
             a = e["accuracy"]
             notes[str(table)] = {"solves": e["params"]["solves"], "deals": e["params"]["deals_per_solve"], "date": e["date"],
-                                 "gain": a["largest_gain_pct_of_half"], "noise": a["its_two_sigma_noise_pct_of_half"],
-                                 "randomGain": a["random_hands_chart_on_the_same_showdowns"]["largest_gain_pct_of_half"]}
+                                 "gain": a["average_gain_pct_of_half"], "worst": a["largest_gain_pct_of_half"], "noise": a["its_two_sigma_noise_pct_of_half"],
+                                 "where": a["largest_gain_where"],
+                                 "randomGain": a["random_hands_chart_on_the_same_showdowns"]["average_gain_pct_of_half"]}
     return records, notes
 
 
