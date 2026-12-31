@@ -304,6 +304,10 @@ def plan():
     return entries
 
 
+# The responders in `sgs bj-check --solve` start from the charts they check (checkShowdownBJ).
+SHOWDOWN_CHECK_LABEL = "best-response check with responders that start from the checked charts, %d deals per solve per responder and to compare, 2 threads"
+
+
 def parse_showdown_check(text):
     """Largest gain and per-position gains from `sgs bj-check --solve` output, in % of the blackjack half."""
     m = re.search(r"largest gain from deviating: ([\d.]+)% of the half \(\+/- ([\d.]+)\)", text)
@@ -406,7 +410,7 @@ def measure(spec, output):
         return {"largest_gain_pct_of_half": worst, "its_two_sigma_noise_pct_of_half": noise, "gain_by_position_pct_of_half": by,
                 "random_hands_chart_on_the_same_showdowns": {"largest_gain_pct_of_half": worst_old, "its_two_sigma_noise_pct_of_half": noise_old,
                                                              "gain_by_position_pct_of_half": by_old},
-                "check": "best-response check, %d deals per solve per responder and to compare, 2 threads" % SHOWDOWN_CHECK_DEALS,
+                "check": SHOWDOWN_CHECK_LABEL % SHOWDOWN_CHECK_DEALS,
                 "report": os.path.basename(path)[:-4] + ".check.txt",
                 "meaning": ("what a responder trained against the charts gains in one hit/stand position, per showdown with a player there: "
                             "a lower bound on what a perfect opponent could gain. The betting strategies are the stored ones, solved with the "
@@ -481,6 +485,21 @@ def recheck(old, only, rules):
         count += 1
         print("rechecked %-24s %s -> %s antes" % (e["id"], before.get("max_gain_antes"), acc["max_gain_antes"]), flush=True)
     print("rechecked %d solves" % count)
+    # The re-solved showdown charts: the same idea, when their check is not the current one.
+    specs = {spec["id"]: spec for spec in plan()}
+    for e in old.values():
+        if e["kind"] != "bj-showdown-policy" or only not in e["id"] or e["id"] not in specs:
+            continue
+        if e["accuracy"].get("check") == SHOWDOWN_CHECK_LABEL % SHOWDOWN_CHECK_DEALS:
+            continue
+        if not os.path.exists(lib_path(e["file"])) or file_hash(lib_path(e["file"])) != e["hash"]:
+            sys.exit("%s does not have its recorded hash; rebuild it instead" % e["file"])
+        before = e["accuracy"]
+        e["accuracy"] = measure(specs[e["id"]], "")
+        e["rechecked"] = ("%s at %s; the check recorded at build time (%s) gave largest_gain_pct_of_half %s"
+                          % (datetime.date.today().isoformat(), commit, before.get("check", "?"), before.get("largest_gain_pct_of_half", "?")))
+        write_manifest(list(old.values()), rules)
+        print("rechecked %-24s %s -> %s %% of the half" % (e["id"], before.get("largest_gain_pct_of_half"), e["accuracy"]["largest_gain_pct_of_half"]), flush=True)
 
 
 def record(spec, accuracy, rules, algos, commit):

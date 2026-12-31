@@ -215,7 +215,7 @@ int cmdBjShowdownCheck(const Args& a) {
     ShowdownChartCheck ck;
     const double t0 = nowSec();
     const uint64_t deals = iters * ls.src.size();
-    checkShowdownBJ(ls.src, *pol, deals, deals, (uint64_t)a.integer("seed", 1), threadArg(a), ck);
+    checkShowdownBJ(ls.src, *pol, deals, deals, (uint64_t)a.integer("seed", 1), threadArg(a), ck, a.has("from-scratch"));
     printf("%s bomb pot, %s\n", gameName(PLOJACK), ls.tree.c_str());
     printf("Best-response check of %s at the showdowns of %zu flop%s (%s):\n%llu deals per flop to train each responder and %llu to compare (%.1fs).\n\n",
            resolved ? "the re-solved showdown charts" : "the random-hands chart", ls.src.size(), ls.src.size() == 1 ? "" : "s", ls.flops.c_str(),
@@ -237,7 +237,8 @@ int cmdBjShowdownCheck(const Args& a) {
         }
     }
     printf("\nlargest gain from deviating: %.3f%% of the half (+/- %.3f)\n", 100 * ck.worst, 100 * 2 * ck.worstSE);
-    printf("Each responder sees what the chart sees and is one fixed strategy, so this is a lower bound on what a perfect opponent could gain.\n");
+    printf("Each responder sees what the chart sees and is one fixed strategy, so this is a lower bound on what a perfect opponent could gain.\n"
+           "%s\n", a.has("from-scratch") ? "Responders started from nothing (--from-scratch)." : "Responders started from the chart they were trained against.");
     if (a.has("tsv")) {
         std::ofstream f(a.str("tsv"));
         if (!f) { printf("cannot write %s\n", a.str("tsv").c_str()); return 1; }

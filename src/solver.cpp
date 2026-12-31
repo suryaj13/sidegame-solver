@@ -697,8 +697,25 @@ double ShowdownChartCheck::Cell::gainSE() const {
     return var > 0 ? std::sqrt(var / showdowns) : 0;
 }
 
+// Starts a responder from the charts it is about to be trained against: its regrets begin at
+// `regret` times the chart's own probabilities, so its first strategy is the chart and a situation
+// moves away only as evidence builds up, and its average begins with one visit of the chart, so a
+// situation it never reaches keeps the chart's play.
+static void startFromCharts(BJLinePolicy& dev, const BJLinePolicy& charts, double regret) {
+    for (int l = 0; l < 2; l++)
+        for (int k = 0; k < BJPolicy::KEYS; k++) {
+            const double s = charts.line[l].strat[(size_t)k * 2], h = charts.line[l].strat[(size_t)k * 2 + 1];
+            if (s + h <= 0) continue;  // never seen by the charts: both fall back to the same rule of thumb
+            const double p = h / (s + h);
+            dev.line[l].regret[(size_t)k * 2] = (float)(regret * (1 - p));
+            dev.line[l].regret[(size_t)k * 2 + 1] = (float)(regret * p);
+            dev.line[l].strat[(size_t)k * 2] = 1 - p;
+            dev.line[l].strat[(size_t)k * 2 + 1] = p;
+        }
+}
+
 bool checkShowdownBJ(const std::vector<ShowdownSource>& src, const BJLinePolicy& pol, uint64_t trainDeals, uint64_t simDeals,
-                     uint64_t seed, int threads, ShowdownChartCheck& out) {
+                     uint64_t seed, int threads, ShowdownChartCheck& out, bool fromScratch) {
     if (!usableSources(src)) return false;
     if (threads < 1) threads = 1;
     const int n = src[0].e->spec.tree.players;
@@ -706,8 +723,10 @@ bool checkShowdownBJ(const std::vector<ShowdownSource>& src, const BJLinePolicy&
     out.players = n;
     // One responder per hit/stand position, each trained against the frozen charts.
     std::vector<BJLinePolicy> dev((size_t)n);
-    for (int seat = 0; seat < n; seat++)
+    for (int seat = 0; seat < n; seat++) {
+        if (!fromScratch) startFromCharts(dev[(size_t)seat], pol, SHOWDOWN_CHECK_START_REGRET);
         trainShowdownBJ(src, dev[(size_t)seat], &pol, seat, trainDeals, seed + 77 + (uint64_t)seat, threads, 0.1);
+    }
     const uint64_t per = std::max<uint64_t>(1, simDeals / (uint64_t)threads);
     std::vector<ShowdownChartCheck> part((size_t)threads);
     auto worker = [&](int tid) {

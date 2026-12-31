@@ -443,6 +443,19 @@ static void testResolvedShowdown(Engine& e, const std::vector<float>& allCheck, 
     RCHECK(ckOld.cell[1][0].gain() > 0.01 && ckOld.cell[1][2].gain() > 0.01, "against the random-hands chart after a bet a responder should gain over 1%% of the half first and last to act (%.4f, %.4f)",
            ckOld.cell[1][0].gain(), ckOld.cell[1][2].gain());
     RCHECK(ckNew.worst < 0.004, "against the re-solved charts no position should gain 0.4%% of the half (largest %.4f +/- %.4f)", ckNew.worst, 2 * ckNew.worstSE);
+    // A responder with almost no deals to learn from: started from the charts it stays level with
+    // them, started from nothing it falls far behind, which would say nothing about the charts.
+    ShowdownChartCheck shortChart, shortScratch;
+    checkShowdownBJ(tellSrc, *rs, 3000, 1500000, 22, 2, shortChart);
+    checkShowdownBJ(tellSrc, *rs, 3000, 1500000, 22, 2, shortScratch, true);
+    double lowChart = 0, lowScratch = 0;
+    for (int l = 0; l < 2; l++)
+        for (int s = 0; s < 3; s++) {
+            lowChart = std::min(lowChart, shortChart.cell[l][s].gain());
+            lowScratch = std::min(lowScratch, shortScratch.cell[l][s].gain());
+        }
+    RCHECK(lowChart > -0.004 && lowScratch < -0.02, "after 3000 deals the responder that starts from the charts should be within 0.4%% of them in every position (%.4f) "
+           "and the one from scratch more than 2%% below somewhere (%.4f)", lowChart, lowScratch);
     double shareSum = 0;
     for (int s = 0; s < 3; s++) shareSum += ckNew.cell[1][s].share();
     RCHECK(std::fabs(shareSum - 1) < 1e-9 && ckNew.cell[1][0].showdowns == ckNew.cell[1][2].showdowns && ckNew.cell[0][0].showdowns + ckNew.cell[1][0].showdowns == (double)ckNew.deals,
@@ -532,6 +545,8 @@ static void testResolvedShowdown(Engine& e, const std::vector<float>& allCheck, 
            oldBet.decided, newBet.disagree, newBet.decided);
     printf("    a responder gains %.2f%% of the half against the random-hands chart there (first to act) and at most %.2f%% against the re-solved charts\n",
            100 * ckOld.cell[1][0].gain(), 100 * ckNew.worst);
+    printf("    after 3000 deals of training the responder's worst position is %+.2f%% of the half from the charts when it starts from them, %+.2f%% from scratch\n",
+           100 * lowChart, 100 * lowScratch);
 }
 
 static void testShowdownBJ(Engine& e, const std::vector<float>& allCheck, const std::vector<Card>& flop) {

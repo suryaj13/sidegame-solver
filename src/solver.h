@@ -257,7 +257,16 @@ struct ShowdownChartCheck {
     Cell cell[2][MAX_PLAYERS];  // [line][hit/stand position]
     double worst = 0, worstSE = 0;  // largest gain of any position on either line
 };
+// Each responder starts from the charts themselves (see startFromCharts in solver.cpp), as the
+// betting check's responder does: one that starts from nothing plays a rule of thumb wherever it has
+// seen too few showdowns to learn, and in positions that are rare (the fifth and sixth to act after
+// a bet) it then finishes far below the charts it was meant to beat, which says nothing about them.
+// fromScratch = true is that weaker responder.
+// Start weight in shares of the blackjack half.  Measured 2026-12-31 on self-test 32: after 3000 deals the
+// responder's worst position was 0.89% of the half below the charts with 1, 0.01% with 10, 0.02% with 30
+// and with 100; against the random-hands chart at the tell showdowns it found 2.58%, 2.68%, 2.60% and 2.17%.
+static constexpr double SHOWDOWN_CHECK_START_REGRET = 10;
 bool checkShowdownBJ(const std::vector<ShowdownSource>& src, const BJLinePolicy& pol, uint64_t trainDeals, uint64_t simDeals,
-                     uint64_t seed, int threads, ShowdownChartCheck& out);
+                     uint64_t seed, int threads, ShowdownChartCheck& out, bool fromScratch = false);
 
 }  // namespace sg
