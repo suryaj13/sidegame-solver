@@ -4255,6 +4255,50 @@
    "code_commit": "0c7d122"
   },
   {
+   "id": "bj-showdown-solved-hit-3p",
+   "kind": "bj-ev-showdown-solved-hit",
+   "what": "Measured value of taking another card vs standing, for a hand that has already taken cards, at the showdowns the solved betting strategies reach, 3 players dealt in, with every player on the re-solved charts",
+   "file": "bj_showdown_solved_hit_3p.tsv",
+   "bytes": 90424,
+   "hash": "fnv1a64:6b421c3db37dbb69",
+   "rules_version": "house-1",
+   "algo_version": "bj-showdown-solved-hit-1",
+   "generated_by": "./sgs bj-ev --solve out/plojack_3way.bin,library/solves/plojack-3p-Ks8d3c.bin,library/solves/plojack-3p-As7d4d.bin,library/solves/plojack-3p-9s8d6c.bin,library/solves/plojack-3p-Qh7h7c.bin,library/solves/plojack-3p-Jh8h4h.bin,library/solves/plojack-3p-AsKd6c.bin,library/solves/plojack-3p-KhQh5c.bin,library/solves/plojack-3p-7s5d2c.bin,library/solves/plojack-3p-QsJdTc.bin,library/solves/plojack-3p-6h5h4c.bin,library/solves/plojack-3p-8s8d3c.bin --showdown-policy library/bj_showdown_policy_3p.bin --after-hit --iters 40000000 --seed 1 --threads 2 --tsv library/bj_showdown_solved_hit_3p.tsv",
+   "params": {
+    "players": 3,
+    "solves": 12,
+    "flops": "Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h AsKd6c KhQh5c 7s5d2c QsJdTc 6h5h4c 8s8d3c",
+    "deals_per_solve": 40000000,
+    "seed": 1,
+    "threads": 2,
+    "policy": "library/bj_showdown_policy_3p.bin"
+   },
+   "accuracy": {
+    "situations_decided_at_4se_with_200_showdowns": 1165,
+    "chart_plays_the_worse_action_in": 2,
+    "largest_gap_se_in_situations_with_10000_showdowns": 0.00591,
+    "unit": "share of the blackjack half",
+    "meaning": "every player is on the charts re-solved for these showdowns; the values, not the chart, answer `sgs advise`, so a situation where the chart mixes the wrong way still gets the better play"
+   },
+   "depends": {
+    "bj_showdown_policy_3p.bin": "fnv1a64:a5b2d8be61f16b91",
+    "../out/plojack_3way.bin": "fnv1a64:93fff7a826ca2d4d",
+    "solves/plojack-3p-Ks8d3c.bin": "fnv1a64:a78f4b8182a696ef",
+    "solves/plojack-3p-As7d4d.bin": "fnv1a64:d65a4768b5975aa7",
+    "solves/plojack-3p-9s8d6c.bin": "fnv1a64:40667602f2b06042",
+    "solves/plojack-3p-Qh7h7c.bin": "fnv1a64:2408d246c10b4960",
+    "solves/plojack-3p-Jh8h4h.bin": "fnv1a64:f008a592c4948272",
+    "solves/plojack-3p-AsKd6c.bin": "fnv1a64:e082b08eb7b67a6f",
+    "solves/plojack-3p-KhQh5c.bin": "fnv1a64:ed501eebccd14556",
+    "solves/plojack-3p-7s5d2c.bin": "fnv1a64:039e977fb0ba7f7c",
+    "solves/plojack-3p-QsJdTc.bin": "fnv1a64:1e12c6365c8a07ed",
+    "solves/plojack-3p-6h5h4c.bin": "fnv1a64:bc43f6d253ed9c5d",
+    "solves/plojack-3p-8s8d3c.bin": "fnv1a64:b913f6dcf3e7d460"
+   },
+   "date": "2026-12-31",
+   "code_commit": "1be0a66"
+  },
+  {
    "id": "bj-showdown-4p",
    "kind": "bj-ev-showdown",
    "what": "Measured value of hitting vs standing at the showdowns the solved betting strategies reach, 4 players dealt in, by whether anyone bet and how many players are left",
@@ -4406,6 +4450,44 @@
    },
    "date": "2026-12-31",
    "code_commit": "0c7d122"
+  },
+  {
+   "id": "bj-showdown-solved-hit-4p",
+   "kind": "bj-ev-showdown-solved-hit",
+   "what": "Measured value of taking another card vs standing, for a hand that has already taken cards, at the showdowns the solved betting strategies reach, 4 players dealt in, with every player on the re-solved charts",
+   "file": "bj_showdown_solved_hit_4p.tsv",
+   "bytes": 188892,
+   "hash": "fnv1a64:12a8da9e84d38376",
+   "rules_version": "house-1",
+   "algo_version": "bj-showdown-solved-hit-1",
+   "generated_by": "./sgs bj-ev --solve library/solves/plojack-4p-Th9h2c.bin,library/solves/plojack-4p-Ks8d3c.bin,library/solves/plojack-4p-As7d4d.bin,library/solves/plojack-4p-9s8d6c.bin,library/solves/plojack-4p-Qh7h7c.bin,library/solves/plojack-4p-Jh8h4h.bin --showdown-policy library/bj_showdown_policy_4p.bin --after-hit --iters 40000000 --seed 1 --threads 2 --tsv library/bj_showdown_solved_hit_4p.tsv",
+   "params": {
+    "players": 4,
+    "solves": 6,
+    "flops": "Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h",
+    "deals_per_solve": 40000000,
+    "seed": 1,
+    "threads": 2,
+    "policy": "library/bj_showdown_policy_4p.bin"
+   },
+   "accuracy": {
+    "situations_decided_at_4se_with_200_showdowns": 1795,
+    "chart_plays_the_worse_action_in": 2,
+    "largest_gap_se_in_situations_with_10000_showdowns": 0.00504,
+    "unit": "share of the blackjack half",
+    "meaning": "every player is on the charts re-solved for these showdowns; the values, not the chart, answer `sgs advise`, so a situation where the chart mixes the wrong way still gets the better play"
+   },
+   "depends": {
+    "bj_showdown_policy_4p.bin": "fnv1a64:f7639e83df1c21d0",
+    "solves/plojack-4p-Th9h2c.bin": "fnv1a64:060a1212f253fe83",
+    "solves/plojack-4p-Ks8d3c.bin": "fnv1a64:a2b4c3ce990e5e52",
+    "solves/plojack-4p-As7d4d.bin": "fnv1a64:50b329f4563634be",
+    "solves/plojack-4p-9s8d6c.bin": "fnv1a64:0d210f1380137865",
+    "solves/plojack-4p-Qh7h7c.bin": "fnv1a64:02becebf812e0eb5",
+    "solves/plojack-4p-Jh8h4h.bin": "fnv1a64:1762d08dabfad2af"
+   },
+   "date": "2026-12-31",
+   "code_commit": "1be0a66"
   },
   {
    "id": "bj-showdown-5p",
@@ -4581,6 +4663,50 @@
    },
    "date": "2026-12-31",
    "code_commit": "0c7d122"
+  },
+  {
+   "id": "bj-showdown-solved-hit-5p",
+   "kind": "bj-ev-showdown-solved-hit",
+   "what": "Measured value of taking another card vs standing, for a hand that has already taken cards, at the showdowns the solved betting strategies reach, 5 players dealt in, with every player on the re-solved charts",
+   "file": "bj_showdown_solved_hit_5p.tsv",
+   "bytes": 350467,
+   "hash": "fnv1a64:273e75010a5d2e6d",
+   "rules_version": "house-1",
+   "algo_version": "bj-showdown-solved-hit-1",
+   "generated_by": "./sgs bj-ev --solve library/solves/plojack-5p-Th9h2c.bin,library/solves/plojack-5p-Ks8d3c.bin,library/solves/plojack-5p-As7d4d.bin,library/solves/plojack-5p-9s8d6c.bin,library/solves/plojack-5p-Qh7h7c.bin,library/solves/plojack-5p-Jh8h4h.bin,library/solves/plojack-5p-AsKd6c.bin,library/solves/plojack-5p-KhQh5c.bin,library/solves/plojack-5p-7s5d2c.bin,library/solves/plojack-5p-QsJdTc.bin,library/solves/plojack-5p-6h5h4c.bin,library/solves/plojack-5p-8s8d3c.bin --showdown-policy library/bj_showdown_policy_5p.bin --after-hit --iters 40000000 --seed 1 --threads 2 --tsv library/bj_showdown_solved_hit_5p.tsv",
+   "params": {
+    "players": 5,
+    "solves": 12,
+    "flops": "Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h AsKd6c KhQh5c 7s5d2c QsJdTc 6h5h4c 8s8d3c",
+    "deals_per_solve": 40000000,
+    "seed": 1,
+    "threads": 2,
+    "policy": "library/bj_showdown_policy_5p.bin"
+   },
+   "accuracy": {
+    "situations_decided_at_4se_with_200_showdowns": 3158,
+    "chart_plays_the_worse_action_in": 3,
+    "largest_gap_se_in_situations_with_10000_showdowns": 0.00544,
+    "unit": "share of the blackjack half",
+    "meaning": "every player is on the charts re-solved for these showdowns; the values, not the chart, answer `sgs advise`, so a situation where the chart mixes the wrong way still gets the better play"
+   },
+   "depends": {
+    "bj_showdown_policy_5p.bin": "fnv1a64:7f04ad9154402cfa",
+    "solves/plojack-5p-Th9h2c.bin": "fnv1a64:df50eb027b753704",
+    "solves/plojack-5p-Ks8d3c.bin": "fnv1a64:976fedf1520d5a1a",
+    "solves/plojack-5p-As7d4d.bin": "fnv1a64:697d8f041937b24d",
+    "solves/plojack-5p-9s8d6c.bin": "fnv1a64:2016d61f1d7b11c6",
+    "solves/plojack-5p-Qh7h7c.bin": "fnv1a64:66ff2a4b8ebaeea5",
+    "solves/plojack-5p-Jh8h4h.bin": "fnv1a64:d49ec4ec3569f4bf",
+    "solves/plojack-5p-AsKd6c.bin": "fnv1a64:2239b0df756abf3f",
+    "solves/plojack-5p-KhQh5c.bin": "fnv1a64:293497c5320a27b9",
+    "solves/plojack-5p-7s5d2c.bin": "fnv1a64:33f7cad4010e2318",
+    "solves/plojack-5p-QsJdTc.bin": "fnv1a64:8e2648744080bb52",
+    "solves/plojack-5p-6h5h4c.bin": "fnv1a64:eee05e994af72f2f",
+    "solves/plojack-5p-8s8d3c.bin": "fnv1a64:3965a013f9961053"
+   },
+   "date": "2026-12-31",
+   "code_commit": "1be0a66"
   },
   {
    "id": "bj-showdown-6p",
@@ -4760,6 +4886,50 @@
    },
    "date": "2026-12-31",
    "code_commit": "0c7d122"
+  },
+  {
+   "id": "bj-showdown-solved-hit-6p",
+   "kind": "bj-ev-showdown-solved-hit",
+   "what": "Measured value of taking another card vs standing, for a hand that has already taken cards, at the showdowns the solved betting strategies reach, 6 players dealt in, with every player on the re-solved charts",
+   "file": "bj_showdown_solved_hit_6p.tsv",
+   "bytes": 540172,
+   "hash": "fnv1a64:2447c40883a5fa66",
+   "rules_version": "house-1",
+   "algo_version": "bj-showdown-solved-hit-1",
+   "generated_by": "./sgs bj-ev --solve library/solves/plojack-6p-Th9h2c.bin,library/solves/plojack-6p-Ks8d3c.bin,library/solves/plojack-6p-As7d4d.bin,library/solves/plojack-6p-9s8d6c.bin,library/solves/plojack-6p-Qh7h7c.bin,library/solves/plojack-6p-Jh8h4h.bin,library/solves/plojack-6p-AsKd6c.bin,library/solves/plojack-6p-KhQh5c.bin,library/solves/plojack-6p-7s5d2c.bin,library/solves/plojack-6p-QsJdTc.bin,library/solves/plojack-6p-6h5h4c.bin,library/solves/plojack-6p-8s8d3c.bin --showdown-policy library/bj_showdown_policy_6p.bin --after-hit --iters 40000000 --seed 1 --threads 2 --tsv library/bj_showdown_solved_hit_6p.tsv",
+   "params": {
+    "players": 6,
+    "solves": 12,
+    "flops": "Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h AsKd6c KhQh5c 7s5d2c QsJdTc 6h5h4c 8s8d3c",
+    "deals_per_solve": 40000000,
+    "seed": 1,
+    "threads": 2,
+    "policy": "library/bj_showdown_policy_6p.bin"
+   },
+   "accuracy": {
+    "situations_decided_at_4se_with_200_showdowns": 4216,
+    "chart_plays_the_worse_action_in": 1,
+    "largest_gap_se_in_situations_with_10000_showdowns": 0.00532,
+    "unit": "share of the blackjack half",
+    "meaning": "every player is on the charts re-solved for these showdowns; the values, not the chart, answer `sgs advise`, so a situation where the chart mixes the wrong way still gets the better play"
+   },
+   "depends": {
+    "bj_showdown_policy_6p.bin": "fnv1a64:d893248dc80fcc79",
+    "solves/plojack-6p-Th9h2c.bin": "fnv1a64:08781c69efb0d371",
+    "solves/plojack-6p-Ks8d3c.bin": "fnv1a64:53f8476b8a7d2e3d",
+    "solves/plojack-6p-As7d4d.bin": "fnv1a64:82758894510c6926",
+    "solves/plojack-6p-9s8d6c.bin": "fnv1a64:075c76124733fa70",
+    "solves/plojack-6p-Qh7h7c.bin": "fnv1a64:22568c5a0d5bf19a",
+    "solves/plojack-6p-Jh8h4h.bin": "fnv1a64:e2edda34d0d1e7be",
+    "solves/plojack-6p-AsKd6c.bin": "fnv1a64:6ef546e3f6026d86",
+    "solves/plojack-6p-KhQh5c.bin": "fnv1a64:e02f63bdd7380904",
+    "solves/plojack-6p-7s5d2c.bin": "fnv1a64:cab253e51dc11342",
+    "solves/plojack-6p-QsJdTc.bin": "fnv1a64:fd69ebda0e31982e",
+    "solves/plojack-6p-6h5h4c.bin": "fnv1a64:5bc592c6adf210d4",
+    "solves/plojack-6p-8s8d3c.bin": "fnv1a64:d6d6a29297060354"
+   },
+   "date": "2026-12-31",
+   "code_commit": "1be0a66"
   }
  ]
 }

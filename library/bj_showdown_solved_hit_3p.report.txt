@@ -1,0 +1,30 @@
+$ ./sgs bj-ev --solve out/plojack_3way.bin,library/solves/plojack-3p-Ks8d3c.bin,library/solves/plojack-3p-As7d4d.bin,library/solves/plojack-3p-9s8d6c.bin,library/solves/plojack-3p-Qh7h7c.bin,library/solves/plojack-3p-Jh8h4h.bin,library/solves/plojack-3p-AsKd6c.bin,library/solves/plojack-3p-KhQh5c.bin,library/solves/plojack-3p-7s5d2c.bin,library/solves/plojack-3p-QsJdTc.bin,library/solves/plojack-3p-6h5h4c.bin,library/solves/plojack-3p-8s8d3c.bin --showdown-policy library/bj_showdown_policy_3p.bin --after-hit --iters 40000000 --seed 1 --threads 2 --tsv library/bj_showdown_solved_hit_3p.tsv
+
+PLO/blackjack split bomb pot, 3 players, ante 1, 20 antes behind, bets flop {50%,100%} x2 turn {50%,100%} x2 river {50%,100%} x2, raises 100% pot
+12 flops (Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h AsKd6c KhQh5c 7s5d2c QsJdTc 6h5h4c 8s8d3c), 40000000 deals each played with every seat on the solved strategy
+
+How the hand ends:
+  nobody bet    3 at showdown     5.6%
+  bets went in  3 at showdown     1.5%
+  bets went in  2 at showdown    34.2%
+  everyone but one folds         58.6%
+
+Two-card blackjack hands, share of players holding each kind:
+                                       20-21           18-19        free hit     stiff 12-17
+  every hand dealt                      9.7%            8.7%           41.4%           40.3%
+  at showdown, nobody bet               4.0%            4.9%           50.7%           40.4%
+  at showdown, bets went in            14.3%           11.9%           35.7%           38.1%
+
+The hit/stand charts re-solved for these showdowns ("the chart" below) at these showdowns, for hands that have taken a card: stand now, or take one more and then
+follow the chart.  A situation counts as decided when the two differ by more than 4 standard errors and it came up at least 200 times.
+
+  nobody bet, 3 at showdown (27084615 showdowns): 498 situations decided, chart plays the better action in 497, the worse in 1; 18 too close to call
+  seat 3, 1 pat, 1 one-card, after 1 card, soft 19: chart hits 58%, hitting is worth -1.54% (se 0.32)
+
+  bets went in, 3 at showdown (7422235 showdowns): 448 situations decided, chart plays the better action in 448, the worse in 0; 38 too close to call
+
+  bets went in, 2 at showdown (164353208 showdowns): 219 situations decided, chart plays the better action in 218, the worse in 1; 7 too close to call
+  seat 1, 0 pat, 0 one-card, after 2 cards, hard 16: chart hits 0%, hitting is worth +0.15% (se 0.03)
+
+All showdowns together, after a card: 1165 situations decided, the chart plays the worse action in 2 of them.
+wrote library/bj_showdown_solved_hit_3p.tsv
