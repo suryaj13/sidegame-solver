@@ -34,7 +34,7 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
   - also for a hand that has already taken cards (`--took`)
   - measured: what the cards are worth over the chart (`sgs bj-ev --cards-study`): three-handed the play changes in 5.2% of decisions, 0.15% of the half per hand
   - not done: combining it with the showdown tables (`--table`, `--pot`); a chart that itself uses a count of bust cards, so the other players in the model use their cards too
-- [ ] Report hit/stand exploitability per table size in `sgs library` from `bj-check`
+- [x] Report hit/stand exploitability per table size in `sgs library` from `bj-check`: library entries `bj-check-2p` to `-6p` (`sgs bj-check --tsv`), printed by `sgs library` and under every `sgs advise --bj` table answer (self-test 30)
 - [ ] Hit/stand charts for players who bet their way to showdown (today: random hands at showdown)
   - done: measured (`sgs bj-ev --solve`, self-test 26) and stored as library tables. Six-handed over twelve flops the chart is the worse play in 18 of 2,318 decided situations: for the first to act on hard 15 to 17 in checked-down pots (by 0.8 to 1.8% of the blackjack half) and on hard 17 or 18 after betting (by 1.5 to 1.65%)
   - not done: hit/stand charts re-trained on those showdown hands, and betting solves that use them

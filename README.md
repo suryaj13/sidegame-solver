@@ -14,7 +14,7 @@ What it does today:
 | Hit/stand solver | Full strategy for the blackjack half, 2 to 6 players, every seat | Done, passes a best-response check |
 | Bomb pot betting solver | Flop-to-river strategy for one flop, 2 to 6 players, PLO4 or the blackjack split game | Done for 3 and 4 players with two bet sizes, and for 5 and 6 players with one (pot); 5 and 6 with two sizes run but need very long solves |
 | Web viewer | Hit/stand charts, a click-through explorer for solved hands, and "Ask the solver": `sgs` itself in the browser, on every core | Done |
-| Reference library | Precomputed answers with a manifest; `sgs advise` looks there first and solves live otherwise | 90 entries: hit/stand values for 2 to 6 players (fresh hands, after taking a card, and at the showdowns solved strategies reach), 73 solves (twelve flops three-, five- and six-handed, one four-handed), starting-hand rankings; see below |
+| Reference library | Precomputed answers with a manifest; `sgs advise` looks there first and solves live otherwise | 95 entries: hit/stand values for 2 to 6 players (fresh hands, after taking a card, and at the showdowns solved strategies reach), a best-response check of the hit/stand chart per table size, 73 solves (twelve flops three-, five- and six-handed, one four-handed), starting-hand rankings; see below |
 
 ## Quick start
 
@@ -182,6 +182,7 @@ Each check compares the fast code with something computed a second, slower way.
 | Betting tree | Chips conserved, folded players never act; default bet sizes by table size, and that `--bets` overrides them |
 | Betting solver | Learns a heads-up pot; the best-response checker separates solved play from random play; a checked-down 3-way split-game pot pays what the equity calculator says |
 | Hit/stand order | The order starts at the button and goes round in betting order, skipping folded players: all 238 combinations of table size, players still in and variant, against a plain walk round the table. In a checked-down three-way pot the button-first and button-last variants must give the same results by hit/stand position, with the first to act doing worst |
+| Hit/stand chart check | `sgs bj-check --tsv`: a written check reads back the same; a wrong header, a missing or repeated seat, a gain that is not "best minus solved", a share above one, a short or over-long row are all refused; `advise` quotes a check only from a usable entry for the table size asked; every shipped check is complete, its manifest headline equals its file, and the chart's share by seat in it matches a fresh simulation of the shipped policy (20 shares, 1 million deals each) |
 | Showdown tables | Written tables read back the same; unknown line names, impossible seats, short rows and other kinds of table are refused; every row of the shipped tables shows the policy's own hit rate for its key, and a checked-down table only has rows for full tables |
 | Hit/stand at real showdowns | `sgs bj-ev --solve`: with everyone checking, every deal is a checked-down three-way showdown and 156 situations match hands dealt by hand in the test; with a strategy that bets the river only on 20-21, bets happen as often as 20-21 is dealt and the bettor holds 20-21 at every such showdown |
 | Flop texture and stand-ins | Suit pattern, pairing and straight windows of known flops (the ace plays low in A-2-3); a different suit pattern or pairing is never a stand-in; the shortlist for K♦7♠2♥ starts with the K♠8♦3♣ solve, is sorted, respects its size limit and is empty for another stack depth |
@@ -463,6 +464,24 @@ hand, and the betting solver does not cover pineapple yet.
 ./sgs bj-check --players 2-6                       # best-response check
 ```
 
+`bj-check --tsv file` also writes the result as a table: per seat, the share of the blackjack half the chart wins
+and the share a player re-trained against the chart wins in its place. The library keeps one per table size
+(`bj-check-2p` to `bj-check-6p`, 8 million deals per training run and per simulation, built 2026-12-31): the most a
+seat gained was 0.040%, 0.034%, 0.040%, 0.021% and 0.013% of the half for 2 to 6 players, against the check's own
+noise of about 0.035%. `sgs library` prints that figure per table size and `sgs advise --bj` adds it under every
+table answer:
+
+```
+./sgs advise --bj --players 4 --seat 2 --pat 1 --total 16
+  ...
+  The chart itself: a player re-trained against it gained no more than 0.04% of the half in any seat (the check's own noise
+  is about +/- 0.04%; library entry bj-check-4p, 8000000 deals).
+```
+
+That is a lower bound on what a perfect opponent could gain, and the re-trained player sees only what the chart
+sees: its own total and how many cards each earlier player took. What the cards in view are worth on top is the
+`--cards-study` measurement below.
+
 Under each seat's chart, `bj-chart` lists the mixed cells that are really a rule about the players who drew.
 Example, last to act of three with hard 18 after one player stood pat and one drew: stand if the drawer took
 two or more cards, hit if they took exactly one.
@@ -695,6 +714,7 @@ python3 tools/verify_library.py      # independent check of the hit/stand tables
 | `bj-ev-2p` to `bj-ev-6p` | Value of standing and of hitting for every fresh two-card hand, every seat and situation, 20 million deals per table size | A second implementation of the game in Python (`tools/verify_library.py`: own evaluator, own card split, own dealing and payouts) agrees on all 131 situations it sampled enough to compare at 2 and 3 players, largest difference 2.07 standard errors. `make test` re-measures 205 three-player situations with another seed: largest difference 3.3 standard errors. |
 | `bj-ev-hit-2p` to `bj-ev-hit-6p` | Value of standing and of taking another card for a hand that has already taken one, two, or three or more cards, every seat and situation, 40 million deals per table size | The Python implementation agrees on all 151 situations it sampled enough to compare at 2, 3 and 4 players (largest difference 3.20 standard errors; see `sgs bj-ev` above for the follow-up on the first comparison). `make test` re-measures 247 three-player situations with another seed: largest difference 2.8 standard errors. The chart plays the better action in 5886 of 5889 decided situations; the 3 exceptions are near-even mixes (the chart hits 47%, 52% and 66% where standing or hitting is better by 0.2% to 7% of the half), and `sgs advise` answers from the measured values, not the chart. |
 | `bj-showdown-3p`, `bj-showdown-5p`, `bj-showdown-6p` | Value of standing and of hitting at the showdowns the stored split-game solves reach, by whether anyone bet and how many players are left; 20 million deals per solve, on the twelve flops solved three-, five- and six-handed. Each table has a `.report.txt` beside it listing where the chart plays the worse action | `tools/verify_library.py` has the solver write out showdowns (who is in, their cards, the board, the hit cards) and replays them in its own Python implementation: its own hit/stand order, card split, chart play and payouts. 96,985 three-handed, 124,115 five-handed and 284,901 six-handed showdowns replayed: 22, 27 and 77 situations with at least 2,000 samples, largest difference 1.61, 1.74 and 3.24 standard errors (3.24 is on the high side for 77 comparisons, so the six-handed replay was repeated: with another seed the largest of 78 was 2.04, and with 854,040 showdowns the 196 situations differ by −0.07 standard errors on average with a spread of 1.07, where pure chance gives 1.0, largest 2.66). `make test` checks that all 7,804 rows show exactly what the hit/stand policy does for their key The three-handed table was rebuilt over twelve flops on 2026-12-30 and replayed again: 298,070 showdowns, 59 situations, largest difference 3.23 standard errors; a second replay with another seed and twice the deals: 596,545 showdowns, 90 situations, largest 2.87. The five-handed table was rebuilt over twelve flops the same day: 384,166 showdowns replayed, 71 situations, largest difference 2.92. |
+| `bj-check-2p` to `bj-check-6p` | Best-response check of the hit/stand chart itself: per seat, what the chart wins and what a player re-trained against it wins, 8 million deals per training run and simulation (added 2026-12-31) | `make test` re-simulates the chart's share in all 20 seats from the shipped policy (largest difference 2.1 standard errors) and checks each manifest headline against its file; the gains themselves (0.013 to 0.040% of the half) are at the check's noise (0.035%) |
 | `plo4-3p-Th9h2c`, `plo4-4p-Th9h2c`, `plojack-3p-Th9h2c` | The three solves in `out/` | Best-response check, 40 million deals per seat (the logs in `out/`) |
 | `plo4-3p-<flop>`, `plojack-3p-<flop>` for K♠8♦3♣ (rainbow, dry), A♠7♦4♦ (two-tone, ace high), 9♠8♦6♣ (rainbow, connected), Q♥7♥7♣ (paired), J♥8♥4♥ (monotone) | Three-handed betting strategy, 20 million deals each, one thread, seed 1 | Best-response check, 20 million deals per seat: the most a seat gains by deviating is 0.019 to 0.028 antes per hand in PLO4 and 0.005 to 0.014 in the split game. Re-running the K♠8♦3♣ PLO4 command gave the same file byte for byte. |
 | `plo4-3p-<flop>`, `plojack-3p-<flop>` for A♠K♦6♣, K♥Q♥5♣, 7♠5♦2♣, Q♠J♦T♣, 6♥5♥4♣, 8♠8♦3♣ | The same three-handed tree and deal count, added 2026-12-30 (10:09 sprint run) | Best-response check, 20 million deals per seat: the most a seat gains by deviating is 0.014 to 0.020 antes per hand in PLO4 (6 solves) and 0.005 to 0.010 in the split game (6 solves). Re-running the 7♠5♦2♣ split-game command with this branch's build gave the same file byte for byte. |
@@ -716,7 +736,7 @@ both table sizes (12.8% and 3.8%).
 An entry is used only if all of these hold; otherwise it is reported as stale and the answer is computed live:
 
 - its rules version equals `RULES_VERSION` in `src/library.h` (bump it when a house rule changes),
-- its algorithm version equals the current one for its kind (`ALGO_SOLVE`, `ALGO_BJ_EV`),
+- its algorithm version equals the current one for its kind (`ALGO_SOLVE`, `ALGO_BJ_EV`, `ALGO_BJ_CHECK` and so on),
 - its file has the recorded hash,
 - every file it was built from (the hit/stand policy, for the split game) still has the hash it had then.
 
