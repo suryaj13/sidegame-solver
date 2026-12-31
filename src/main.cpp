@@ -41,7 +41,7 @@ static int usage() {
         "  sgs solve    --flop Th9h2c [--game plo4|plojack] [--players 3] [--stack 20] [--iters 20000000]\n"
         "               [--out out/solve.bin]            (see README for all options)\n"
         "  sgs query    --solve out/solve.bin [--path \"\"] [--hand AsKsQdJd] [--turn 5c] [--river 2d]\n"
-        "  sgs check    --solve out/solve.bin [--iters 4000000]            best-response check\n"
+        "  sgs check    --solve out/solve.bin [--iters 4000000] [--from-scratch]   best-response check\n"
         "  sgs repack   --solve old.bin --out new.bin                      rewrite a solve file in the packed format\n"
         "  sgs advise   --flop Th9h2c [--hand AhKhQsJs] [--path x/b50] ...  what do I do here? (library first, live otherwise)\n"
         "  sgs advise   --bj --players 4 --seat 2 --pat 1 --total 16        hit or stand?\n"

@@ -304,7 +304,7 @@ int cmdCheck(const Args& a) {
         printf("  %-22s solved %+.3f   best responder %+.3f   gain %+.3f antes (%.1f%% of the starting pot), measured to +/- %.3f\n",
                e.seatName(seat).c_str(), sofar.ev[seat], sofar.best[seat], sofar.gain[seat], 100 * sofar.gain[seat] / n, 2 * sofar.gainSE[seat]);
         fflush(stdout);
-    });
+    }, 1e300, a.has("from-scratch"));
     const double worst = r.worst;
     printf("largest gain from deviating: %.3f antes per hand (%.1f%% of the starting pot)\n", worst, 100 * worst / n);
     return 0;

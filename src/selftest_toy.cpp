@@ -209,14 +209,14 @@ Trained trainAndMeasure(const Engine& e, const Exact& x, uint64_t iters, uint64_
     return r;
 }
 
-// The procedure behind `sgs check`: one seat re-learns against frozen opponents.  Returns the exact
-// value of what it learned (mixed, and purified to its most likely action).
+// The responder behind `sgs check` (Engine::responder): one seat re-learns against frozen opponents.
+// Returns the exact value of what it learned (mixed, and purified to its most likely action).
 void responder(const Engine& e, const Exact& x, const std::vector<float>& target, int seat, uint64_t iters, double* mixed,
-               double* pure) {
-    Tables dev;
-    e.allocate(dev);
-    e.train(dev, &target, seat, iters, 1, 500 + (uint64_t)seat, 0.1, nullptr);
-    Strategy ds = e.finish(dev, iters);
+               double* pure, bool fromScratch = false) {
+    Strategy frozen;
+    frozen.prob = target;
+    frozen.rowWeight.assign(e.rows, 1.f);
+    const Strategy ds = e.responder(frozen, seat, iters, 1, fromScratch);
     Profile prof;
     same(prof, target, e.spec.tree.players);
     prof[seat] = &ds.prob;
@@ -370,6 +370,63 @@ int runToyGameTests() {
             printf("    beatable by (antes, both seats added): coin flips %.3f, 200k deals %.4f, 3.2M deals %.4f; first player's value %.4f\n",
                    convUni, a.conv, b.conv, b.ev[0]);
             printf("    the responder behind `sgs check` found all but %.4f antes of the exact best reply\n", worstMiss);
+        }
+    }
+
+    printf("[31] best-response check: the responder starts from the strategy it checks\n");
+    {
+        ToyGame g = leduc();
+        Engine e;
+        std::string err;
+        bool ok = e.initToy(g, &err);
+        CHECK(ok, "toy init: %s", err.c_str());
+        if (ok) {
+            Exact x{e, g};
+            const Trained t = trainAndMeasure(e, x, 3200000, 1);
+            Profile prof;
+            double warmShort[2], coldShort[2], warmLong[2], coldLong[2], exact[2];
+            for (int seat = 0; seat < 2; seat++) {
+                same(prof, t.st.prob, 2);
+                exact[seat] = x.br(seat, prof);
+                double mixed, pure;
+                // Given almost no deals, a responder that starts from the strategy still nearly plays
+                // it, so it earns about what the strategy earns; one that starts from nothing plays close to
+                // coin flips and reports a large loss, which says nothing about the strategy.
+                responder(e, x, t.st.prob, seat, 40, &mixed, &pure);
+                warmShort[seat] = mixed;
+                CHECK(std::fabs(mixed - t.ev[seat]) < 0.03, "seat %d: after 40 deals the responder earns %.4f, the strategy itself %.4f", seat, mixed, t.ev[seat]);
+                responder(e, x, t.st.prob, seat, 40, &mixed, &pure, true);
+                coldShort[seat] = std::max(mixed, pure);
+                CHECK(coldShort[seat] < t.ev[seat] - 0.2, "seat %d: a from-scratch responder with 40 deals earned %.4f against %.4f for the strategy", seat,
+                      coldShort[seat], t.ev[seat]);
+                // Given enough deals both find nearly all of the exact best reply, and neither can exceed it.
+                responder(e, x, t.st.prob, seat, 1000000, &mixed, &pure);
+                warmLong[seat] = std::max(mixed, pure);
+                responder(e, x, t.st.prob, seat, 1000000, &mixed, &pure, true);
+                coldLong[seat] = std::max(mixed, pure);
+                CHECK(warmLong[seat] <= exact[seat] + 1e-6 && coldLong[seat] <= exact[seat] + 1e-6, "seat %d: a responder beat the exact best reply %.5f (%.5f, %.5f)",
+                      seat, exact[seat], warmLong[seat], coldLong[seat]);
+                CHECK(warmLong[seat] > exact[seat] - 0.02 && warmLong[seat] > t.ev[seat] - 1e-3, "seat %d: the responder earned %.5f; exact best reply %.5f, the strategy itself %.5f",
+                      seat, warmLong[seat], exact[seat], t.ev[seat]);
+            }
+            // Against a strategy that is far from solved it must still find the weakness.
+            std::vector<float> uni = uniformProfile(e);
+            same(prof, uni, 2);
+            for (int seat = 0; seat < 2; seat++) {
+                double mixed, pure;
+                responder(e, x, uni, seat, 1000000, &mixed, &pure);
+                CHECK(std::max(mixed, pure) > x.br(seat, prof) - 0.05 && std::max(mixed, pure) <= x.br(seat, prof) + 1e-6,
+                      "seat %d against coin flips: responder %.4f, exact best reply %.4f", seat, std::max(mixed, pure), x.br(seat, prof));
+            }
+            // The packaged check: the default starts from the strategy, the flag gives the old one.
+            const Engine::CheckResult warm = e.check(t.st, 40, 400000, 1), cold = e.check(t.st, 40, 400000, 1, nullptr, 1e300, true);
+            CHECK(warm.gain[0] > -0.04 && warm.gain[1] > -0.04 && std::max(cold.gain[0], cold.gain[1]) < -0.2,
+                  "check() with 40 deals: gains %.4f %.4f starting from the strategy, %.4f %.4f from scratch", warm.gain[0], warm.gain[1], cold.gain[0], cold.gain[1]);
+            printf("    gain over the strategy, seat 1 / seat 2 (exact best reply %.4f / %.4f):\n"
+                   "      40 deals:  from the strategy %+.4f / %+.4f, from scratch %+.4f / %+.4f\n"
+                   "      1M deals:  from the strategy %+.4f / %+.4f, from scratch %+.4f / %+.4f\n",
+                   exact[0] - t.ev[0], exact[1] - t.ev[1], warmShort[0] - t.ev[0], warmShort[1] - t.ev[1], coldShort[0] - t.ev[0], coldShort[1] - t.ev[1],
+                   warmLong[0] - t.ev[0], warmLong[1] - t.ev[1], coldLong[0] - t.ev[0], coldLong[1] - t.ev[1]);
         }
     }
 

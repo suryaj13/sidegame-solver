@@ -486,15 +486,29 @@ void Engine::simulatePaired(const std::vector<float>& base, const std::vector<fl
     if (sePure) *sePure = std::sqrt(std::max(0.0, dp2 - dp * dp) / total);
 }
 
+Strategy Engine::responder(const Strategy& st, int seat, uint64_t iters, int threads, bool fromScratch) const {
+    Tables dev;
+    allocate(dev);
+    if (!fromScratch)
+        for (size_t i = 0; i < tree.nodes.size(); i++) {
+            const Node& nd = tree.nodes[i];
+            if (nd.type != DECISION || nd.player != seat) continue;
+            const uint64_t end = nd.offset + (uint64_t)nb[nd.street] * nd.nact;
+            for (uint64_t k = nd.offset; k < end; k++) {
+                dev.regret[k] = (float)(CHECK_START_REGRET * st.prob[k]);
+                dev.strat[k] = CHECK_START_VISITS * st.prob[k];
+            }
+        }
+    train(dev, &st.prob, seat, iters, threads, 500 + (uint64_t)seat, 0.1, nullptr);
+    return finish(dev, iters);
+}
+
 Engine::CheckResult Engine::check(const Strategy& st, uint64_t iters, uint64_t simIters, int threads,
-                                  const std::function<void(int, const CheckResult&)>& onSeat, double stopAbove) const {
+                                  const std::function<void(int, const CheckResult&)>& onSeat, double stopAbove, bool fromScratch) const {
     const int n = spec.tree.players;
     CheckResult r;
     for (int seat = 0; seat < n; seat++) {
-        Tables dev;
-        allocate(dev);
-        train(dev, &st.prob, seat, iters, threads, 500 + (uint64_t)seat, 0.1, nullptr);
-        const Strategy ds = finish(dev, iters);
+        const Strategy ds = responder(st, seat, iters, threads, fromScratch);
         // Every seat is measured on the same deals (same seed), so the baseline is the same each
         // time round; it is recorded from the first.
         double base[MAX_PLAYERS], mixed, pure, seMixed, sePure;
