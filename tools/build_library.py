@@ -45,7 +45,8 @@ SHOWDOWN_DEALS = 20_000_000  # per solve, for the hit/stand values at solved-str
 SHOWDOWN_TRAIN_DEALS = 20_000_000  # per solve, to re-solve hit/stand on those showdowns
 SHOWDOWN_CHECK_DEALS = 4_000_000   # per solve, per responder and for the comparison, in the check of the re-solved charts
 # Built after the betting solves, in this order: each kind is measured on the files of the ones before it.
-SHOWDOWN_KINDS = ("bj-ev-showdown", "bj-showdown-policy", "bj-ev-showdown-solved")
+SHOWDOWN_KINDS = ("bj-ev-showdown", "bj-showdown-policy", "bj-ev-showdown-solved", "bj-ev-showdown-solved-hit")
+SHOWDOWN_HIT_DEALS = 40_000_000  # per solve: decisions after a card are rarer than fresh hands
 # Starting-hand rankings: (game, players).  Bomb pots are multiway, so the big tables matter most.
 RANKS = [("plojack", 3), ("plojack", 6), ("plo4", 3), ("plo4", 6)]
 
@@ -103,7 +104,8 @@ def versions():
     return grab("RULES_VERSION"), {"solve": grab("ALGO_SOLVE"), "bj-ev": grab("ALGO_BJ_EV"), "hand-rank": grab("ALGO_HAND_RANK"),
                                    "bj-ev-hit": grab("ALGO_BJ_EV_HIT"), "bj-ev-showdown": grab("ALGO_BJ_SHOWDOWN"),
                                    "bj-check": grab("ALGO_BJ_CHECK"), "bj-showdown-policy": grab("ALGO_BJ_SHOWDOWN_POLICY"),
-                                   "bj-ev-showdown-solved": grab("ALGO_BJ_SHOWDOWN_SOLVED")}
+                                   "bj-ev-showdown-solved": grab("ALGO_BJ_SHOWDOWN_SOLVED"),
+                                   "bj-ev-showdown-solved-hit": grab("ALGO_BJ_SHOWDOWN_SOLVED_HIT")}
 
 
 def file_hash(path):
@@ -288,6 +290,17 @@ def plan():
             "cmd": ["./sgs", "bj-ev", "--solve", solve_list, "--showdown-policy", "library/" + pol,
                     "--iters", str(SHOWDOWN_DEALS), "--seed", "1", "--threads", "2", "--tsv", "library/" + rel],
         })
+        rel = "bj_showdown_solved_hit_%dp.tsv" % players
+        entries.append({
+            "id": "bj-showdown-solved-hit-%dp" % players, "kind": "bj-ev-showdown-solved-hit", "file": rel,
+            "what": ("Measured value of taking another card vs standing, for a hand that has already taken cards, at the showdowns the solved "
+                     "betting strategies reach, %d players dealt in, with every player on the re-solved charts" % players),
+            "params": {"players": players, "solves": len(have), "flops": " ".join(e["params"]["flop"] for e in have),
+                       "deals_per_solve": SHOWDOWN_HIT_DEALS, "seed": 1, "threads": 2, "policy": "library/" + pol},
+            "depends": [pol] + [e["file"] for e in have],
+            "cmd": ["./sgs", "bj-ev", "--solve", solve_list, "--showdown-policy", "library/" + pol, "--after-hit",
+                    "--iters", str(SHOWDOWN_HIT_DEALS), "--seed", "1", "--threads", "2", "--tsv", "library/" + rel],
+        })
     return entries
 
 
@@ -398,6 +411,16 @@ def measure(spec, output):
                 "meaning": ("what a responder trained against the charts gains in one hit/stand position, per showdown with a player there: "
                             "a lower bound on what a perfect opponent could gain. The betting strategies are the stored ones, solved with the "
                             "random-hands chart at showdown; showdown hands are the ones those strategies bring there")}
+    if spec["kind"] == "bj-ev-showdown-solved-hit":
+        m = re.search(r"All showdowns together, after a card: (\d+) situations decided, the chart plays the worse action in (\d+) of them", output)
+        if not m:
+            sys.exit("could not read the after-a-card showdown audit:\n" + output[-2000:])
+        rows = [r.split("\t") for r in open(path).read().splitlines()[1:]]
+        return {"situations_decided_at_4se_with_200_showdowns": int(m.group(1)), "chart_plays_the_worse_action_in": int(m.group(2)),
+                "largest_gap_se_in_situations_with_10000_showdowns": max(float(r[12]) for r in rows if float(r[8]) >= 10000),
+                "unit": "share of the blackjack half",
+                "meaning": ("every player is on the charts re-solved for these showdowns; the values, not the chart, answer `sgs advise`, so a "
+                            "situation where the chart mixes the wrong way still gets the better play")}
     if spec["kind"] in ("bj-ev-showdown", "bj-ev-showdown-solved"):
         m = re.search(r"All showdowns together: (\d+) situations decided, the chart plays the worse action in (\d+) of them; a player following "
                       r"the chart\s+gives up ([\d.]+)% of the blackjack half", output)
@@ -558,7 +581,7 @@ def main():
     done = list(keep)
 
     def finish(spec, why, output=""):
-        if spec["kind"] in ("bj-ev-showdown", "bj-ev-showdown-solved"):
+        if spec["kind"] in ("bj-ev-showdown", "bj-ev-showdown-solved", "bj-ev-showdown-solved-hit"):
             # The printed report is worth keeping next to the table: it lists every situation in
             # which the chart plays the worse action.  It is for reading; nothing depends on it.
             with open(lib_path(spec["file"])[:-4] + ".report.txt", "w") as f:

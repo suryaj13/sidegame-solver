@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 
 namespace sg {
 
@@ -195,7 +196,6 @@ static int adviseBj(const Args& a, const Library* lib) {
             printf("in a pot nobody bet into nobody has folded, so --players must equal --table (%d)\n", table);
             return 1;
         }
-        if (drawn > 0) { printf("--table / --pot cover fresh two-card hands only; leave them out with --drawn\n"); return 1; }
     }
     if (seat < 1 || seat > n) { printf("--seat is your place in the hit/stand order, 1 (the button, first) to %d\n", n); return 1; }
     if (pat < 0 || pat > seat - 1 || (one >= 0 && pat + one > seat - 1)) {
@@ -307,19 +307,27 @@ static int adviseBj(const Args& a, const Library* lib) {
         std::string skipped;
         r.entry = lib ? lib->find(kind, {{"players", std::to_string(table)}}, &skipped) : nullptr;
         printf("%s", skipped.c_str());
-        BJShowdownTable sd;
         if (!r.entry) return r;
+        if (drawn) {
+            std::unique_ptr<BJShowdownHitTable> sd(new BJShowdownHitTable());
+            if (!readBjShowdownHitTsv(lib->path(*r.entry), *sd, &r.err)) { if (r.err.empty()) r.err = "unreadable"; return r; }
+            const BJAfterHitValues& sv = sd->v[pot == "bet" ? 1 : 0][n];
+            if (!sv.cell.empty()) r.cell = one >= 0 ? sv.at(seat - 1, pat, one, drawn, soft, total) : sv.byPat(seat - 1, pat, drawn, soft, total);
+            return r;
+        }
+        BJShowdownTable sd;
         if (!readBjShowdownTsv(lib->path(*r.entry), sd, &r.err)) { if (r.err.empty()) r.err = "unreadable"; return r; }
         const BJActionValues& sv = sd.v[pot == "bet" ? 1 : 0][n];
         if (!sv.cell.empty()) r.cell = one >= 0 ? sv.at(seat - 1, pat, one, soft, total) : sv.byPat(seat - 1, pat, soft, total);
         return r;
     };
-    const ShowdownAnswer solved = lookup("bj-ev-showdown-solved"), plain = lookup("bj-ev-showdown");
+    // After a card only the re-solved charts have a table.
+    const ShowdownAnswer solved = lookup(drawn ? "bj-ev-showdown-solved-hit" : "bj-ev-showdown-solved"), plain = drawn ? ShowdownAnswer() : lookup("bj-ev-showdown");
     const bool useSolved = solved.usable();
     const ShowdownAnswer& ans = useSolved ? solved : plain;
     if (!ans.entry || !ans.err.empty()) {
-        printf("  no usable library table for %d-handed pots%s%s.  Measure one solve with\n  `sgs bj-ev --solve <a plojack solve>`, or build the library with `python3 tools/build_library.py`.\n",
-               table, ans.err.empty() ? "" : ": ", ans.err.c_str());
+        printf("  no usable library table for %d-handed pots%s%s%s.  Measure one solve with\n  `sgs bj-ev --solve <a plojack solve>`, or build the library with `python3 tools/build_library.py`.\n",
+               table, drawn ? " after taking a card" : "", ans.err.empty() ? "" : ": ", ans.err.c_str());
         bottom();
         return 0;
     }
@@ -336,8 +344,8 @@ static int adviseBj(const Args& a, const Library* lib) {
     showV.gap = g2;
     showV.se = s2;
     const char* v2 = std::fabs(g2) < 2 * s2 ? "TOO CLOSE TO CALL" : g2 > 0 ? "HIT" : "STAND";
-    printf("  %s.  Hitting wins %.1f%% of the half, standing %.1f%%: %+.1f%% for hitting (+/- %.1f).\n", v2, 100 * sc.evHit(), 100 * sc.evStand(),
-           100 * g2, 100 * 2 * s2);
+    printf("  %s.  %s wins %.1f%% of the half, standing %.1f%%: %+.1f%% for hitting (+/- %.1f).\n", v2, drawn ? "Taking another card" : "Hitting",
+           100 * sc.evHit(), 100 * sc.evStand(), 100 * g2, 100 * 2 * s2);
     const bool decided1 = std::fabs(gap) >= 2 * se && !(anyHit && anyStand), decided2 = std::fabs(g2) >= 2 * s2;
     if (decided1 && decided2 && (gap > 0) != (g2 > 0))
         printf("  This is the opposite of the random-hands answer above.  Players who reach this kind of showdown hold %s blackjack\n"

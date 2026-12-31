@@ -75,6 +75,9 @@ def accuracy_line(e):
         if kind == "bj-ev-showdown-solved":
             return "With every player on the re-solved charts, they play the worse action in %d of %d decided situations." % (
                 a["chart_plays_the_worse_action_in"], a["situations_decided_at_4se_with_400_showdowns"])
+        if kind == "bj-ev-showdown-solved-hit":
+            return "After a card, the re-solved charts play the worse action in %d of %d decided situations; the stored values answer, not the chart." % (
+                a["chart_plays_the_worse_action_in"], a["situations_decided_at_4se_with_200_showdowns"])
         if kind == "bj-showdown-policy":
             return ("A position re-trained against the re-solved charts gained no more than %.3f%% of the blackjack half (+/- %.3f); "
                     "against the random-hands chart on the same showdowns, %.3f%%." % (
@@ -93,7 +96,7 @@ def accuracy_line(e):
 def library_records(manifest):
     """The viewer's records for a parsed library manifest: a summary first, then one per entry."""
     group = {"solve": "solves", "hand-rank": "hands", "bj-ev": "bj", "bj-ev-hit": "bj", "bj-ev-showdown": "bj", "bj-check": "bj",
-             "bj-showdown-policy": "bj", "bj-ev-showdown-solved": "bj"}
+             "bj-showdown-policy": "bj", "bj-ev-showdown-solved": "bj", "bj-ev-showdown-solved-hit": "bj"}
     recs = []
     for e in manifest["entries"]:
         p = e.get("params") or {}
