@@ -278,7 +278,7 @@ static int cmdRankHands(const Args& a) {
     return 0;
 }
 
-int main(int argc, char** argv) {
+static int run(int argc, char** argv) {
     if (argc < 2) return usage();
     std::string cmd = argv[1];
     Args a(argc, argv, 2);
@@ -298,3 +298,15 @@ int main(int argc, char** argv) {
     if (cmd == "library") return cmdLibrary(a);
     return usage();
 }
+
+int main(int argc, char** argv) { return run(argc, argv); }
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+// The browser build calls this once per command (web/solver-worker.js); argv is laid out like main's.
+extern "C" EMSCRIPTEN_KEEPALIVE int sgs_run(int argc, char** argv) {
+    int rc = run(argc, argv);
+    fflush(stdout);
+    return rc;
+}
+#endif

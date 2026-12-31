@@ -24,7 +24,22 @@ solves: sgs
 	for s in plo4_3way plo4_4way plojack_3way; do ./sgs check --solve out/$$s.bin --iters 40000000 --sim 6000000 > out/$$s.check.log; done
 	python3 tools/build_web.py
 
-clean:
-	rm -rf build sgs
+# The same solver for the browser (the "Ask the solver" tab of the viewer). Needs Emscripten's em++.
+# Writes web/sgs/: the WebAssembly build, plus a copy of the library, the stored solves and the hit/stand policy for it to read.
+EMXX ?= em++
+wasm:
+	@mkdir -p web/sgs/fs/data
+	$(EMXX) -O3 -std=c++17 -pthread $(SRC) -o web/sgs/sgs.js \
+		-sMODULARIZE=1 -sEXPORT_NAME=createSgs -sEXIT_RUNTIME=0 -sENVIRONMENT=worker \
+		-sEXPORTED_FUNCTIONS='["_sgs_run","_malloc","_free"]' -sEXPORTED_RUNTIME_METHODS='["FS","allocateUTF8"]' \
+		-sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=268435456 -sMAXIMUM_MEMORY=2147483648 \
+		-sPTHREAD_POOL_SIZE='navigator.hardwareConcurrency+4' -Wno-pthreads-mem-growth
+	rm -rf web/sgs/fs/library && cp -r library web/sgs/fs/library
+	cp data/bj_policy.bin web/sgs/fs/data/
+	mkdir -p web/sgs/fs/out && cp out/*.bin web/sgs/fs/out/
+	cd web/sgs/fs && find . -type f ! -name index.json | sed 's|^\./||' | sort | python3 -c 'import sys, json; print(json.dumps(sys.stdin.read().split()))' > index.json
 
-.PHONY: test solves clean
+clean:
+	rm -rf build sgs web/sgs
+
+.PHONY: test solves wasm clean

@@ -7,7 +7,7 @@
 <meta name="claude:search" content="Solved strategy charts for poker home-game side games: bomb pots and a PLO / blackjack split-pot game. Pick the number of players and your seat to see when to hit or stand, or click through a bomb pot hand action by action to see how often each group of hands checks, bets, calls or folds. Looks like a printed blackjack strategy card with coloured cells and bars. Also known as a bomb pot solver or GTO chart viewer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{
   /* Layout idea: a laminated strategy card. Cool card stock, ink, condensed caps; colour is reserved for actions. */
@@ -52,6 +52,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 <nav class="tabs" aria-label="Charts">
   <a class="tab" href="#hit-stand" id="tab-hit-stand">Hit or stand</a>
   <a class="tab" href="#bomb-pot" id="tab-bomb-pot">Bomb pot betting</a>
+  <a class="tab" href="#ask" id="tab-ask">Ask the solver</a>
   <a class="tab" href="#library" id="tab-library">Library</a>
 </nav>
 
@@ -175,7 +176,52 @@ td.c.r{background:transparent;color:var(--muted);font-weight:600}
   <div class="lib" id="lib-rows"></div>
 </section>
 
+<style>
+.ask{display:flex;flex-direction:column;gap:16px}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px 20px}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field.wide{grid-column:1/-1}
+.field > span{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.field input[type=text]{width:100%;min-height:42px;padding:8px 10px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);font:500 17px/1.2 var(--body)}
+.field input[aria-invalid="true"]{border-color:var(--hit)}
+.field small{font-size:13px;color:var(--muted)}
+.field small.bad{color:var(--hit)}
+.peek{display:flex;flex-wrap:wrap;gap:4px}
+.peek:empty{display:none}
+.peek .pc{min-width:30px;height:36px;font-size:20px}
+.askbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.go{border:2px solid var(--ink);background:var(--ink);color:var(--bg);padding:10px 22px;font:800 22px/1 var(--display);text-transform:uppercase;letter-spacing:.03em}
+.go[disabled]{opacity:.45;cursor:default}
+.go.quiet{background:transparent;color:var(--ink)}
+.cmdline{font:500 14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--muted);overflow-wrap:anywhere}
+pre.out{margin:0;padding:16px;min-height:120px;max-height:70vh;overflow:auto;background:var(--surface);border:1.5px solid var(--line);font:500 14px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+pre.out:empty::before{content:"The answer shows up here.";color:var(--muted)}
+.dl{display:flex;flex-wrap:wrap;gap:8px}
+.dl a{border:1.5px solid var(--ink);padding:6px 12px;font-weight:600;color:var(--ink);text-decoration:none}
+</style>
+<section class="view" id="view-ask" hidden>
+  <h2>Ask the solver</h2>
+  <p>The solver itself, running in this tab on your own processor cores. It answers from the reference library when the spot is stored there, works it out live when it is not, and says which it did.</p>
+  <div class="controls">
+    <div class="ctl"><span id="lbl-ask-mode">Question</span><div class="seg" id="seg-ask-mode" role="group" aria-labelledby="lbl-ask-mode"></div></div>
+  </div>
+  <form class="ask" id="ask-form" autocomplete="off">
+    <p class="muted" id="ask-help"></p>
+    <div class="controls" id="ask-segs"></div>
+    <div class="fields" id="ask-fields"></div>
+    <div class="askbar">
+      <button class="go" type="submit" id="ask-run">Run</button>
+      <button class="go quiet" type="button" id="ask-stop" hidden>Stop</button>
+      <span class="muted" id="ask-status" role="status"></span>
+    </div>
+    <div class="cmdline" id="ask-cmd"></div>
+  </form>
+  <pre class="out" id="ask-out" tabindex="0" aria-label="Solver output"></pre>
+  <div class="dl" id="ask-files"></div>
+</section>
+
 </div>
+
 <script>
 const $ = (id) => document.getElementById(id);
 const el = (tag, attrs = {}, ...kids) => {
@@ -411,16 +457,259 @@ function renderLibrary() {
   }));
 }
 
+/* ---------- ask the solver (the WebAssembly build of sgs, see solver-worker.js) ---------- */
+const GAMES = [['plo4', 'PLO4'], ['plojack', 'PLO + blackjack']];
+const ask = {
+  mode: 'bj', worker: null, busy: false, id: 0, t0: 0, tick: null, cores: navigator.hardwareConcurrency || 2, built: null,
+  v: {
+    bj: { players: 3, seat: 1, pat: 0, drawn: 0, soft: 'hard', hand: '', board: '', total: '16', took: '' },
+    spot: { game: 'plo4', players: 3, board: 'Th9h2c', hand: 'AhKhQsJs', path: 'x/x' },
+    hand: { game: 'plojack', players: 4, hand: 'AhKhTsTd' },
+    equity: { game: 'plo4', hands: 'AsKsQdJd, random, random', board: 'Th9h2c', board2: '' },
+    raw: { cmd: 'library' },
+  },
+};
+const ASK_MODES = [['bj', 'Hit or stand'], ['spot', 'Bet or check'], ['hand', 'Starting hand'], ['equity', 'Equity'], ['raw', 'Any command']];
+const ASK_HELP = {
+  bj: 'The blackjack half at showdown. Give your four cards and the full board and it works out which two are your blackjack hand, then answers for the cards you can see. Without cards it answers from your total alone.',
+  spot: 'A bomb pot betting spot. Stored flops answer at once. Any other flop is solved here, which takes about a minute or two depending on how many cores you have.',
+  hand: 'How much of the pot four cards win before the flop against random hands.',
+  equity: 'Pot share for known or random hands. List one hand per player, separated by commas, and write "random" for an unknown hand.',
+  raw: 'Any sgs command, typed as you would in a terminal. Try "library", or "solve --flop Kd7s2h --players 3 --iters 2000000 --out out/my_solve.bin" to get a solve file to download.',
+};
+
+// Cards as the solver reads them: rank then suit, like AsKd7s5d. Returns null when the text is not cards.
+function parseCards(text) {
+  const t = text.replace(/[\s,]/g, '').replace(/10/g, 'T');
+  if (t.length % 2) return null;
+  const out = [];
+  for (let i = 0; i < t.length; i += 2) {
+    const r = t[i].toUpperCase(), s = t[i + 1].toLowerCase();
+    if (!'23456789TJQKA'.includes(r) || !'shdc'.includes(s) || out.includes(r + s)) return null;
+    out.push(r + s);
+  }
+  return out;
+}
+
+function askField(key, label, opts = {}) {
+  const v = ask.v[ask.mode];
+  const input = el('input', { type: 'text', id: 'ask-' + key, value: v[key], placeholder: opts.placeholder || '', spellcheck: 'false', autocapitalize: 'off' });
+  const peek = opts.cards ? el('div', { class: 'peek', 'aria-hidden': 'true' }) : null;
+  const note = el('small', { text: opts.note || '' });
+  const check = () => {
+    v[key] = input.value.trim();
+    let bad = '';
+    if (opts.cards) {
+      const cards = v[key] ? parseCards(v[key]) : [];
+      if (!cards) bad = 'Write cards as rank and suit, like AsKd7s5d, with no card twice.';
+      else if (cards.length && !opts.cards.includes(cards.length)) bad = 'Needs ' + opts.cards.join(' or ') + ' cards.';
+      peek.replaceChildren(...(cards || []).map(cardNode));
+    }
+    input.setAttribute('aria-invalid', String(!!bad));
+    note.textContent = bad || opts.note || '';
+    note.className = bad ? 'bad' : '';
+    askCommand();
+  };
+  input.addEventListener('input', check);
+  const box = el('label', { class: 'field' + (opts.wide ? ' wide' : '') }, el('span', { text: label }), input);
+  if (peek) box.append(peek);
+  box.append(note);
+  check();
+  return box;
+}
+
+function askSeg(key, label, items) {
+  const v = ask.v[ask.mode];
+  const box = el('div', { class: 'seg', role: 'group', 'aria-label': label });
+  segment(box, items, v[key], (value) => { v[key] = value; drawAsk(); });
+  return el('div', { class: 'ctl' }, el('span', { text: label }), box);
+}
+
+function drawAsk() {
+  segment($('seg-ask-mode'), ASK_MODES, ask.mode, (m) => {
+    ask.mode = m;
+    if (!ask.busy) { $('ask-out').textContent = ''; $('ask-files').replaceChildren(); askStatus(ask.built === false ? $('ask-status').textContent : ''); }
+    drawAsk();
+  });
+  $('ask-help').textContent = ASK_HELP[ask.mode];
+  const v = ask.v[ask.mode], segs = [], fields = [];
+  const players = (from) => askSeg('players', ask.mode === 'bj' ? 'Players at showdown' : 'Players dealt in', Array.from({ length: 7 - from }, (_, i) => [from + i, String(from + i)]));
+  if (ask.mode === 'bj') {
+    v.seat = Math.min(v.seat, v.players);
+    v.pat = Math.min(v.pat, v.seat - 1);
+    segs.push(players(2),
+      askSeg('seat', 'Your turn to hit or stand', Array.from({ length: v.players }, (_, i) => [i + 1, i === 0 ? '1st (button)' : ordinal(i + 1)])));
+    if (v.seat > 1) segs.push(askSeg('pat', 'Players before you who took no card', Array.from({ length: v.seat }, (_, i) => [i, String(i)])));
+    fields.push(
+      askField('hand', 'Your four cards', { cards: [4], placeholder: 'AsKd7s5d', note: 'With the board, this gives the answer for the cards you can see.' }),
+      askField('board', 'Board, all five cards', { cards: [5], placeholder: 'Th9h2h5c3d' }),
+      askField('took', 'Cards you have taken, in order', { cards: [1, 2, 3], placeholder: 'none yet', note: 'Needs your four cards and the board.' }));
+    fields.push(askField('total', 'Or just your blackjack total', { placeholder: '16', note: '4 to 21. Only used when the cards above are empty, along with the two choices below.' }));
+    fields.push(el('div', { class: 'field wide' }, el('div', { class: 'controls' },
+      askSeg('soft', 'Ace counted as 11', [['hard', 'No'], ['soft', 'Yes']]),
+      askSeg('drawn', 'Cards you have taken', [[0, '0'], [1, '1'], [2, '2'], [3, '3+']]))));
+  } else if (ask.mode === 'spot') {
+    segs.push(askSeg('game', 'Game', GAMES), players(2));
+    fields.push(
+      askField('board', 'Board so far', { cards: [3, 4, 5], placeholder: 'Th9h2c', note: 'Flop, then the turn and river if they are out.' }),
+      askField('hand', 'Your four cards', { cards: [4], placeholder: 'AhKhQsJs', note: 'Optional. Marks the row your hand falls in.' }),
+      askField('path', 'Action so far', { placeholder: 'x/x', note: 'Joined with /. x check, c call, f fold, b50 and b100 bets, r100 raise, allin. Empty for first to act.', wide: true }));
+  } else if (ask.mode === 'hand') {
+    segs.push(askSeg('game', 'Game', GAMES), players(2));
+    fields.push(askField('hand', 'Your four cards', { cards: [4], placeholder: 'AhKhTsTd' }));
+  } else if (ask.mode === 'equity') {
+    segs.push(askSeg('game', 'Game', [...GAMES, ['plo5', 'PLO5'], ['holdem', "Hold'em"], ['pineapple', 'Pineapple']]));
+    fields.push(
+      askField('hands', 'Hands, one per player', { placeholder: 'AsKsQdJd, random, random', wide: true }),
+      askField('board', 'Board', { cards: [3, 4, 5], placeholder: 'none', note: 'Optional.' }),
+      askField('board2', 'Second board', { cards: [3, 4, 5], placeholder: 'none', note: 'Optional, for double-board bomb pots.' }));
+  } else {
+    fields.push(askField('cmd', 'Command', { placeholder: 'library', wide: true }));
+  }
+  $('ask-segs').replaceChildren(...segs);
+  $('ask-fields').replaceChildren(...fields);
+  askCommand();
+}
+
+// The arguments for the current form, or a string saying what is missing.
+function askArgs() {
+  const v = ask.v[ask.mode], cards = (s) => (parseCards(s) || []).join('');
+  if ($('ask-fields').querySelector('[aria-invalid="true"]')) return 'Fix the field marked in red first.';
+  if (ask.mode === 'bj') {
+    const a = ['advise', '--bj', '--players', v.players, '--seat', v.seat, '--pat', v.pat];
+    if (v.hand || v.board) {
+      if (!v.hand || !v.board) return 'Give both your four cards and the board, or neither.';
+      a.push('--hand', cards(v.hand), '--board', cards(v.board));
+      if (v.took) a.push('--took', cards(v.took));
+    } else {
+      const total = Number(v.total);
+      if (!Number.isInteger(total) || total < 4 || total > 21) return 'Give your total, 4 to 21, or your cards.';
+      if (v.took) return 'Cards you have taken need your four cards and the board as well.';
+      a.push('--total', total);
+      if (v.soft === 'soft') a.push('--soft');
+      if (v.drawn) a.push('--drawn', v.drawn);
+    }
+    return a;
+  }
+  if (ask.mode === 'spot') {
+    const b = parseCards(v.board) || [];
+    if (b.length < 3) return 'Give the flop.';
+    const a = ['advise', '--game', v.game, '--players', v.players, '--flop', b.slice(0, 3).join('')];
+    if (b[3]) a.push('--turn', b[3]);
+    if (b[4]) a.push('--river', b[4]);
+    if (v.hand) a.push('--hand', cards(v.hand));
+    if (v.path) a.push('--path', v.path.replace(/\s/g, ''));
+    return a;
+  }
+  if (ask.mode === 'hand') return v.hand ? ['advise', '--hand', cards(v.hand), '--game', v.game, '--players', v.players] : 'Give your four cards.';
+  if (ask.mode === 'equity') {
+    const hands = v.hands.split(',').map((h) => h.trim()).filter(Boolean).map((h) => /^(random|\?)$/i.test(h) ? 'random' : cards(h));
+    if (hands.length < 2 || hands.includes('')) return 'List at least two hands, as cards or "random".';
+    const a = ['equity', '--game', v.game, '--hands', hands.join(',')];
+    if (v.board) a.push('--board', cards(v.board));
+    if (v.board2) a.push('--board2', cards(v.board2));
+    return a;
+  }
+  const words = (v.cmd.match(/"[^"]*"|\S+/g) || []).map((w) => w.replace(/^"|"$/g, ''));
+  while (words.length && /^(\.\/)?sgs$/.test(words[0])) words.shift();
+  return words.length ? words : 'Type a command.';
+}
+
+function askCommand() {
+  const a = askArgs();
+  $('ask-cmd').textContent = Array.isArray(a) ? './sgs ' + a.map((w) => /\s/.test(w) || w === '' ? `"${w}"` : w).join(' ') : a;
+  $('ask-run').disabled = ask.busy || !Array.isArray(a) || ask.built === false;
+}
+
+function askStatus(text) { $('ask-status').textContent = text; }
+
+function askDone(text) {
+  clearInterval(ask.tick);
+  ask.busy = false;
+  $('ask-stop').hidden = true;
+  askStatus(text);
+  askCommand();
+}
+
+function askWorker() {
+  if (ask.worker) return ask.worker;
+  ask.worker = new Worker('solver-worker.js');
+  ask.worker.onmessage = (e) => {
+    const m = e.data;
+    if (m.type === 'out') {
+      const out = $('ask-out'), stick = out.scrollTop + out.clientHeight >= out.scrollHeight - 8;
+      out.append(m.text + '\n');
+      if (stick) out.scrollTop = out.scrollHeight;
+    } else if (m.type === 'done' && m.id === ask.id) {
+      const secs = (m.ms / 1000).toFixed(m.ms < 10000 ? 1 : 0);
+      for (const f of m.files || [])
+        $('ask-files').append(el('a', { href: URL.createObjectURL(new Blob([f.data])), download: f.name, text: `Download ${f.name} (${Math.ceil(f.data.length / 1024)} KB)` }));
+      askDone(m.error ? 'The solver did not start: ' + m.error : m.rc === 0 ? `Done in ${secs} s on ${ask.cores} cores.` : `Stopped with an error after ${secs} s.`);
+    }
+  };
+  ask.worker.onerror = (e) => {
+    ask.worker.terminate();
+    ask.worker = null;
+    if (ask.busy) askDone('The solver stopped unexpectedly' + (e.message ? ': ' + e.message : '.') + ' A very large solve can run out of the 2 GB a browser tab allows.');
+  };
+  return ask.worker;
+}
+
+function askRun(e) {
+  e.preventDefault();
+  const args = askArgs();
+  if (ask.busy || !Array.isArray(args)) return;
+  if (!crossOriginIsolated) { askStatus('This tab is not set up for multi-core yet. Reload the page once; if that does not help, this browser blocks the service worker it needs.'); return; }
+  ask.busy = true;
+  ask.id++;
+  ask.t0 = performance.now();
+  $('ask-out').textContent = '';
+  $('ask-files').replaceChildren();
+  $('ask-stop').hidden = false;
+  askCommand();
+  const beat = () => askStatus(`Working, ${Math.round((performance.now() - ask.t0) / 1000)} s so far on ${ask.cores} cores.`);
+  beat();
+  ask.tick = setInterval(beat, 1000);
+  askWorker().postMessage({ id: ask.id, args: args.map(String) });
+}
+
+function askStop() {
+  if (!ask.busy) return;
+  ask.worker.terminate();   // a running solve cannot be interrupted any other way
+  ask.worker = null;
+  askDone('Stopped.');
+}
+
+async function initAsk() {
+  $('ask-form').addEventListener('submit', askRun);
+  $('ask-stop').addEventListener('click', askStop);
+  drawAsk();
+  // The solver uses threads, which browsers only allow on pages with two headers a static host cannot send.
+  // coi-sw.js adds them; the page has to reload once after it installs.
+  if (!crossOriginIsolated && 'serviceWorker' in navigator && isSecureContext) {
+    try {
+      await navigator.serviceWorker.register('coi-sw.js');
+      await navigator.serviceWorker.ready;
+      if (!sessionStorage.getItem('sgs-coi-reload')) { sessionStorage.setItem('sgs-coi-reload', '1'); location.reload(); return; }
+    } catch (err) { /* reported when Run is pressed */ }
+  }
+  try { ask.built = (await fetch('sgs/fs/index.json', { method: 'HEAD' })).ok; } catch (err) { ask.built = false; }
+  if (!ask.built) askStatus('The in-browser solver is not built in this copy. Run "make wasm" (needs Emscripten), then reload.');
+  askCommand();
+}
+
 /* ---------- views ---------- */
 function showView() {
-  const view = location.hash === '#bomb-pot' ? 'bomb-pot' : location.hash === '#library' ? 'library' : 'hit-stand';
-  for (const v of ['hit-stand', 'bomb-pot', 'library']) {
+  const views = ['hit-stand', 'bomb-pot', 'ask', 'library'];
+  const view = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'hit-stand';
+  for (const v of views) {
     $('view-' + v).hidden = v !== view;
     if (v === view) $('tab-' + v).setAttribute('aria-current', 'page'); else $('tab-' + v).removeAttribute('aria-current');
   }
 }
 addEventListener('hashchange', showView);
 showView();
+initAsk();
 loadBJ().catch(() => { $('bj-share').textContent = 'The chart data did not load. If you opened this file directly, serve the folder instead: python3 -m http.server'; });
 loadLibrary().catch(() => { $('lib-summary').textContent = 'The library list did not load. Run python3 tools/build_web.py --library, and if you opened this file directly, serve the folder instead: python3 -m http.server'; });
 loadSolves().catch(() => { $('bp-title').textContent = 'The solved hands did not load'; $('bp-sub').textContent = 'If you opened this file directly, serve the folder instead: python3 -m http.server'; });

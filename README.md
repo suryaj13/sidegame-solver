@@ -3,6 +3,9 @@
 A solver for the poker side games a home game actually plays: PLO4 bomb pots, and the PLO / blackjack
 split-pot game. One C++ binary (`sgs`), no dependencies, plus a small web viewer for the results.
 
+**[Open it in the browser](https://suryaj13.github.io/sidegame-solver/)**: the charts, the solved hands, and the
+solver itself under "Ask the solver", compiled to WebAssembly and running on your own cores. No install, no account.
+
 What it does today:
 
 | Piece | What you get | Status |
@@ -10,7 +13,7 @@ What it does today:
 | Equity calculator | Multiway equity for PLO4, PLO5, hold'em and pineapple, one or two boards, exact when it can enumerate | Done, tested |
 | Hit/stand solver | Full strategy for the blackjack half, 2 to 6 players, every seat | Done, passes a best-response check |
 | Bomb pot betting solver | Flop-to-river strategy for one flop, 2 to 6 players, PLO4 or the blackjack split game | Done for 3 and 4 players with two bet sizes, and for 5 and 6 players with one (pot); 5 and 6 with two sizes run but need very long solves |
-| Web viewer | Hit/stand charts and a click-through explorer for solved hands | Done |
+| Web viewer | Hit/stand charts, a click-through explorer for solved hands, and "Ask the solver": `sgs` itself in the browser, on every core | Done |
 | Reference library | Precomputed answers with a manifest; `sgs advise` looks there first and solves live otherwise | 90 entries: hit/stand values for 2 to 6 players (fresh hands, after taking a card, and at the showdowns solved strategies reach), 73 solves (twelve flops three-, five- and six-handed, one four-handed), starting-hand rankings; see below |
 
 ## Quick start
@@ -36,6 +39,29 @@ T♥ 9♥ 2♣ (`out/*.bin`), so every command above works straight after `make`
 To open the viewer: `cd web && python3 -m http.server`, then visit http://localhost:8000. Its Library tab lists every
 library entry with its deal count and accuracy; `python3 tools/build_web.py --library` refreshes that list after
 the library changes (CI fails if it is out of step with the manifest).
+
+### The solver in the browser
+
+`make wasm` (needs Emscripten; `sudo apt-get install emscripten` on Ubuntu 24.04) compiles the same sources to
+WebAssembly and writes `web/sgs/`, together with a copy of the library, the stored solves and the hit/stand
+policy. The viewer's "Ask the solver" tab then runs `sgs` in the page: hit or stand from your cards or your total,
+a betting spot, a starting hand, equity, or any command typed as in a terminal. Files a command writes (`--out`,
+`--json`, `--tsv`) come back as downloads. `.github/workflows/pages.yml` does this build and publishes `web/` to
+GitHub Pages on every push to `main`.
+
+- It is the same code as the binary, called once per question. Checked on 2026-12-30: `equity --game plo4 --hands
+  AsKsQdJd,random,random --board Th9h2c --iters 2000000` and `advise --bj --players 3 --seat 1 --hand 2s3d7s9d
+  --board 2h3h4h5c3c` printed the same numbers from both builds. Live solves share tables between threads, so
+  their numbers move a little from run to run in either build.
+- It uses every core. Browsers only allow threads on pages served with two headers that a static host cannot
+  send, so `web/coi-sw.js` (a service worker) adds them and the page reloads once the first time it is opened.
+- Library files are fetched when the solver first opens them: a hit/stand question downloads a few KB, and a
+  betting question pulls only the stored solves it reads.
+- Speed, measured on 2026-12-30 on 2 cores (aarch64, headless Chrome 159): `advise --flop Kd7s2h --hand AsAdKsQd
+  --path x/x` (a live 2,000,000-deal solve and its check) took 23 s in the page against 19.8 s for the native
+  binary on the same machine; a stored flop answered in 2.8 s including the downloads, hit or stand in 0.1 s.
+- A browser tab gets at most 2 GB of memory, so the long five- and six-handed two-size solves still belong on
+  the native binary. The Stop button ends a running command by discarding its worker.
 
 ## The blackjack split game, as implemented
 
@@ -757,7 +783,7 @@ tools/bench.py      fixed speed benchmark; history in BENCHMARKS.md
 tools/build_library.py   builds library/ and its manifest
 tools/verify_library.py  independent Python check of the hit/stand tables, showdown tables and rankings
 library/            reference library
-web/                viewer
+web/                viewer; solver-worker.js and coi-sw.js run the WebAssembly build that `make wasm` writes to web/sgs/
 data/, out/         trained hit/stand strategy and example solves
 ```
 
