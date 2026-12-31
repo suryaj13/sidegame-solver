@@ -41,7 +41,8 @@ static int usage() {
         "  sgs bj-check [--players 3] [--policy ...] [--iters 4000000] [--tsv file]   best-response check\n"
         "  sgs bj-ev    [--players 3] [--iters 4000000] [--tsv out.tsv]    measured gain from hitting, per situation\n"
         "  sgs bj-train --solve a.bin,b.bin --out file [--iters 20000000]   hit/stand re-solved at those solves' showdowns;\n"
-        "               then --showdown-policy file with bj-ev --solve, bj-check --solve, bj-chart [--line checked|bet]\n"
+        "               then --showdown-policy file with bj-ev --solve, bj-check --solve, bj-chart [--line checked|bet];\n"
+        "               bj-chart --table 6 --line bet --players 3 prints the library's re-solved chart\n"
         "  sgs rank-hands [--game plo4|plojack|holdem|pineapple] [--players 3] [--samples 20000] [--out file.tsv]\n"
         "  sgs solve    --flop Th9h2c [--game plo4|plojack] [--players 3] [--stack 20] [--iters 20000000]\n"
         "               [--out out/solve.bin]            (see README for all options)\n"
@@ -121,11 +122,20 @@ static int cmdBjTrain(const Args& a) {
 
 static int cmdBjChart(const Args& a) {
     BJPolicy pol;
-    if (a.has("showdown-policy")) {
+    if (a.has("showdown-policy") || a.has("table")) {
         // A chart re-solved for real showdowns: --line checked|bet picks the pot, --players is how many are left.
+        // --table N takes the library's charts for N players dealt in instead of a file.
         std::unique_ptr<BJLinePolicy> lp(new BJLinePolicy());
         const std::string line = a.str("line", "bet");
-        if (!lp->load(a.str("showdown-policy"))) { printf("cannot read %s (not a showdown hit/stand policy, or damaged)\n", a.str("showdown-policy").c_str()); return 1; }
+        std::string path = a.str("showdown-policy", "");
+        if (path.empty()) {
+            Library lib;
+            std::string err, skipped;
+            const LibEntry* e = lib.open(a.str("library", "library"), &err) ? lib.find("bj-showdown-policy", {{"players", a.str("table")}}, &skipped) : nullptr;
+            if (!e) { printf("%s%sno usable re-solved showdown charts for %s players dealt in in the library\n", err.c_str(), skipped.c_str(), a.str("table").c_str()); return 1; }
+            path = lib.path(*e);
+        }
+        if (!lp->load(path)) { printf("cannot read %s (not a showdown hit/stand policy, or damaged)\n", path.c_str()); return 1; }
         if (line != "checked" && line != "bet") { printf("--line is checked or bet\n"); return 1; }
         pol = lp->line[line == "bet"];
         printf("Chart for showdowns the solver's betting reaches, %s:\n", line == "bet" ? "after a bet" : "nobody bet");
