@@ -502,6 +502,32 @@ static void testResolvedShowdown(Engine& e, const std::vector<float>& allCheck, 
         BJLinePolicy junk;
         RCHECK(!junk.load("data/bj_policy.bin") && !junk.load("/nonexistent/file"), "the random-hands policy file and a missing file are not showdown policies");
     }
+    // The betting engine can play showdowns on such charts (Engine::bjLine).  With everyone checking
+    // there is never a bet, so charts whose nobody-bet line is the random-hands chart must give
+    // exactly the results of the engine without them.  With the tell strategy and the re-solved
+    // charts the bettor, who shows 20 or 21, must earn less: the others now draw to beat it.
+    const std::vector<float>* allSeats[MAX_PLAYERS] = {&allCheck, &allCheck, &allCheck};
+    const std::vector<float>* tellSeats[MAX_PLAYERS] = {&tell, &tell, &tell};
+    double plainCheck[3], lineCheck[3], plainTell[3], lineTell[3], sameTell[3];
+    const uint64_t M = 3000000;
+    e.simulate(allSeats, nullptr, 400000, 31, plainCheck, 2);
+    e.simulate(tellSeats, nullptr, M, 32, plainTell, 2);
+    e.bjLine = shipped.get();
+    e.simulate(allSeats, nullptr, 400000, 31, lineCheck, 2);
+    e.simulate(tellSeats, nullptr, M, 32, sameTell, 2);
+    e.bjLine = rs.get();
+    e.simulate(tellSeats, nullptr, M, 32, lineTell, 2);
+    e.bjLine = nullptr;
+    RCHECK(plainCheck[0] == lineCheck[0] && plainCheck[1] == lineCheck[1] && plainCheck[2] == lineCheck[2],
+           "all-check with the random-hands chart on both lines must reproduce the plain engine exactly (%.6f vs %.6f)", plainCheck[0], lineCheck[0]);
+    for (int p = 0; p < 3; p++)
+        RCHECK(std::fabs(sameTell[p] - plainTell[p]) < 0.01, "tell strategy, random-hands chart on both lines: seat %d earns %.4f, plain engine %.4f", p + 1, sameTell[p], plainTell[p]);
+    RCHECK(std::fabs(lineTell[0] + lineTell[1] + lineTell[2]) < 1e-6, "chips must be conserved with showdown charts (%.8f)", lineTell[0] + lineTell[1] + lineTell[2]);
+    RCHECK(lineTell[0] < plainTell[0] - 0.005 && lineTell[2] > plainTell[2] + 0.001 && lineTell[1] > plainTell[1] + 0.001,
+           "re-solved charts at showdown: the bettor should earn less and both callers more (antes: %.4f %.4f %.4f against %.4f %.4f %.4f)", lineTell[0], lineTell[1], lineTell[2],
+           plainTell[0], plainTell[1], plainTell[2]);
+    printf("    betting engine on the re-solved charts: the tell bettor earns %+.4f antes a hand instead of %+.4f, the callers %+.4f and %+.4f instead of %+.4f and %+.4f\n",
+           lineTell[0], plainTell[0], lineTell[1], lineTell[2], plainTell[1], plainTell[2]);
     printf("    tell strategy, after a bet: random-hands chart plays the worse action in %d of %d decided situations, re-solved in %d of %d\n", oldBet.disagree,
            oldBet.decided, newBet.disagree, newBet.decided);
     printf("    a responder gains %.2f%% of the half against the random-hands chart there (first to act) and at most %.2f%% against the re-solved charts\n",

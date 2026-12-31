@@ -148,8 +148,9 @@ struct Iter {
     BJState bjs[MAX_PLAYERS];
     Card stub[32];
     int nstub;
-    bool bjDone[64];
-    float bjShare[64][MAX_PLAYERS];
+    // Blackjack playouts of this deal, one per slot (see bjSlot).
+    bool bjDone[128];
+    float bjShare[128][MAX_PLAYERS];
 };
 
 struct Dealer {
@@ -196,19 +197,28 @@ struct Dealer {
     }
 };
 
-// Blackjack half for the players still in at showdown (cached per set of players within one deal).
-inline void ensureBJ(Iter& it, int alive) {
-    if (it.bjDone[alive]) return;
-    it.bjDone[alive] = true;
+// Where a showdown's blackjack playout is kept within one deal.  Normally one playout per set of
+// players still in.  With re-solved showdown charts (Engine::bjLine) the play also depends on whether
+// anyone bet, so a pot with a bet gets its own playout: 64 is added to the set.
+template <class N>
+inline int bjSlot(const Iter& it, const N& nd) {
+    const Engine& e = *it.e;
+    return nd.alive + (e.bjLine && nd.pot > e.spec.tree.players * e.spec.tree.ante + 1e-6 ? 64 : 0);
+}
+
+// Blackjack half for the players still in at showdown (cached per slot within one deal).
+inline void ensureBJ(Iter& it, int alive, int slot) {
+    if (it.bjDone[slot]) return;
+    it.bjDone[slot] = true;
     const int n = it.e->spec.tree.players;
     int order[MAX_PLAYERS];
     const int m = bjOrder((unsigned)alive, n, it.e->spec.bjButtonFirst, order);
     BJState st[MAX_PLAYERS];
     double out[MAX_PLAYERS];
     for (int i = 0; i < m; i++) st[i] = it.bjs[order[i]];
-    bjPlayOut(it.e->bj, m, st, it.stub, it.nstub, *it.rng, out);
-    for (int p = 0; p < n; p++) it.bjShare[alive][p] = 0;
-    for (int i = 0; i < m; i++) it.bjShare[alive][order[i]] = (float)out[i];
+    bjPlayOut(it.e->bjLine ? it.e->bjLine->line[slot >= 64] : it.e->bj, m, st, it.stub, it.nstub, *it.rng, out);
+    for (int p = 0; p < n; p++) it.bjShare[slot][p] = 0;
+    for (int i = 0; i < m; i++) it.bjShare[slot][order[i]] = (float)out[i];
 }
 
 template <class N>
@@ -225,8 +235,9 @@ inline double terminalValue(Iter& it, const N& nd, int who) {
     }
     double share = it.rank[who] == best ? 1.0 / cnt : 0.0;
     if (it.e->spec.game == PLOJACK) {
-        ensureBJ(it, nd.alive);
-        share = 0.5 * share + 0.5 * it.bjShare[nd.alive][who];
+        const int slot = bjSlot(it, nd);
+        ensureBJ(it, nd.alive, slot);
+        share = 0.5 * share + 0.5 * it.bjShare[slot][who];
     }
     return share * nd.pot - nd.contrib[who];
 }
@@ -452,7 +463,8 @@ void Engine::simulatePaired(const std::vector<float>& base, const std::vector<fl
                 // The blackjack half for a given set of players is played out once per deal and
                 // shared by the three variants; seeding it by that set makes it the same playout
                 // whichever variant gets there first.
-                if (spec.game == PLOJACK && nd.type == SHOWDOWN && !it.bjDone[nd.alive]) cards = Rng(key + (uint64_t)(nd.alive + 1) * 0xA24BAED4963EE407ULL);
+                if (spec.game == PLOJACK && nd.type == SHOWDOWN && !it.bjDone[bjSlot(it, nd)])
+                    cards = Rng(key + (uint64_t)(bjSlot(it, nd) + 1) * 0xA24BAED4963EE407ULL);
                 if (variant == 0) {
                     for (int p = 0; p < n; p++) {
                         const double v = terminalValue(it, nd, p);

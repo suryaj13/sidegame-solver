@@ -84,6 +84,10 @@ public:
     Tree tree;
     Abstraction abs;
     BJPolicy bj;
+    // If set (not owned), showdowns are played on these re-solved charts instead of `bj`: the chart
+    // for pots nobody bet into or for pots with a bet, as the hand went.  Training, simulation and
+    // the best-response check all follow it.  Stored solves and the library were built without it.
+    const BJLinePolicy* bjLine = nullptr;
     int nb[3] = {0, 0, 0};  // buckets per street
     uint64_t entries = 0, rows = 0;
     std::vector<uint64_t> rowBase;  // per node

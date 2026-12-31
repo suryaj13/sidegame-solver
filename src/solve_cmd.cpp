@@ -49,6 +49,19 @@ bool solveSpecFromArgs(const Args& a, SolveSpec& spec, std::string* err) {
     return true;
 }
 
+// --showdown-policy for `sgs solve` and `sgs check`: play showdowns on charts re-solved for real
+// showdowns (`sgs bj-train --solve`) instead of the random-hands chart.  `keep` owns the charts.
+static bool useShowdownPolicy(const Args& a, Engine& e, std::unique_ptr<BJLinePolicy>& keep) {
+    if (!a.has("showdown-policy")) return true;
+    if (e.spec.game != PLOJACK) { printf("--showdown-policy only applies to the split game (--game plojack)\n"); return false; }
+    keep.reset(new BJLinePolicy());
+    if (!keep->load(a.str("showdown-policy"))) { printf("cannot read %s (not a showdown hit/stand policy, or damaged)\n", a.str("showdown-policy").c_str()); return false; }
+    e.bjLine = keep.get();
+    printf("showdowns are played on the re-solved hit/stand charts in %s (they were solved for one table size: use the one that matches)\n",
+           a.str("showdown-policy").c_str());
+    return true;
+}
+
 int cmdSolve(const Args& a) {
     SolveSpec spec;
     std::string specErr;
@@ -60,6 +73,8 @@ int cmdSolve(const Args& a) {
     Engine e;
     std::string err;
     if (!e.init(spec, a.str("cache", ""), a.str("policy", "data/bj_policy.bin"), threads, &err)) { printf("error: %s\n", err.c_str()); return 1; }
+    std::unique_ptr<BJLinePolicy> linePol;
+    if (!useShowdownPolicy(a, e, linePol)) return 1;
     printf("%s bomb pot on %s: %s\n", gameName(spec.game), cardsStr(spec.flop, 3).c_str(), spec.tree.describe().c_str());
     printf("tree: %zu nodes, %d/%d/%d decision points (flop/turn/river), %llu strategy numbers\n", e.tree.nodes.size(),
            e.tree.numDecision[0], e.tree.numDecision[1], e.tree.numDecision[2], (unsigned long long)e.entries);
@@ -406,6 +421,8 @@ int cmdCheck(const Args& a) {
     const uint64_t iters = (uint64_t)a.num("iters", 4000000);
     const uint64_t simIters = (uint64_t)a.num("sim", 4000000);
     const int threads = threadArg(a);
+    std::unique_ptr<BJLinePolicy> linePol;
+    if (!useShowdownPolicy(a, e, linePol)) return 1;
     // The seat results print as they arrive, after a header that needs the baseline: so the
     // baseline line is printed from the first callback.
     printf("%s bomb pot, flop %s, %s\n", gameName(e.spec.game), cardsStr(e.spec.flop, 3).c_str(), e.spec.tree.describe().c_str());
