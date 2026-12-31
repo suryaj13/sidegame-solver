@@ -561,7 +561,7 @@ static inline int showdownLine(const Engine& e, const Node& nd) {
 const char* Engine::bjClassName(int cls) { return BJ_CLASS_NAME[cls & 3]; }
 
 bool Engine::showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t seed, int threads, ShowdownBJ& out,
-                        const BJLinePolicy* resolved) const {
+                        const BJLinePolicy* resolved, bool afterHit) const {
     if (spec.game != PLOJACK || !toyDeals.empty() || prob.size() != entries) return false;
     const int n = spec.tree.players;
     if (threads < 1) threads = 1;
@@ -569,6 +569,7 @@ bool Engine::showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t
     std::vector<ShowdownBJ> part((size_t)threads);
     auto worker = [&](int tid) {
         Rng rng(seed * 0x9E3779B97F4A7C15ULL + (uint64_t)tid * 0xD1B54A32D192ED03ULL + 7);
+        Rng rngAfter(seed * 0xD6E8FEB86659FD93ULL + (uint64_t)tid * 0x9E3779B97F4A7C15ULL + 4099);  // for the after-a-card playouts only
         Iter it;
         it.e = this;
         it.learn = nullptr;
@@ -590,7 +591,9 @@ bool Engine::showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t
                 st[k] = it.bjs[order[k]];
                 acc.startClass[line][bjClass(st[k])] += 1;
             }
-            bjMeasureDeal(resolved ? resolved->line[line] : bj, m, st, it.stub, it.nstub, rng, acc.values[line][m]);
+            const BJPolicy& chart = resolved ? resolved->line[line] : bj;
+            bjMeasureDeal(chart, m, st, it.stub, it.nstub, rng, acc.values[line][m]);
+            if (afterHit) bjMeasureDealAfterHit(chart, m, st, it.stub, it.nstub, rngAfter, acc.after[line][m]);
         }
     };
     std::vector<std::thread> th;
@@ -769,27 +772,38 @@ void ShowdownBJ::add(const ShowdownBJ& o) {
         for (int m = 0; m <= MAX_PLAYERS; m++) {
             reached[l][m] += o.reached[l][m];
             values[l][m].add(o.values[l][m]);
+            after[l][m].add(o.after[l][m]);
         }
     for (int l = 0; l < 3; l++) for (int c = 0; c < 4; c++) startClass[l][c] += o.startClass[l][c];
+}
+
+// Appends one table's TSV to `out` with the line name in front of every row (and of the header, once).
+static void appendWithLine(std::string& out, const std::string& t, int line) {
+    size_t pos = 0;
+    bool header = true;
+    while (pos < t.size()) {
+        const size_t eol = t.find('\n', pos);
+        const std::string row = t.substr(pos, eol - pos);
+        if (header) { if (out.empty()) out = "line\t" + row + "\n"; }
+        else out += std::string(line ? "bet" : "checked") + "\t" + row + "\n";
+        header = false;
+        pos = eol + 1;
+    }
 }
 
 std::string ShowdownBJ::tsv() const {
     std::string out;
     for (int line = 0; line < 2; line++)
-        for (int m = MAX_PLAYERS; m >= 2; m--) {
-            if (values[line][m].deals == 0) continue;
-            const std::string t = bjActionTsv(values[line][m]);
-            size_t pos = 0;
-            bool header = true;
-            while (pos < t.size()) {
-                const size_t eol = t.find('\n', pos);
-                const std::string row = t.substr(pos, eol - pos);
-                if (header) { if (out.empty()) out = "line\t" + row + "\n"; }
-                else out += std::string(line ? "bet" : "checked") + "\t" + row + "\n";
-                header = false;
-                pos = eol + 1;
-            }
-        }
+        for (int m = MAX_PLAYERS; m >= 2; m--)
+            if (values[line][m].deals != 0) appendWithLine(out, bjActionTsv(values[line][m]), line);
+    return out;
+}
+
+std::string ShowdownBJ::tsvAfterHit() const {
+    std::string out;
+    for (int line = 0; line < 2; line++)
+        for (int m = MAX_PLAYERS; m >= 2; m--)
+            if (after[line][m].deals != 0) appendWithLine(out, bjAfterHitTsv(after[line][m]), line);
     return out;
 }
 

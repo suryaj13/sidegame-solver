@@ -29,6 +29,7 @@ static const char* const ALGO_BJ_SHOWDOWN = "bj-showdown-1";  // hit/stand value
 static const char* const ALGO_BJ_CHECK = "bj-check-1";  // best-response check of the hit/stand chart (TSV)
 static const char* const ALGO_BJ_SHOWDOWN_POLICY = "bj-showdown-policy-1";  // hit/stand re-solved on solved-strategy showdowns (SGBJL01 file)
 static const char* const ALGO_BJ_SHOWDOWN_SOLVED = "bj-showdown-solved-1";  // hit/stand values there with everyone on the re-solved charts (TSV)
+static const char* const ALGO_BJ_SHOWDOWN_SOLVED_HIT = "bj-showdown-solved-hit-1";  // the same after taking a card (TSV)
 // Current algorithm version for an entry kind, or "" if this build does not know the kind.
 const char* algoVersion(const std::string& kind);
 
@@ -105,6 +106,11 @@ struct BJShowdownTable {
     BJActionValues v[2][BJ_MAX_PLAYERS + 1];
 };
 bool readBjShowdownTsv(const std::string& path, BJShowdownTable& out, std::string* err);
+// The same for decisions after a first card (`sgs bj-ev --solve ... --after-hit --tsv`).
+struct BJShowdownHitTable {
+    BJAfterHitValues v[2][BJ_MAX_PLAYERS + 1];
+};
+bool readBjShowdownHitTsv(const std::string& path, BJShowdownHitTable& out, std::string* err);
 
 // The best-response check of the hit/stand chart (`sgs bj-check --tsv`): for each seat in the
 // hit/stand order, the share of the blackjack half the chart wins there and the share a responder

@@ -280,7 +280,11 @@ struct BJAfterHitValues {
         return cell[(size_t)index(seat, pat, one, drawn, soft, total)];
     }
     BJActionCell byPat(int seat, int pat, int drawn, bool soft, int total) const;  // one-card count summed out
+    void add(const BJAfterHitValues& other);  // adds another table's sums (cells and deals)
 };
+// The same measurement on one deal supplied by the caller, for showdowns that are not random hands
+// (see Engine::showdownBJ).  Arguments as for bjMeasureDeal; acc.deals counts the calls.
+void bjMeasureDealAfterHit(const BJPolicy& pol, int n, const BJState* start, const Card* stub, int nstub, Rng& rng, BJAfterHitValues& acc);
 // Deterministic for a given (iters, seed, threads).
 void bjAfterHitValues(const BJPolicy& pol, int n, uint64_t iters, uint64_t seed, int threads, BJAfterHitValues& out);
 std::string bjAfterHitTsv(const BJAfterHitValues& v);

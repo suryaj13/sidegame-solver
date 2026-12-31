@@ -71,8 +71,13 @@ struct ShowdownBJ {
     // Two-card blackjack hands by class (20-21, 18-19, free hit, stiff 12-17), as counts of hands:
     // [0] and [1] the players at showdown on each line, [2] every hand dealt.
     double startClass[3][4] = {};
+    // The same for decisions after a first card (Engine::showdownBJ with afterHit); empty otherwise.
+    BJAfterHitValues after[2][MAX_PLAYERS + 1];
     // Adds another measurement's sums (for example the same table size on another flop).
     void add(const ShowdownBJ& o);
+    // The after-a-card tables: line, then the columns of `sgs bj-ev --after-hit --tsv`.
+    // readBjShowdownHitTsv in library.h reads it back.
+    std::string tsvAfterHit() const;
     // One row per situation: line ("checked" or "bet"), players at showdown, then the columns of
     // `sgs bj-ev --tsv`.  readBjShowdownTsv in library.h reads it back.
     std::string tsv() const;
@@ -126,8 +131,10 @@ public:
     // false otherwise.  Deterministic for a given (iters, seed, threads).
     // With `resolved`, every player is on the re-solved showdown charts (trainShowdownBJ) instead of
     // the random-hands chart, each pot on the chart for its line.
+    // With afterHit, decisions after a first card are measured as well (out.after), from random
+    // numbers of their own, so the fresh-hand tables are the same with and without it.
     bool showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t seed, int threads, ShowdownBJ& out,
-                    const BJLinePolicy* resolved = nullptr) const;
+                    const BJLinePolicy* resolved = nullptr, bool afterHit = false) const;
     static const char* bjClassName(int cls);
     // Plays `deals` deals the same way and writes every showdown as one text line, for checking
     // showdownBJ with other code (tools/verify_library.py):

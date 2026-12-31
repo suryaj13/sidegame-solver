@@ -557,8 +557,9 @@ static void testShowdownBJ(Engine& e, const std::vector<float>& allCheck, const 
     RCHECK(nothingElse && classTotal == 3.0 * (double)N, "all-check: no other kind of ending, and the showdown hands are the dealt hands");
     // The same thing built by hand: deal from the 49 cards, split each hand, put the button first.
     BJActionValues ref;
+    BJAfterHitValues refAfter;
     {
-        Rng rng(77);
+        Rng rng(77), rngAfter(78);
         Card live[49];
         int m = 0;
         for (int c = 0; c < 52; c++) if (c != flop[0] && c != flop[1] && c != flop[2]) live[m++] = (Card)c;
@@ -571,6 +572,7 @@ static void testShowdownBJ(Engine& e, const std::vector<float>& allCheck, const 
             const int seatOf[3] = {2, 0, 1};  // hit/stand order: button (seat 3), then seats 1 and 2
             for (int k = 0; k < 3; k++) splitHand(live + 4 * seatOf[k], tri, st[k]);
             bjMeasureDeal(e.bj, 3, st, live + 14, 24, rng, ref);
+            bjMeasureDealAfterHit(e.bj, 3, st, live + 14, 24, rngAfter, refAfter);
         }
     }
     int compared = 0, off = 0;
@@ -591,6 +593,40 @@ static void testShowdownBJ(Engine& e, const std::vector<float>& allCheck, const 
         if (sb.values[0][3].cell[(size_t)i].hit != again.values[0][3].cell[(size_t)i].hit) same = false;
     RCHECK(same, "same seed and threads must reproduce the showdown table exactly");
     printf("    all-check: %d situations agree with hands dealt by hand, largest difference %.1f standard errors\n", compared, worst);
+    // Decisions after a first card, measured at the same showdowns on request: the fresh-hand tables
+    // must not move by a single deal, and the after-a-card table must match hands dealt by hand.
+    {
+        ShowdownBJ withAfter;
+        RCHECK(e.showdownBJ(allCheck, N, 9, 2, withAfter, nullptr, true), "showdown measurement with after-a-card decisions");
+        bool freshSame = true;
+        for (int i = 0; i < BJActionValues::CELLS; i++) {
+            const BJActionCell& x = sb.values[0][3].cell[(size_t)i];
+            const BJActionCell& y = withAfter.values[0][3].cell[(size_t)i];
+            if (x.n != y.n || x.hit != y.hit || x.stand != y.stand) freshSame = false;
+        }
+        RCHECK(freshSame, "asking for after-a-card decisions must leave the fresh-hand table exactly as it was");
+        RCHECK(sb.after[0][3].cell.empty() && sb.tsvAfterHit().empty(), "no after-a-card table unless asked for");
+        const BJAfterHitValues& got = withAfter.after[0][3];
+        RCHECK(got.deals == N && got.players == 3 && withAfter.after[1][3].cell.empty() && withAfter.after[0][2].cell.empty(),
+               "all-check: the after-a-card table covers every deal and only checked-down three-way pots");
+        int cmp = 0, bad = 0;
+        double worstAfter = 0;
+        for (int i = 0; i < BJAfterHitValues::CELLS && !got.cell.empty(); i++) {
+            const BJActionCell& x = got.cell[(size_t)i];
+            const BJActionCell& y = refAfter.cell[(size_t)i];
+            if (x.n < 2000 || y.n < 2000) continue;
+            cmp++;
+            const double z = std::fabs(x.gap() - y.gap()) / std::sqrt(x.gapSE() * x.gapSE() + y.gapSE() * y.gapSE() + 1e-12);
+            const double zn = std::fabs(x.n - y.n) / std::sqrt(x.n + y.n);
+            worstAfter = std::max(worstAfter, std::max(z, zn));
+            if (z > 5 || zn > 5) bad++;
+        }
+        RCHECK(cmp > 60 && bad == 0, "all-check, after a card, vs hands dealt by hand: %d of %d situations differ", bad, cmp);
+        const std::string tsv = withAfter.tsvAfterHit();
+        RCHECK(tsv.rfind("line\tplayers\tseat\tpat\tone\tdrawn\tsoft\ttotal\t", 0) == 0 && tsv.find("\nchecked\t3\t1\t0\t0\t1\t") != std::string::npos &&
+               tsv.find("\nbet\t") == std::string::npos, "after-a-card table text: header, checked rows, no bet rows");
+        printf("    after a card: %d situations agree with hands dealt by hand, largest difference %.1f standard errors\n", cmp, worstAfter);
+    }
 
     // A strategy that gives its blackjack hand away: the first seat bets the river exactly when it
     // holds 20 or 21, everyone calls, nothing else is ever bet.  So "bets went in" must happen as

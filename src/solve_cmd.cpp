@@ -285,7 +285,7 @@ int cmdBjShowdown(const Args& a) {
             continue;
         }
         ShowdownBJ one;
-        e.showdownBJ(st.prob, iters, (uint64_t)a.integer("seed", 1) + i, threadArg(a), one, resolved.get());
+        e.showdownBJ(st.prob, iters, (uint64_t)a.integer("seed", 1) + i, threadArg(a), one, resolved.get(), a.has("after-hit"));
         sb.add(one);
         flops += (i ? " " : "") + cardsStr(spec.flop, 3);
     }
@@ -313,6 +313,32 @@ int cmdBjShowdown(const Args& a) {
         if (tot <= 0) continue;
         printf("\n  %-26s", WHO[row]);
         for (int c = 0; c < 4; c++) printf(" %14.1f%%", 100 * sb.startClass[row][c] / tot);
+    }
+    if (a.has("after-hit")) {
+        // Decisions after a first card: stand now, or one more and then follow the chart.
+        printf("\n\n%s at these showdowns, for hands that have taken a card: stand now, or take one more and then\nfollow the chart.  "
+               "A situation counts as decided when the two differ by more than %.0f standard errors and it came up at least 200 times.\n",
+               resolved ? "The hit/stand charts re-solved for these showdowns (\"the chart\" below)" : "The hit/stand chart", sigmas);
+        int disagreements = 0, decided = 0;
+        for (int line = 0; line < 2; line++)
+            for (int m = n; m >= 2; m--) {
+                const BJAfterHitValues& v = sb.after[line][m];
+                if (v.deals == 0) continue;
+                const BJActionAudit au = bjAfterHitAudit(v, sigmas);
+                printf("\n  %s, %d at showdown (%llu showdowns): %d situations decided, chart plays the better action in %d, the worse in %d; %d too close to call\n",
+                       LINE[line], m, (unsigned long long)v.deals, au.decided, au.agree, au.disagree, au.tooClose);
+                printf("%s", au.detail.c_str());
+                disagreements += au.disagree;
+                decided += au.decided;
+            }
+        printf("\nAll showdowns together, after a card: %d situations decided, the chart plays the worse action in %d of them.\n", decided, disagreements);
+        if (a.has("tsv")) {
+            std::ofstream f(a.str("tsv"));
+            if (!f) { printf("cannot write %s\n", a.str("tsv").c_str()); return 1; }
+            f << sb.tsvAfterHit();
+            printf("wrote %s\n", a.str("tsv").c_str());
+        }
+        return a.has("strict") && disagreements ? 2 : 0;
     }
     printf("\n\n%s at these showdowns.  Each situation's value of hitting and of standing is measured\n"
            "with the other players on the chart; a situation counts as decided when the two differ by more than\n"

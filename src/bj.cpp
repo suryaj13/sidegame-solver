@@ -747,6 +747,72 @@ void bjActionValues(const BJPolicy& pol, int n, uint64_t iters, uint64_t seed, i
     }
 }
 
+// Measures, on one deal, every decision made after a first card: the players follow the policy one
+// decision at a time, and each such decision is played both ways before the real line moves on.
+static inline void measureDealAfterHit(const BJPolicy& pol, const Deal& d, Rng& rng, std::vector<BJActionCell>& acc) {
+    const int n = d.n;
+    int finals[BJ_MAX_PLAYERS], alt[BJ_MAX_PLAYERS];
+    auto finish = [&](int hero, int cursor, int pat, int one) {
+        for (int s = hero + 1; s < n; s++) alt[s] = playOneSeat(pol, false, d, s, d.start[s], 0, cursor, pat, one, rng);
+        return payoff(alt, n, hero);
+    };
+    int cursor = 0, pat = 0, one = 0;
+    for (int hero = 0; hero < n; hero++) {
+        BJState cur = d.start[hero];
+        int hits = 0;
+        for (;;) {
+            const int total = cur.total();
+            if (total >= 21 || hits >= BJ_MAX_HITS || cursor >= d.nstub) break;
+            const double ph = pol.hitProb(BJPolicy::key(n, hero, pat, one, hits, cur.soft(), total), cur.soft(), total);
+            if (hits >= 1) {
+                memcpy(alt, finals, sizeof(int) * (size_t)hero);
+                alt[hero] = total;
+                const double vStand = finish(hero, cursor, pat, one + (hits == 1));
+                BJState nx = cur;
+                nx.add(d.stub[cursor]);
+                int c2 = cursor + 1, p2 = pat, o2 = one;
+                alt[hero] = playOneSeat(pol, false, d, hero, nx, hits + 1, c2, p2, o2, rng);
+                const double vHit = finish(hero, c2, p2, o2);
+                BJActionCell& c = acc[(size_t)BJAfterHitValues::index(hero, pat, one, hits, cur.soft(), total)];
+                c.n += 1;
+                c.stand += vStand;
+                c.hit += vHit;
+                c.diff2 += (vHit - vStand) * (vHit - vStand);
+                c.polHit += ph;
+            }
+            if (!(rng.uniform() < ph)) break;
+            cur.add(d.stub[cursor++]);
+            hits++;
+        }
+        pat += hits == 0;
+        one += hits == 1;
+        finals[hero] = cur.total() > 21 ? -1 : cur.total();
+    }
+}
+
+void bjMeasureDealAfterHit(const BJPolicy& pol, int n, const BJState* start, const Card* stub, int nstub, Rng& rng, BJAfterHitValues& acc) {
+    if (n < 2 || n > BJ_MAX_PLAYERS) return;
+    if (acc.cell.empty()) { acc.cell.assign((size_t)BJAfterHitValues::CELLS, BJActionCell()); acc.players = n; }
+    Deal d;
+    d.n = n;
+    for (int i = 0; i < n; i++) d.start[i] = start[i];
+    d.nstub = nstub < 0 ? 0 : nstub > 52 ? 52 : nstub;
+    memcpy(d.stub, stub, (size_t)d.nstub);
+    measureDealAfterHit(pol, d, rng, acc.cell);
+    acc.deals++;
+}
+
+void BJAfterHitValues::add(const BJAfterHitValues& o) {
+    if (o.cell.empty()) return;
+    if (cell.empty()) { *this = o; return; }
+    deals += o.deals;
+    for (int i = 0; i < CELLS; i++) {
+        BJActionCell& c = cell[(size_t)i];
+        const BJActionCell& q = o.cell[(size_t)i];
+        c.n += q.n; c.stand += q.stand; c.hit += q.hit; c.diff2 += q.diff2; c.polHit += q.polHit;
+    }
+}
+
 void bjAfterHitValues(const BJPolicy& pol, int n, uint64_t iters, uint64_t seed, int threads, BJAfterHitValues& out) {
     if (threads < 1) threads = 1;
     const uint64_t per = std::max<uint64_t>(1, iters / (uint64_t)threads);
@@ -756,47 +822,9 @@ void bjAfterHitValues(const BJPolicy& pol, int n, uint64_t iters, uint64_t seed,
         acc.assign((size_t)BJAfterHitValues::CELLS, BJActionCell());
         Rng rng(seed * 0x2545F4914F6CDD1DULL + (uint64_t)tid * 0x9E3779B97F4A7C15ULL + 77);
         Deal d;
-        int finals[BJ_MAX_PLAYERS], alt[BJ_MAX_PLAYERS];
-        auto finish = [&](int hero, int cursor, int pat, int one) {
-            for (int s = hero + 1; s < n; s++) alt[s] = playOneSeat(pol, false, d, s, d.start[s], 0, cursor, pat, one, rng);
-            return payoff(alt, n, hero);
-        };
         for (uint64_t it = 0; it < per; it++) {
             dealRandom(d, n, rng);
-            int cursor = 0, pat = 0, one = 0;
-            for (int hero = 0; hero < n; hero++) {
-                // The hero follows the policy one decision at a time; every decision after the
-                // first card is measured both ways before the real line moves on.
-                BJState cur = d.start[hero];
-                int hits = 0;
-                for (;;) {
-                    const int total = cur.total();
-                    if (total >= 21 || hits >= BJ_MAX_HITS || cursor >= d.nstub) break;
-                    const double ph = pol.hitProb(BJPolicy::key(n, hero, pat, one, hits, cur.soft(), total), cur.soft(), total);
-                    if (hits >= 1) {
-                        memcpy(alt, finals, sizeof(int) * (size_t)hero);
-                        alt[hero] = total;
-                        const double vStand = finish(hero, cursor, pat, one + (hits == 1));
-                        BJState nx = cur;
-                        nx.add(d.stub[cursor]);
-                        int c2 = cursor + 1, p2 = pat, o2 = one;
-                        alt[hero] = playOneSeat(pol, false, d, hero, nx, hits + 1, c2, p2, o2, rng);
-                        const double vHit = finish(hero, c2, p2, o2);
-                        BJActionCell& c = acc[(size_t)BJAfterHitValues::index(hero, pat, one, hits, cur.soft(), total)];
-                        c.n += 1;
-                        c.stand += vStand;
-                        c.hit += vHit;
-                        c.diff2 += (vHit - vStand) * (vHit - vStand);
-                        c.polHit += ph;
-                    }
-                    if (!(rng.uniform() < ph)) break;
-                    cur.add(d.stub[cursor++]);
-                    hits++;
-                }
-                pat += hits == 0;
-                one += hits == 1;
-                finals[hero] = cur.total() > 21 ? -1 : cur.total();
-            }
+            measureDealAfterHit(pol, d, rng, acc);
         }
     };
     std::vector<std::thread> th;

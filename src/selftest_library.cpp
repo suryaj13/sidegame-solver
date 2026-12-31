@@ -336,6 +336,30 @@ static void testShowdownTables() {
     put(std::string("players\tseat\tpat\tone\tsoft\ttotal\tdeals\tev_stand\tev_hit\tgap\tgap_se\tchart_hit\n"));
     LCHECK(!readBjShowdownTsv(tmpl, back, &err), "a fresh-hand table must not load as a showdown table");
     LCHECK(!readBjShowdownTsv("/nonexistent/x.tsv", back, &err), "a missing file must be refused");
+    // The after-a-card showdown table: its own header (with `drawn`), the same refusals.
+    {
+        const std::string hhead = "line\tplayers\tseat\tpat\tone\tdrawn\tsoft\ttotal\tdeals\tev_stand\tev_hit\tgap\tgap_se\tchart_hit\n";
+        const std::string hgood = "bet\t3\t2\t1\t0\t2\t0\t15\t1000\t0.10000\t0.25000\t+0.15000\t0.01000\t1.000\n";
+        std::unique_ptr<BJShowdownHitTable> ht(new BJShowdownHitTable());
+        put(hhead + hgood + "checked\t3\t1\t0\t0\t1\t1\t17\t500\t0.3\t0.2\t-0.1\t0.02\t0.250\n");
+        LCHECK(readBjShowdownHitTsv(tmpl, *ht, &err), "an after-a-card showdown table must read back: %s", err.c_str());
+        const BJActionCell hc = ht->v[1][3].cell.empty() ? BJActionCell() : ht->v[1][3].at(1, 1, 0, 2, false, 15);
+        LCHECK(hc.n == 1000 && std::fabs(hc.gap() - 0.15) < 1e-9 && std::fabs(hc.gapSE() - 0.01) < 1e-9 && std::fabs(hc.polHit / hc.n - 1) < 1e-9,
+               "after-a-card row read back as deals %.0f, gap %.4f, se %.4f", hc.n, hc.gap(), hc.gapSE());
+        LCHECK(!ht->v[0][3].cell.empty() && ht->v[0][3].at(0, 0, 0, 1, true, 17).n == 500 && ht->v[1][2].cell.empty(), "rows must land under their own line and player count");
+        put(hhead + "bet\t3\t2\t1\t0\t4\t0\t15\t1000\t0.1\t0.25\t+0.15\t0.01\t1.000\n");
+        LCHECK(!readBjShowdownHitTsv(tmpl, *ht, &err) && err.find("line 2") != std::string::npos, "more cards taken than the table groups must be refused (%s)", err.c_str());
+        put(hhead + "bet\t3\t2\t1\t0\t0\t0\t15\t1000\t0.1\t0.25\t+0.15\t0.01\t1.000\n");
+        LCHECK(!readBjShowdownHitTsv(tmpl, *ht, &err), "a row for a hand that took no card must be refused");
+        put(hhead + "folded\t3\t2\t1\t0\t1\t0\t15\t1000\t0.1\t0.25\t+0.15\t0.01\t1.000\n");
+        LCHECK(!readBjShowdownHitTsv(tmpl, *ht, &err), "an unknown line name must be refused");
+        put(hhead + hgood.substr(0, hgood.size() - 1) + "\textra\n");
+        LCHECK(!readBjShowdownHitTsv(tmpl, *ht, &err), "a row with an extra column must be refused");
+        put(head + good);
+        LCHECK(!readBjShowdownHitTsv(tmpl, *ht, &err), "a fresh-hand showdown table must not load as an after-a-card table");
+        put(hhead + hgood);
+        LCHECK(!readBjShowdownTsv(tmpl, back, &err), "an after-a-card table must not load as a fresh-hand showdown table");
+    }
     close(fd);
     unlink(tmpl);
 
@@ -403,6 +427,40 @@ static void testShowdownTables() {
                                 }
             }
     }
+    // And their after-a-card companions: every row must show what the line's chart does for a hand
+    // that has taken that many cards.
+    int hitTables = 0, hitRows = 0, hitWrong = 0;
+    for (const LibEntry& e : lib.entries) {
+        if (e.kind != "bj-ev-showdown-solved-hit" || !lib.problem(e).empty()) continue;
+        const LibEntry* pe = lib.find("bj-showdown-policy", {{"players", e.params.text("players")}});
+        std::unique_ptr<BJLinePolicy> lp(new BJLinePolicy());
+        std::unique_ptr<BJShowdownHitTable> t(new BJShowdownHitTable());
+        LCHECK(pe && e.params.text("policy") == "library/" + pe->file && lp->load(lib.path(*pe)), "%s: its showdown policy must be a usable library entry that loads", e.id.c_str());
+        LCHECK(readBjShowdownHitTsv(lib.path(e), *t, &err), "%s: %s", e.id.c_str(), err.c_str());
+        if (!pe) continue;
+        const int dealt = (int)e.params.number("players", 0);
+        hitTables++;
+        for (int line = 0; line < 2; line++)
+            for (int m = 2; m <= BJ_MAX_PLAYERS; m++) {
+                const BJAfterHitValues& v = t->v[line][m];
+                if (v.cell.empty()) continue;
+                if (m > dealt || (line == 0 && m != dealt)) hitWrong++;
+                for (int seat = 0; seat < m; seat++)
+                    for (int pat = 0; pat <= seat; pat++)
+                        for (int one = 0; pat + one <= seat; one++)
+                            for (int drawn = 1; drawn <= BJAfterHitValues::DRAWN; drawn++)
+                                for (int soft = 0; soft < 2; soft++)
+                                    for (int total = 4; total <= 20; total++) {
+                                        const BJActionCell& c = v.at(seat, pat, one, drawn, soft != 0, total);
+                                        if (c.n < 1) continue;
+                                        hitRows++;
+                                        const double want = lp->line[line].hitProb(BJPolicy::key(m, seat, pat, one, drawn, soft != 0, total), soft != 0, total);
+                                        if (std::fabs(c.polHit / c.n - want) > 6e-4) hitWrong++;
+                                    }
+            }
+    }
+    LCHECK(hitWrong == 0, "%d of %d rows of the after-a-card showdown tables do not match their showdown policy", hitWrong, hitRows);
+    if (hitTables) printf("    %d after-a-card tables on re-solved showdown charts, %d rows match their policy file\n", hitTables, hitRows);
     LCHECK(solvedWrong == 0, "%d of %d rows of the re-solved showdown tables do not match their showdown policy", solvedWrong, solvedRows);
     if (solvedTables) printf("    %d tables on re-solved showdown charts, %d rows match their policy file\n", solvedTables, solvedRows);
     LCHECK(tables >= 3, "expected showdown tables for 3, 5 and 6 players dealt in, found %d usable", tables);
