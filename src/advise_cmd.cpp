@@ -362,12 +362,12 @@ static int adviseBj(const Args& a, const Library* lib) {
         // How good the re-solved charts are, from the check stored with them.
         const LibEntry* pe = lib->find("bj-showdown-policy", {{"players", std::to_string(table)}});
         const double worst = pe ? pe->accuracy.number("largest_gain_pct_of_half", -1) : -1;
-        printf("  Assumes everyone plays the hit/stand charts re-solved for these showdowns");
+        printf("  Assumes everyone plays the hit/stand charts re-solved for these showdowns.");
         if (worst >= 0)
-            printf(" (%s: a player re-trained against\n  them gained at most %.2f%% of the half, +/- %.2f)", pe->id.c_str(), worst,
-                   pe->accuracy.number("its_two_sigma_noise_pct_of_half", 0));
-        printf(".  The solver checks the river with weak\n  blackjack hands and bets strong ones more reliably than people do, so real tables sit somewhere between this\n"
-               "  answer and the one above.\n");
+            printf("  A player re-trained against them gained at most\n  %.3f%% of the half in any position (+/- %.3f; library entry %s).", worst,
+                   pe->accuracy.number("its_two_sigma_noise_pct_of_half", 0), pe->id.c_str());
+        printf("\n  The solver checks the river with weak blackjack hands and bets strong ones more reliably than people do, so real\n"
+               "  tables sit somewhere between this answer and the one above.\n");
         if (plain.usable() && plain.decided() && decided2 && (plain.cell.gap() > 0) != (g2 > 0))
             printf("  If the others stay on the random-hands chart at these showdowns instead, the better play is to %s (%+.1f%% for hitting,\n"
                    "  +/- %.1f; library entry %s).\n", plain.cell.gap() > 0 ? "HIT" : "STAND", 100 * plain.cell.gap(), 100 * 2 * plain.cell.gapSE(), plain.entry->id.c_str());

@@ -1,0 +1,43 @@
+$ ./sgs bj-check --solve library/solves/plojack-5p-Th9h2c.bin,library/solves/plojack-5p-Ks8d3c.bin,library/solves/plojack-5p-As7d4d.bin,library/solves/plojack-5p-9s8d6c.bin,library/solves/plojack-5p-Qh7h7c.bin,library/solves/plojack-5p-Jh8h4h.bin,library/solves/plojack-5p-AsKd6c.bin,library/solves/plojack-5p-KhQh5c.bin,library/solves/plojack-5p-7s5d2c.bin,library/solves/plojack-5p-QsJdTc.bin,library/solves/plojack-5p-6h5h4c.bin,library/solves/plojack-5p-8s8d3c.bin --iters 4000000 --seed 1 --threads 2 --showdown-policy library/bj_showdown_policy_5p.bin
+
+PLO/blackjack split bomb pot, 5 players, ante 1, 20 antes behind, bets flop {100%} x2 turn {100%} x2 river {100%} x2, raises 100% pot
+Best-response check of the re-solved showdown charts at the showdowns of 12 flops (Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h AsKd6c KhQh5c 7s5d2c QsJdTc 6h5h4c 8s8d3c):
+4000000 deals per flop to train each responder and 4000000 to compare.
+
+nobody bet - share of the blackjack half by hit/stand position, per showdown with a player there:
+  position 1 (4266545 showdowns): chart 18.862%   best responder 18.865%   gain +0.004% of the half (+/- 0.005)
+  position 2 (4266545 showdowns): chart 21.062%   best responder 21.058%   gain -0.004% of the half (+/- 0.007)
+  position 3 (4266545 showdowns): chart 20.743%   best responder 20.751%   gain +0.008% of the half (+/- 0.008)
+  position 4 (4266545 showdowns): chart 19.796%   best responder 19.803%   gain +0.006% of the half (+/- 0.010)
+  position 5 (4266545 showdowns): chart 19.537%   best responder 19.529%   gain -0.008% of the half (+/- 0.009)
+bets went in - share of the blackjack half by hit/stand position, per showdown with a player there:
+  position 1 (21314878 showdowns): chart 46.759%   best responder 46.759%   gain +0.001% of the half (+/- 0.005)
+  position 2 (21314878 showdowns): chart 48.019%   best responder 48.019%   gain +0.000% of the half (+/- 0.004)
+  position 3 (3167660 showdowns): chart 33.203%   best responder 33.201%   gain -0.001% of the half (+/- 0.013)
+  position 4 (238052 showdowns): chart 25.111%   best responder 25.071%   gain -0.040% of the half (+/- 0.080)
+  position 5 (7901 showdowns): chart 20.412%   best responder 19.142%   gain -1.271% of the half (+/- 0.567)
+
+largest gain from deviating: 0.008% of the half (+/- 0.008)
+Each responder sees what the chart sees and is one fixed strategy, so this is a lower bound on what a perfect opponent could gain.
+
+$ ./sgs bj-check --solve library/solves/plojack-5p-Th9h2c.bin,library/solves/plojack-5p-Ks8d3c.bin,library/solves/plojack-5p-As7d4d.bin,library/solves/plojack-5p-9s8d6c.bin,library/solves/plojack-5p-Qh7h7c.bin,library/solves/plojack-5p-Jh8h4h.bin,library/solves/plojack-5p-AsKd6c.bin,library/solves/plojack-5p-KhQh5c.bin,library/solves/plojack-5p-7s5d2c.bin,library/solves/plojack-5p-QsJdTc.bin,library/solves/plojack-5p-6h5h4c.bin,library/solves/plojack-5p-8s8d3c.bin --iters 4000000 --seed 1 --threads 2
+
+PLO/blackjack split bomb pot, 5 players, ante 1, 20 antes behind, bets flop {100%} x2 turn {100%} x2 river {100%} x2, raises 100% pot
+Best-response check of the random-hands chart at the showdowns of 12 flops (Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h AsKd6c KhQh5c 7s5d2c QsJdTc 6h5h4c 8s8d3c):
+4000000 deals per flop to train each responder and 4000000 to compare.
+
+nobody bet - share of the blackjack half by hit/stand position, per showdown with a player there:
+  position 1 (4269594 showdowns): chart 18.896%   best responder 18.907%   gain +0.012% of the half (+/- 0.010)
+  position 2 (4269594 showdowns): chart 20.986%   best responder 21.039%   gain +0.053% of the half (+/- 0.013)
+  position 3 (4269594 showdowns): chart 20.762%   best responder 20.782%   gain +0.019% of the half (+/- 0.009)
+  position 4 (4269594 showdowns): chart 19.823%   best responder 19.831%   gain +0.007% of the half (+/- 0.010)
+  position 5 (4269594 showdowns): chart 19.532%   best responder 19.535%   gain +0.002% of the half (+/- 0.008)
+bets went in - share of the blackjack half by hit/stand position, per showdown with a player there:
+  position 1 (21316579 showdowns): chart 46.782%   best responder 46.820%   gain +0.038% of the half (+/- 0.006)
+  position 2 (21316579 showdowns): chart 47.998%   best responder 48.077%   gain +0.080% of the half (+/- 0.006)
+  position 3 (3169707 showdowns): chart 33.172%   best responder 33.228%   gain +0.056% of the half (+/- 0.015)
+  position 4 (238546 showdowns): chart 25.095%   best responder 25.063%   gain -0.032% of the half (+/- 0.041)
+  position 5 (7823 showdowns): chart 19.559%   best responder 18.569%   gain -0.990% of the half (+/- 0.426)
+
+largest gain from deviating: 0.080% of the half (+/- 0.006)
+Each responder sees what the chart sees and is one fixed strategy, so this is a lower bound on what a perfect opponent could gain.

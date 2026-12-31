@@ -1,0 +1,35 @@
+$ ./sgs bj-check --solve out/plojack_3way.bin,library/solves/plojack-3p-Ks8d3c.bin,library/solves/plojack-3p-As7d4d.bin,library/solves/plojack-3p-9s8d6c.bin,library/solves/plojack-3p-Qh7h7c.bin,library/solves/plojack-3p-Jh8h4h.bin,library/solves/plojack-3p-AsKd6c.bin,library/solves/plojack-3p-KhQh5c.bin,library/solves/plojack-3p-7s5d2c.bin,library/solves/plojack-3p-QsJdTc.bin,library/solves/plojack-3p-6h5h4c.bin,library/solves/plojack-3p-8s8d3c.bin --iters 4000000 --seed 1 --threads 2 --showdown-policy library/bj_showdown_policy_3p.bin
+
+PLO/blackjack split bomb pot, 3 players, ante 1, 20 antes behind, bets flop {50%,100%} x2 turn {50%,100%} x2 river {50%,100%} x2, raises 100% pot
+Best-response check of the re-solved showdown charts at the showdowns of 12 flops (Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h AsKd6c KhQh5c 7s5d2c QsJdTc 6h5h4c 8s8d3c):
+4000000 deals per flop to train each responder and 4000000 to compare.
+
+nobody bet - share of the blackjack half by hit/stand position, per showdown with a player there:
+  position 1 (2708249 showdowns): chart 31.300%   best responder 31.304%   gain +0.004% of the half (+/- 0.013)
+  position 2 (2708249 showdowns): chart 34.703%   best responder 34.700%   gain -0.003% of the half (+/- 0.015)
+  position 3 (2708249 showdowns): chart 33.997%   best responder 33.998%   gain +0.001% of the half (+/- 0.015)
+bets went in - share of the blackjack half by hit/stand position, per showdown with a player there:
+  position 1 (17180966 showdowns): chart 48.410%   best responder 48.410%   gain -0.000% of the half (+/- 0.006)
+  position 2 (17180966 showdowns): chart 50.126%   best responder 50.129%   gain +0.003% of the half (+/- 0.005)
+  position 3 (742387 showdowns): chart 33.867%   best responder 33.870%   gain +0.003% of the half (+/- 0.026)
+
+largest gain from deviating: 0.004% of the half (+/- 0.013)
+Each responder sees what the chart sees and is one fixed strategy, so this is a lower bound on what a perfect opponent could gain.
+
+$ ./sgs bj-check --solve out/plojack_3way.bin,library/solves/plojack-3p-Ks8d3c.bin,library/solves/plojack-3p-As7d4d.bin,library/solves/plojack-3p-9s8d6c.bin,library/solves/plojack-3p-Qh7h7c.bin,library/solves/plojack-3p-Jh8h4h.bin,library/solves/plojack-3p-AsKd6c.bin,library/solves/plojack-3p-KhQh5c.bin,library/solves/plojack-3p-7s5d2c.bin,library/solves/plojack-3p-QsJdTc.bin,library/solves/plojack-3p-6h5h4c.bin,library/solves/plojack-3p-8s8d3c.bin --iters 4000000 --seed 1 --threads 2
+
+PLO/blackjack split bomb pot, 3 players, ante 1, 20 antes behind, bets flop {50%,100%} x2 turn {50%,100%} x2 river {50%,100%} x2, raises 100% pot
+Best-response check of the random-hands chart at the showdowns of 12 flops (Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h AsKd6c KhQh5c 7s5d2c QsJdTc 6h5h4c 8s8d3c):
+4000000 deals per flop to train each responder and 4000000 to compare.
+
+nobody bet - share of the blackjack half by hit/stand position, per showdown with a player there:
+  position 1 (2708343 showdowns): chart 31.249%   best responder 31.292%   gain +0.043% of the half (+/- 0.015)
+  position 2 (2708343 showdowns): chart 34.729%   best responder 34.790%   gain +0.061% of the half (+/- 0.021)
+  position 3 (2708343 showdowns): chart 34.022%   best responder 34.055%   gain +0.033% of the half (+/- 0.017)
+bets went in - share of the blackjack half by hit/stand position, per showdown with a player there:
+  position 1 (17180184 showdowns): chart 48.415%   best responder 48.468%   gain +0.052% of the half (+/- 0.006)
+  position 2 (17180184 showdowns): chart 50.123%   best responder 50.202%   gain +0.079% of the half (+/- 0.006)
+  position 3 (741767 showdowns): chart 33.863%   best responder 33.884%   gain +0.021% of the half (+/- 0.029)
+
+largest gain from deviating: 0.079% of the half (+/- 0.006)
+Each responder sees what the chart sees and is one fixed strategy, so this is a lower bound on what a perfect opponent could gain.
