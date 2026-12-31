@@ -6,9 +6,13 @@
 Reads   out/bj_charts.json, out/bj_check.log, out/<solve>.json, out/<solve>.check.log, library/manifest.json
 Writes  web/data/*.json  (one JSON array per file, one record per line)
 
+The hit/stand charts re-solved for real showdowns (library entries bj-showdown-policy-Np) are read
+through `./sgs bj-chart --showdown-policy ... --json`, so that part needs the binary; without it
+the viewer keeps only the random-hands charts.
+
     python3 tools/build_web.py --library     # only web/data/library.json, after the library changed
 """
-import json, os, re, sys
+import json, os, re, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "out")
@@ -117,6 +121,51 @@ def write_library():
     write_array(os.path.join(DATA, "library.json"), library_records(json.load(open(path))))
 
 
+# A cell of a re-solved showdown chart is shown only if training visited it at least this often;
+# rarer ones (six players left after a bet, say) are noise and are drawn as "almost never comes up".
+MIN_CHART_VISITS = 2000
+
+
+def showdown_charts():
+    """Records and notes for the re-solved showdown charts in the library.
+
+    Returns (records, notes): records are chart rows like the random-hands ones with two more
+    fields, `table` (players dealt in) and `line` ("checked" or "bet"); notes maps the table size
+    to what the manifest says about those charts.
+    """
+    path = os.path.join(ROOT, "library", "manifest.json")
+    sgs = os.path.join(ROOT, "sgs")
+    if not os.path.exists(path):
+        return [], {}
+    entries = [e for e in json.load(open(path))["entries"] if e["kind"] == "bj-showdown-policy"]
+    if entries and not os.path.exists(sgs):
+        print("skipping the re-solved showdown charts (build ./sgs first)")
+        return [], {}
+    records, notes = [], {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for e in entries:
+            table = e["params"]["players"]
+            for line in ("checked", "bet"):
+                out = os.path.join(tmp, "chart.json")
+                p = subprocess.run([sgs, "bj-chart", "--showdown-policy", os.path.join("library", e["file"]), "--line", line, "--json", out,
+                                    "--min-weight", str(MIN_CHART_VISITS)],
+                                   cwd=ROOT, capture_output=True, text=True)
+                if p.returncode != 0:
+                    sys.exit("could not read %s:\n%s%s" % (e["file"], p.stdout, p.stderr))
+                for n, seats in json.load(open(out))["tables"].items():
+                    if int(n) > table or (line == "checked" and int(n) != table):
+                        continue  # nobody folds in a pot nobody bet into
+                    for seat in seats:
+                        for row in seat["rows"]:
+                            records.append({"table": table, "line": line, "n": int(n), "seat": seat["seat"], "hits": row["hits"],
+                                            "soft": 1 if row["soft"] else 0, "total": row["total"], "hit": row["hit"]})
+            a = e["accuracy"]
+            notes[str(table)] = {"solves": e["params"]["solves"], "deals": e["params"]["deals_per_solve"], "date": e["date"],
+                                 "gain": a["largest_gain_pct_of_half"], "noise": a["its_two_sigma_noise_pct_of_half"],
+                                 "randomGain": a["random_hands_chart_on_the_same_showdowns"]["largest_gain_pct_of_half"]}
+    return records, notes
+
+
 def main():
     os.makedirs(DATA, exist_ok=True)
     write_library()
@@ -124,13 +173,14 @@ def main():
         return
     charts = json.load(open(os.path.join(OUT, "bj_charts.json")))
     shares, gains = parse_bj_check(os.path.join(OUT, "bj_check.log"))
-    records = [{"meta": 1, "shares": shares, "gains": gains}]
+    showdown_records, showdown_notes = showdown_charts()
+    records = [{"meta": 1, "shares": shares, "gains": gains, "showdown": showdown_notes}]
     for n, seats in charts["tables"].items():
         for seat in seats:
             for row in seat["rows"]:
                 records.append({"n": int(n), "seat": seat["seat"], "hits": row["hits"], "soft": 1 if row["soft"] else 0,
                                 "total": row["total"], "hit": row["hit"]})
-    write_array(os.path.join(DATA, "bj.json"), records)
+    write_array(os.path.join(DATA, "bj.json"), records + showdown_records)
 
     index = []
     for sid, label, stem in SOLVES:

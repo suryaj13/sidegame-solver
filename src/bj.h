@@ -296,6 +296,8 @@ std::string bjActionTsv(const BJActionValues& v);     // one row per situation, 
 
 // Human-readable chart for one table size.
 std::string bjChart(const BJPolicy& pol, int n);
-std::string bjPolicyJson(const BJPolicy& pol);
+// Cells trained on less than `minWeight` visits are written as null ("almost never comes up"): for
+// charts of rare showdowns, where a cell can exist and still be noise.
+std::string bjPolicyJson(const BJPolicy& pol, double minWeight = 0);
 
 }  // namespace sg

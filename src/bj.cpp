@@ -1071,7 +1071,7 @@ std::string bjChart(const BJPolicy& pol, int n) {
     return o.str();
 }
 
-std::string bjPolicyJson(const BJPolicy& pol) {
+std::string bjPolicyJson(const BJPolicy& pol, double minWeight) {
     std::ostringstream o;
     o << "{\"rules\":\"PLO/blackjack split pot: hit cards face down, busts hidden, all-bust = table split\",\n\"tables\":{";
     bool firstN = true;
@@ -1098,7 +1098,7 @@ std::string bjPolicyJson(const BJPolicy& pol) {
                             double p, w;
                             aggregate(pol, n, seat, pat, hits, soft, total, p, w);
                             if (pat) cells << ",";
-                            if (p < 0 || w < wtot * 2e-6) cells << "null";
+                            if (p < 0 || w < wtot * 2e-6 || w < minWeight) cells << "null";
                             else { cells << (std::lround(p * 1000) / 1000.0); anyCell = true; }
                         }
                         if (!anyCell) continue;

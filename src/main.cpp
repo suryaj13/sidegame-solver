@@ -142,7 +142,7 @@ static int cmdBjChart(const Args& a) {
     } else if (!pol.load(a.str("policy", DEFAULT_BJ))) { printf("cannot load policy\n"); return 1; }
     if (a.has("json")) {
         std::ofstream f(a.str("json"));
-        f << bjPolicyJson(pol);
+        f << bjPolicyJson(pol, a.num("min-weight", 0));
         printf("wrote %s\n", a.str("json").c_str());
         return 0;
     }
