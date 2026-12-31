@@ -193,7 +193,7 @@ struct Dealer {
         }
         it.nstub = extra;
         if (extra) memcpy(it.stub, live + 4 * n + 2, (size_t)extra);
-        memset(it.bjDone, 0, sizeof it.bjDone);
+        memset(it.bjDone, 0, e.bjLine ? sizeof it.bjDone : sizeof it.bjDone / 2);  // the upper half is only used with bjLine
     }
 };
 

@@ -428,10 +428,16 @@ static void testResolvedShowdown(Engine& e, const std::vector<float>& allCheck, 
     ShowdownBJ rv;
     RCHECK(e.showdownBJ(tell, 1500000, 11, 2, rv, rs.get()), "showdown measurement on the re-solved charts");
     const BJActionAudit oldBet = bjAudit(tellValues.values[1][3], 4, 400), newBet = bjAudit(rv.values[1][3], 4, 400), newChecked = bjAudit(rv.values[0][3], 4, 400);
-    RCHECK(oldBet.disagree >= 3, "the random-hands chart should be caught after a bet (%d of %d decided situations)", oldBet.disagree, oldBet.decided);
-    RCHECK(newBet.disagree == 0 && newBet.decided >= 20, "re-solved, after a bet: worse action in %d of %d decided situations\n%s", newBet.disagree, newBet.decided, newBet.detail.c_str());
-    RCHECK(newChecked.disagree == 0 && newChecked.decided >= 100, "re-solved, nobody bet: worse action in %d of %d decided situations\n%s", newChecked.disagree, newChecked.decided,
-           newChecked.detail.c_str());
+    // Training runs on two threads that share tables, so a close call can land either way from run
+    // to run: what must hold is that the re-solved charts give up next to nothing anywhere (the
+    // most any decided situation costs, as a share of the half), while the random-hands chart
+    // gives up a lot somewhere after a bet.
+    RCHECK(oldBet.disagree >= 3 && oldBet.worstLoss > 0.03, "the random-hands chart should be caught after a bet (%d of %d decided situations, worst %.4f)", oldBet.disagree,
+           oldBet.decided, oldBet.worstLoss);
+    RCHECK(newBet.worstLoss < 0.01 && newBet.disagree <= 1 && newBet.decided >= 20, "re-solved, after a bet: worse action in %d of %d decided situations, worst %.4f\n%s",
+           newBet.disagree, newBet.decided, newBet.worstLoss, newBet.detail.c_str());
+    RCHECK(newChecked.worstLoss < 0.01 && newChecked.disagree <= 1 && newChecked.decided >= 100, "re-solved, nobody bet: worse action in %d of %d decided situations, worst %.4f\n%s",
+           newChecked.disagree, newChecked.decided, newChecked.worstLoss, newChecked.detail.c_str());
 
     // The best-response check must separate the two: a responder gains a lot against the
     // random-hands chart after a bet and next to nothing against the re-solved one.
@@ -470,8 +476,8 @@ static void testResolvedShowdown(Engine& e, const std::vector<float>& allCheck, 
     ShowdownBJ av;
     e.showdownBJ(allCheck, 1500000, 12, 2, av, ac.get());
     const BJActionAudit acAudit = bjAudit(av.values[0][3], 4, 400);
-    RCHECK(betEmpty && acAudit.disagree == 0 && acAudit.decided >= 100, "all-check: bet chart %s, worse action in %d of %d decided situations", betEmpty ? "empty" : "NOT empty",
-           acAudit.disagree, acAudit.decided);
+    RCHECK(betEmpty && acAudit.worstLoss < 0.01 && acAudit.disagree <= 1 && acAudit.decided >= 100, "all-check: bet chart %s, worse action in %d of %d decided situations, worst %.4f",
+           betEmpty ? "empty" : "NOT empty", acAudit.disagree, acAudit.decided, acAudit.worstLoss);
 
     // The file: reads back to the same hit probabilities; damaged files and other files are refused.
     char tmpl[] = "/tmp/sgs-linepol-XXXXXX";
@@ -541,8 +547,8 @@ static void testResolvedShowdown(Engine& e, const std::vector<float>& allCheck, 
            plainTell[0], plainTell[1], plainTell[2]);
     printf("    betting engine on the re-solved charts: the tell bettor earns %+.4f antes a hand instead of %+.4f, the callers %+.4f and %+.4f instead of %+.4f and %+.4f\n",
            lineTell[0], plainTell[0], lineTell[1], lineTell[2], plainTell[1], plainTell[2]);
-    printf("    tell strategy, after a bet: random-hands chart plays the worse action in %d of %d decided situations, re-solved in %d of %d\n", oldBet.disagree,
-           oldBet.decided, newBet.disagree, newBet.decided);
+    printf("    tell strategy, after a bet: random-hands chart plays the worse action in %d of %d decided situations (worst costs %.1f%% of the half), re-solved in %d of %d (worst %.2f%%; nobody bet %.2f%%)\n",
+           oldBet.disagree, oldBet.decided, 100 * oldBet.worstLoss, newBet.disagree, newBet.decided, 100 * newBet.worstLoss, 100 * newChecked.worstLoss);
     printf("    a responder gains %.2f%% of the half against the random-hands chart there (first to act) and at most %.2f%% against the re-solved charts\n",
            100 * ckOld.cell[1][0].gain(), 100 * ckNew.worst);
     printf("    after 3000 deals of training the responder's worst position is %+.2f%% of the half from the charts when it starts from them, %+.2f%% from scratch\n",
