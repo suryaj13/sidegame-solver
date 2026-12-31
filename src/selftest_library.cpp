@@ -520,12 +520,113 @@ static void testHandRanks() {
     unlink(path.c_str());
 }
 
+// The best-response check of the hit/stand chart as a library entry (`sgs bj-check --tsv`): the
+// writer and the reader agree, anything that is not a complete check is refused, `advise` only
+// quotes a check that is usable, and the checks that ship describe the policy that ships.
+static void testChartCheck() {
+    printf("[30] hit/stand chart check in the library\n");
+    char tmpl[] = "/tmp/sgs-check-XXXXXX";
+    const char* made = mkdtemp(tmpl);
+    LCHECK(made != nullptr, "cannot create a temporary folder");
+    if (!made) return;
+    const std::string dir = made, file = dir + "/c.tsv";
+    std::vector<BJCheckRow> rows, back;
+    const double solved[3] = {0.33015, 0.33282, 0.33704}, best[3] = {0.33018, 0.33309, 0.33697};
+    for (int s = 0; s < 3; s++) {
+        BJCheckRow r;
+        r.players = 3; r.seat = s + 1; r.deals = 3000000; r.solved = solved[s]; r.best = best[s]; r.noise = 0.00058;
+        rows.push_back(r);
+    }
+    std::string err;
+    writeFile(file, bjCheckTsv(rows));
+    LCHECK(readBjCheckTsv(file, back, &err) && back.size() == 3, "a written check must read back (%s)", err.c_str());
+    for (size_t i = 0; i < back.size() && i < 3; i++)
+        LCHECK(back[i].players == 3 && back[i].seat == (int)i + 1 && back[i].deals == 3000000 && std::fabs(back[i].solved - solved[i]) < 1e-9 &&
+               std::fabs(back[i].best - best[i]) < 1e-9 && std::fabs(back[i].noise - 0.00058) < 1e-9, "row %zu changed on the way through the file", i);
+    double worst = -1, noise = -1;
+    LCHECK(bjCheckWorst(back, 3, worst, noise) && std::fabs(worst - 0.00027) < 1e-9 && std::fabs(noise - 0.00058) < 1e-9,
+           "largest gain is seat 2's 0.027%% (got %.5f)", worst);
+    LCHECK(!bjCheckWorst(back, 4, worst, noise), "no four-player check in a three-player file");
+    std::vector<BJCheckRow> losing(1);
+    losing[0].players = 2; losing[0].seat = 1; losing[0].solved = 0.5; losing[0].best = 0.49;
+    LCHECK(bjCheckWorst(losing, 2, worst, noise) && worst == 0, "a responder that does worse everywhere means a gain of zero, not a negative one");
+
+    const std::string head = "players\tseat\tdeals\tsolved\tbest_responder\tgain\tnoise\n";
+    const std::string r1 = "2\t1\t1000\t0.495000\t0.496000\t0.001000\t0.030000\n", r2 = "2\t2\t1000\t0.505000\t0.505000\t0.000000\t0.030000\n";
+    auto reads = [&](const std::string& text) { writeFile(file, text); return readBjCheckTsv(file, back, &err); };
+    LCHECK(reads(head + r1 + r2), "a complete two-player check must load (%s)", err.c_str());
+    LCHECK(!reads("players\tseat\tpat\n" + r1 + r2) && err.find("not a hit/stand chart check") != std::string::npos, "another table's header must be refused");
+    LCHECK(!reads(head + r1) && err.find("every seat") != std::string::npos, "a check with a seat missing must be refused (%s)", err.c_str());
+    LCHECK(!reads(head + r1 + r1), "a seat listed twice must be refused");
+    LCHECK(!reads(head + r1 + "2\t3\t1000\t0.5\t0.5\t0\t0.03\n"), "seat 3 of 2 must be refused");
+    LCHECK(!reads(head + r1 + "2\t2\t1000\t0.505000\t0.505000\t0.010000\t0.030000\n"), "a gain that is not best - solved must be refused");
+    LCHECK(!reads(head + r1 + "2\t2\t1000\t0.505000\t1.505000\t1.000000\t0.030000\n"), "a share above one must be refused");
+    LCHECK(!reads(head + r1 + "2\t2\t1000\t0.505000\n"), "a short row must be refused");
+    LCHECK(!reads(head + r1 + "2\t2\t1000\t0.505000\t0.505000\t0.000000\t0.030000\t7\n"), "a row with an extra column must be refused");
+    LCHECK(!reads(head) && !readBjCheckTsv(dir + "/nope.tsv", back, &err), "an empty check and a missing file must be refused");
+
+    // What `advise` prints: only from an entry that is usable and holds the table size asked for.
+    writeFile(file, bjCheckTsv(rows));
+    std::string h;
+    fileHash(file, h);
+    auto manifest = [&](const std::string& algo) {
+        writeFile(dir + "/manifest.json", "{\"format\": 1, \"entries\": [{\"id\": \"bj-check-3p\", \"kind\": \"bj-check\", \"file\": \"c.tsv\", \"rules_version\": \"" +
+                  std::string(RULES_VERSION) + "\", \"algo_version\": \"" + algo + "\", \"hash\": \"" + h + "\", \"date\": \"2026-01-01\", \"code_commit\": \"abc\", "
+                  "\"generated_by\": \"x\", \"params\": {\"players\": 3, \"deals\": 3000000}, \"accuracy\": {}, \"depends\": {}}]}");
+    };
+    manifest(ALGO_BJ_CHECK);
+    Library lib;
+    LCHECK(lib.open(dir, &err), "open: %s", err.c_str());
+    const std::string line = chartCheckLine(&lib, 3);
+    LCHECK(line.find("no more than 0.03% of the half") != std::string::npos && line.find("+/- 0.06%") != std::string::npos &&
+           line.find("bj-check-3p") != std::string::npos && line.find("3000000 deals") != std::string::npos, "the advise line quotes the check: %s", line.c_str());
+    LCHECK(chartCheckLine(&lib, 4).empty() && chartCheckLine(nullptr, 3).empty(), "no line for a table size without a check, or without a library");
+    manifest("bj-check-0");
+    LCHECK(lib.open(dir, &err) && chartCheckLine(&lib, 3).empty(), "a check built by an older algorithm version is not quoted");
+    manifest(ALGO_BJ_CHECK);
+    writeFile(file, bjCheckTsv(rows) + "\n");
+    LCHECK(lib.open(dir, &err) && chartCheckLine(&lib, 3).empty(), "a check whose file changed is not quoted");
+    for (const char* f : {"/c.tsv", "/manifest.json"}) unlink((dir + f).c_str());
+    rmdir(dir.c_str());
+
+    // The shipped checks: one per table size, each complete, the manifest's headline equal to the
+    // file's, and the chart's share by seat equal to a fresh simulation of the shipped policy.
+    Library shipped;
+    BJPolicy pol;
+    if (!shipped.open("library", &err) || !pol.load("data/bj_policy.bin")) { LCHECK(false, "cannot open the library or the policy: %s", err.c_str()); return; }
+    int checked = 0;
+    double worstZ = 0;
+    for (int n = 2; n <= BJ_MAX_PLAYERS; n++) {
+        const LibEntry* e = shipped.find("bj-check", {{"players", std::to_string(n)}});
+        LCHECK(e != nullptr, "the library has no usable hit/stand chart check for %d players", n);
+        if (!e) continue;
+        LCHECK(readBjCheckTsv(shipped.path(*e), back, &err) && bjCheckWorst(back, n, worst, noise), "%s: %s", e->id.c_str(), err.c_str());
+        if (back.empty()) continue;
+        LCHECK(std::fabs(e->accuracy.number("largest_gain_pct_of_half", -1) - 100 * worst) < 6e-4, "%s: the manifest says %.3f%%, the file %.3f%%", e->id.c_str(),
+               e->accuracy.number("largest_gain_pct_of_half", -1), 100 * worst);
+        const uint64_t deals = 1000000;
+        const BJPolicy* seats[BJ_MAX_PLAYERS];
+        for (int i = 0; i < n; i++) seats[i] = &pol;
+        double share[BJ_MAX_PLAYERS];
+        bjSimulate(seats, nullptr, n, deals, 4242, share, 2);
+        for (const BJCheckRow& r : back) {
+            if (r.players != n) continue;
+            const double p = r.solved, z = std::fabs(share[r.seat - 1] - p) / std::sqrt(p * (1 - p) * (1.0 / (double)deals + 1.0 / r.deals));
+            worstZ = std::max(worstZ, z);
+            checked++;
+            LCHECK(z < 4.5, "%s seat %d: stored share %.4f, a fresh simulation gives %.4f (%.1f standard errors)", e->id.c_str(), r.seat, p, share[r.seat - 1], z);
+        }
+    }
+    printf("    %d stored shares by seat re-simulated, largest difference %.1f standard errors (binomial bound)\n", checked, worstZ);
+}
+
 int runLibraryTests() {
     testJsonAndManifest();
     testSuitMaps();
     testHandRanks();
     testShippedLibrary();
     testShowdownTables();
+    testChartCheck();
     testTexture();
     testBucketSymmetry();
     return libFailures;

@@ -26,6 +26,7 @@ static const char* const ALGO_BJ_EV = "bj-ev-1";          // measured hit/stand 
 static const char* const ALGO_HAND_RANK = "hand-rank-1";  // starting-hand rankings (TSV)
 static const char* const ALGO_BJ_EV_HIT = "bj-ev-hit-1";  // hit/stand values after taking a card (TSV)
 static const char* const ALGO_BJ_SHOWDOWN = "bj-showdown-1";  // hit/stand values at solved-strategy showdowns (TSV)
+static const char* const ALGO_BJ_CHECK = "bj-check-1";  // best-response check of the hit/stand chart (TSV)
 // Current algorithm version for an entry kind, or "" if this build does not know the kind.
 const char* algoVersion(const std::string& kind);
 
@@ -102,5 +103,27 @@ struct BJShowdownTable {
     BJActionValues v[2][BJ_MAX_PLAYERS + 1];
 };
 bool readBjShowdownTsv(const std::string& path, BJShowdownTable& out, std::string* err);
+
+// The best-response check of the hit/stand chart (`sgs bj-check --tsv`): for each seat in the
+// hit/stand order, the share of the blackjack half the chart wins there and the share a responder
+// trained against the chart wins in its place.  It says how far the chart itself is from
+// unbeatable, which the measured hit/stand values (they assume everyone is on the chart) do not.
+struct BJCheckRow {
+    int players = 0, seat = 0;  // seat 1 acts first
+    double deals = 0;           // deals per training run and per simulation
+    double solved = 0, best = 0;  // shares of the half
+    double noise = 0;           // the check's own rough two-sigma sampling noise, share of the half
+    double gain() const { return best - solved; }
+};
+std::string bjCheckTsv(const std::vector<BJCheckRow>& rows);
+// Refuses anything that is not a complete check: a wrong header, a short or out-of-range row, a
+// table size with a seat missing or listed twice, a gain that is not best - solved.
+bool readBjCheckTsv(const std::string& path, std::vector<BJCheckRow>& rows, std::string* err);
+// Largest gain of any seat at a table size (never below zero) and the check's noise; false if the
+// rows hold no check for that size.
+bool bjCheckWorst(const std::vector<BJCheckRow>& rows, int players, double& worst, double& noise);
+// The line `sgs advise --bj` adds under a table answer: what the library's check says about the
+// chart at this table size.  Empty when there is no library or no usable check in it.
+std::string chartCheckLine(const Library* lib, int players);
 
 }  // namespace sg

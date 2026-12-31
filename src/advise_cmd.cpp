@@ -29,6 +29,9 @@ int cmdLibrary(const Args& a) {
         if (!why.empty()) stale++;
         printf("%-5s %-28s %-7s %s  %s\n", why.empty() ? "ok" : "STALE", e.id.c_str(), e.kind.c_str(), e.date.c_str(), e.file.c_str());
         if (!why.empty()) printf("      %s\n", why.c_str());
+        if (e.kind == "bj-check" && why.empty() && !a.has("verbose"))
+            printf("      the hit/stand chart, %s players: a seat re-trained against it gained no more than %s%% of the blackjack half (noise about +/- %s%%)\n",
+                   e.params.text("players").c_str(), e.accuracy.text("largest_gain_pct_of_half").c_str(), e.accuracy.text("noise_pct_of_half").c_str());
         if (a.has("verbose")) {
             printf("      built by: %s\n      commit %s, rules %s, algorithm %s\n", e.generatedBy.c_str(), e.commit.c_str(), e.rules.c_str(),
                    e.algo.c_str());
@@ -272,6 +275,7 @@ static int adviseBj(const Args& a, const Library* lib) {
     if (anyHit && anyStand) printf("  It turns on how many cards the players who drew took (add --one N):\n%s", lines.c_str());
     printf("  source: %s\n", source.c_str());
     printf("  Assumes everyone else plays the solved chart and reached showdown with random hands.\n");
+    printf("%s", chartCheckLine(lib, n).c_str());
     BJVerdict cardsV, showV;
     if (hand.size() == 4 && !a.has("no-cards"))
         cardsV = adviseBjCards(a, n, seat, pat, one, hand, board, took, std::fabs(gap) >= 2 * se && !(anyHit && anyStand), gap > 0);
