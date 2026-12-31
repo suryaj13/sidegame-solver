@@ -42,6 +42,11 @@ CHECK_SIM = 4_000_000
 RANK_SAMPLES = 20_000
 BJ_CHECK_DEALS = 8_000_000  # per responder training run and per simulation, in the chart's best-response check
 SHOWDOWN_DEALS = 20_000_000  # per solve, for the hit/stand values at solved-strategy showdowns
+SHOWDOWN_TRAIN_DEALS = 20_000_000  # per solve, to re-solve hit/stand on those showdowns
+SHOWDOWN_CHECK_DEALS = 4_000_000   # per solve, per responder and for the comparison, in the check of the re-solved charts
+# Built after the betting solves, in this order: each kind is measured on the files of the ones before it.
+SHOWDOWN_KINDS = ("bj-ev-showdown", "bj-showdown-policy", "bj-ev-showdown-solved", "bj-ev-showdown-solved-hit")
+SHOWDOWN_HIT_DEALS = 40_000_000  # per solve: decisions after a card are rarer than fresh hands
 # Starting-hand rankings: (game, players).  Bomb pots are multiway, so the big tables matter most.
 RANKS = [("plojack", 3), ("plojack", 6), ("plo4", 3), ("plo4", 6)]
 
@@ -98,7 +103,9 @@ def versions():
         return m.group(1)
     return grab("RULES_VERSION"), {"solve": grab("ALGO_SOLVE"), "bj-ev": grab("ALGO_BJ_EV"), "hand-rank": grab("ALGO_HAND_RANK"),
                                    "bj-ev-hit": grab("ALGO_BJ_EV_HIT"), "bj-ev-showdown": grab("ALGO_BJ_SHOWDOWN"),
-                                   "bj-check": grab("ALGO_BJ_CHECK")}
+                                   "bj-check": grab("ALGO_BJ_CHECK"), "bj-showdown-policy": grab("ALGO_BJ_SHOWDOWN_POLICY"),
+                                   "bj-ev-showdown-solved": grab("ALGO_BJ_SHOWDOWN_SOLVED"),
+                                   "bj-ev-showdown-solved-hit": grab("ALGO_BJ_SHOWDOWN_SOLVED_HIT")}
 
 
 def file_hash(path):
@@ -257,7 +264,94 @@ def plan():
             "cmd": ["./sgs", "bj-ev", "--solve", ",".join(os.path.relpath(lib_path(e["file"]), ROOT) for e in have),
                     "--iters", str(SHOWDOWN_DEALS), "--seed", "1", "--threads", "2", "--tsv", "library/" + rel],
         })
+        # The hit/stand phase solved again on those showdowns (one chart for pots nobody bet into, one
+        # for pots with a bet), and the same value table with every player on the re-solved charts.
+        solve_list = ",".join(os.path.relpath(lib_path(e["file"]), ROOT) for e in have)
+        pol = "bj_showdown_policy_%dp.bin" % players
+        entries.append({
+            "id": "bj-showdown-policy-%dp" % players, "kind": "bj-showdown-policy", "file": pol,
+            "what": ("Hit/stand charts re-solved on the showdowns the solved betting strategies reach, %d players dealt in: one chart for "
+                     "pots nobody bet into and one for pots with a bet, by players left" % players),
+            "params": {"players": players, "solves": len(have), "flops": " ".join(e["params"]["flop"] for e in have),
+                       "deals_per_solve": SHOWDOWN_TRAIN_DEALS, "seed": 1, "threads": 1, "reproducible": True},
+            "depends": [e["file"] for e in have],
+            "cmd": ["./sgs", "bj-train", "--solve", solve_list, "--iters", str(SHOWDOWN_TRAIN_DEALS), "--seed", "1", "--threads", "1",
+                    "--out", "library/" + pol],
+            "solve_list": solve_list,
+        })
+        rel = "bj_showdown_solved_%dp.tsv" % players
+        entries.append({
+            "id": "bj-showdown-solved-%dp" % players, "kind": "bj-ev-showdown-solved", "file": rel,
+            "what": ("Measured value of hitting vs standing at the showdowns the solved betting strategies reach, %d players dealt in, "
+                     "with every player on the hit/stand charts re-solved for those showdowns" % players),
+            "params": {"players": players, "solves": len(have), "flops": " ".join(e["params"]["flop"] for e in have),
+                       "deals_per_solve": SHOWDOWN_DEALS, "seed": 1, "threads": 2, "policy": "library/" + pol},
+            "depends": [pol] + [e["file"] for e in have],
+            "cmd": ["./sgs", "bj-ev", "--solve", solve_list, "--showdown-policy", "library/" + pol,
+                    "--iters", str(SHOWDOWN_DEALS), "--seed", "1", "--threads", "2", "--tsv", "library/" + rel],
+        })
+        rel = "bj_showdown_solved_hit_%dp.tsv" % players
+        entries.append({
+            "id": "bj-showdown-solved-hit-%dp" % players, "kind": "bj-ev-showdown-solved-hit", "file": rel,
+            "what": ("Measured value of taking another card vs standing, for a hand that has already taken cards, at the showdowns the solved "
+                     "betting strategies reach, %d players dealt in, with every player on the re-solved charts" % players),
+            "params": {"players": players, "solves": len(have), "flops": " ".join(e["params"]["flop"] for e in have),
+                       "deals_per_solve": SHOWDOWN_HIT_DEALS, "seed": 1, "threads": 2, "policy": "library/" + pol},
+            "depends": [pol] + [e["file"] for e in have],
+            "cmd": ["./sgs", "bj-ev", "--solve", solve_list, "--showdown-policy", "library/" + pol, "--after-hit",
+                    "--iters", str(SHOWDOWN_HIT_DEALS), "--seed", "1", "--threads", "2", "--tsv", "library/" + rel],
+        })
     return entries
+
+
+# The responders in `sgs bj-check --solve` start from the charts they check (checkShowdownBJ).
+SHOWDOWN_CHECK_LABEL = "best-response check with responders that start from the checked charts, %d deals per solve per responder and to compare, 2 threads"
+SHOWDOWN_OLD_CHECK_LABEL = "best-response check, %d deals per solve per responder and to compare, 2 threads"
+
+
+def parse_showdown_check(text):
+    """Accuracy fields from `sgs bj-check --solve` output, in % of the blackjack half.
+
+    The largest gain of any position can come from a showdown that is hardly ever reached (four
+    left after a bet, four-handed), so the fields also say where it was and give the gain averaged
+    over every player at every showdown.
+    """
+    m = re.search(r"largest gain from deviating: ([\d.]+)% of the half \(\+/- ([\d.]+)\)", text)
+    if not m:
+        sys.exit("could not read the showdown chart check:\n" + text[-2000:])
+    by, rows = {}, []
+    line = None
+    for row in text.splitlines():
+        if row.startswith("nobody bet"):
+            line = "nobody_bet"
+        elif row.startswith("bets went in"):
+            line = "bets_went_in"
+        g = re.search(r"position (\d+) \((\d+) showdowns\).*gain ([-+][\d.]+)% of the half \(\+/- ([\d.]+)\)", row)
+        if g and line:
+            by.setdefault(line, []).append("%s (+/- %s)" % (g.group(3), g.group(4)))
+            rows.append((float(g.group(3)), int(g.group(2)), line, int(g.group(1))))
+    total = sum(r[1] for r in rows)
+    top = max(rows)
+    return {"largest_gain_pct_of_half": float(m.group(1)), "its_two_sigma_noise_pct_of_half": float(m.group(2)),
+            "largest_gain_where": "%s, position %d: %.2f%% of all players at showdowns" % (top[2].replace("_", " "), top[3], 100.0 * top[1] / total),
+            "average_gain_pct_of_half": round(sum(r[0] * r[1] for r in rows) / total, 4),
+            "gain_by_position_pct_of_half": by}
+
+
+def showdown_policy_accuracy(path):
+    """The manifest's accuracy record for a re-solved showdown policy, from the check output stored beside it."""
+    text = open(path[:-4] + ".check.txt").read()
+    cut = text.index("\n$ ", 1)
+    acc = parse_showdown_check(text[:cut])
+    acc["random_hands_chart_on_the_same_showdowns"] = parse_showdown_check(text[cut:])
+    acc["check"] = (SHOWDOWN_CHECK_LABEL if "Responders started from the chart" in text[:cut] else SHOWDOWN_OLD_CHECK_LABEL) % SHOWDOWN_CHECK_DEALS
+    acc["report"] = os.path.basename(path)[:-4] + ".check.txt"
+    acc["meaning"] = ("what a responder trained against the charts gains in one hit/stand position, per showdown with a player there: "
+                      "a lower bound on what a perfect opponent could gain. average_gain is over every player at every showdown; the "
+                      "largest gain can sit in a showdown that is rarely reached, where the charts saw few deals. The betting strategies "
+                      "are the stored ones, solved with the random-hands chart at showdown; showdown hands are the ones those strategies "
+                      "bring there")
+    return acc
 
 
 def valid(old, spec, rules, algos):
@@ -330,7 +424,27 @@ def measure(spec, output):
                 "meaning": ("what a responder trained against the chart gained in its best seat, so a lower bound on what a perfect "
                             "opponent could gain; the responder sees what the chart sees (its total and how many cards each earlier "
                             "player took), not the cards. noise is the check's own rough two-sigma sampling noise")}
-    if spec["kind"] == "bj-ev-showdown":
+    if spec["kind"] == "bj-showdown-policy":
+        # Two best-response checks on the same showdowns: the re-solved charts, and the random-hands
+        # chart they replace (played on both lines), so the entry says what re-solving bought.
+        base = ["./sgs", "bj-check", "--solve", spec["solve_list"], "--iters", str(SHOWDOWN_CHECK_DEALS), "--seed", "1", "--threads", "2"]
+        out_new = run(base + ["--showdown-policy", "library/" + spec["file"]])
+        out_old = run(base)
+        with open(path[:-4] + ".check.txt", "w") as f:
+            f.write("$ " + " ".join(base + ["--showdown-policy", "library/" + spec["file"]]) + "\n\n" + re.sub(r" \(\d+\.\ds\)", "", out_new)
+                    + "\n$ " + " ".join(base) + "\n\n" + re.sub(r" \(\d+\.\ds\)", "", out_old))
+        return showdown_policy_accuracy(path)
+    if spec["kind"] == "bj-ev-showdown-solved-hit":
+        m = re.search(r"All showdowns together, after a card: (\d+) situations decided, the chart plays the worse action in (\d+) of them", output)
+        if not m:
+            sys.exit("could not read the after-a-card showdown audit:\n" + output[-2000:])
+        rows = [r.split("\t") for r in open(path).read().splitlines()[1:]]
+        return {"situations_decided_at_4se_with_200_showdowns": int(m.group(1)), "chart_plays_the_worse_action_in": int(m.group(2)),
+                "largest_gap_se_in_situations_with_10000_showdowns": max(float(r[12]) for r in rows if float(r[8]) >= 10000),
+                "unit": "share of the blackjack half",
+                "meaning": ("every player is on the charts re-solved for these showdowns; the values, not the chart, answer `sgs advise`, so a "
+                            "situation where the chart mixes the wrong way still gets the better play")}
+    if spec["kind"] in ("bj-ev-showdown", "bj-ev-showdown-solved"):
         m = re.search(r"All showdowns together: (\d+) situations decided, the chart plays the worse action in (\d+) of them; a player following "
                       r"the chart\s+gives up ([\d.]+)% of the blackjack half", output)
         if not m:
@@ -347,6 +461,10 @@ def measure(spec, output):
         acc["unit"] = "share of the blackjack half"
         acc["meaning"] = ("the other players stay on the hit/stand chart; showdown hands are the ones the solver's own betting "
                           "strategy brings there, which is not how every table plays")
+        if spec["kind"] == "bj-ev-showdown-solved":
+            acc["meaning"] = ("every player is on the charts re-solved for these showdowns, so 'the chart' in the field names is those "
+                              "charts; showdown hands are the ones the solver's own betting strategy brings there, which is not how "
+                              "every table plays")
         return acc
     if spec["kind"] == "hand-rank":
         rows = [r.split("\t") for r in open(path).read().splitlines()[1:]]
@@ -386,6 +504,27 @@ def recheck(old, only, rules):
         count += 1
         print("rechecked %-24s %s -> %s antes" % (e["id"], before.get("max_gain_antes"), acc["max_gain_antes"]), flush=True)
     print("rechecked %d solves" % count)
+    # The re-solved showdown charts: the same idea, when their check is not the current one.
+    specs = {spec["id"]: spec for spec in plan()}
+    for e in old.values():
+        if e["kind"] != "bj-showdown-policy" or only not in e["id"] or e["id"] not in specs:
+            continue
+        if e["accuracy"].get("check") == SHOWDOWN_CHECK_LABEL % SHOWDOWN_CHECK_DEALS:
+            continue
+        if not os.path.exists(lib_path(e["file"])) or file_hash(lib_path(e["file"])) != e["hash"]:
+            sys.exit("%s does not have its recorded hash; rebuild it instead" % e["file"])
+        before = e["accuracy"]
+        e["accuracy"] = measure(specs[e["id"]], "")
+        e["rechecked"] = ("%s at %s; the check recorded at build time (%s) gave largest_gain_pct_of_half %s"
+                          % (datetime.date.today().isoformat(), commit, before.get("check", "?"), before.get("largest_gain_pct_of_half", "?")))
+        write_manifest(list(old.values()), rules)
+        print("rechecked %-24s %s -> %s %% of the half" % (e["id"], before.get("largest_gain_pct_of_half"), e["accuracy"]["largest_gain_pct_of_half"]), flush=True)
+    # Entries whose stored check output is current but whose summary predates a field: derived again from the stored output.
+    for e in old.values():
+        if e["kind"] == "bj-showdown-policy" and only in e["id"] and "average_gain_pct_of_half" not in e["accuracy"]:
+            e["accuracy"] = showdown_policy_accuracy(lib_path(e["file"]))
+            write_manifest(list(old.values()), rules)
+            print("summarised %s again from %s" % (e["id"], e["accuracy"]["report"]))
 
 
 def record(spec, accuracy, rules, algos, commit):
@@ -486,7 +625,7 @@ def main():
     done = list(keep)
 
     def finish(spec, why, output=""):
-        if spec["kind"] == "bj-ev-showdown":
+        if spec["kind"] in ("bj-ev-showdown", "bj-ev-showdown-solved", "bj-ev-showdown-solved-hit"):
             # The printed report is worth keeping next to the table: it lists every situation in
             # which the chart plays the worse action.  It is for reading; nothing depends on it.
             with open(lib_path(spec["file"])[:-4] + ".report.txt", "w") as f:
@@ -498,7 +637,7 @@ def main():
 
     solves = [t for t in todo if t[0]["kind"] == "solve" and not t[0].get("legacy")]
     for spec, why in todo:
-        if (spec, why) not in solves and spec["kind"] != "bj-ev-showdown":
+        if (spec, why) not in solves and spec["kind"] not in SHOWDOWN_KINDS:
             finish(spec, why, "" if spec.get("legacy") else generate(spec))
     # Train single-threaded solves side by side, then check them one at a time (the check uses every
     # core).  One batch at a time, so an interrupted build keeps every entry it finished.
@@ -511,14 +650,15 @@ def main():
             finish(spec, why)
     # Showdown tables last: they are measured on the solves, including the ones just built, so the
     # plan is drawn up again now that those files exist.
-    now = {e["id"]: e for e in done}
-    for spec in plan():
-        if spec["kind"] != "bj-ev-showdown" or args.only not in spec["id"]:
-            continue
-        why = valid(now.get(spec["id"]), spec, rules, algos)
-        if why or args.force:
-            done[:] = [e for e in done if e["id"] != spec["id"]]
-            finish(spec, why or "forced", generate(spec))
+    for kind in SHOWDOWN_KINDS:
+        now = {e["id"]: e for e in done}
+        for spec in plan():
+            if spec["kind"] != kind or args.only not in spec["id"]:
+                continue
+            why = valid(now.get(spec["id"]), spec, rules, algos)
+            if why or args.force:
+                done[:] = [e for e in done if e["id"] != spec["id"]]
+                finish(spec, why or "forced", generate(spec))
     print("library: %d entries in manifest" % len(done))
 
 

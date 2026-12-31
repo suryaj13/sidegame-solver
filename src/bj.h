@@ -101,6 +101,25 @@ void bjTrain(BJPolicy& pol, const BJTrainOptions& opt);
 // `dev` receives the responder's tables.
 void bjTrainResponder(BJPolicy& dev, const BJPolicy& frozen, int devSeat, const BJTrainOptions& opt);
 
+// One training pass on a deal supplied by the caller (see trainShowdownBJ in solver.h): start[i] is
+// the blackjack hand of the i-th player to act, `stub` the cards hits are dealt from.  With
+// devSeat < 0 every seat learns in turn (self-play); otherwise only devSeat learns, the other seats
+// play the average strategy of `frozen`, and nothing happens when the deal has no such seat.
+// `accumulate` says whether this pass counts towards the average strategy.
+void bjTrainDeal(BJPolicy& learn, const BJPolicy* frozen, int devSeat, bool accumulate, int n, const BJState* start,
+                 const Card* stub, int nstub, Rng& rng);
+
+// A pair of hit/stand strategies for the showdowns of one table size, re-solved on the hands that
+// really get there: line[0] is played in pots nobody bet into, line[1] in pots with a bet.  Inside
+// each, the number of players is the number still in at showdown.
+struct BJLinePolicy {
+    BJPolicy line[2];
+    // Compact file: only the situations that were visited, each as (key, hit probability, weight),
+    // with a count and a checksum so that a damaged file is refused.
+    bool save(const std::string& path) const;
+    bool load(const std::string& path);
+};
+
 // Average share of the blackjack half won by each seat.  seatPolicy[i] is the policy seat i plays;
 // if purify[i] is set that seat plays the most likely action instead of mixing.
 void bjSimulate(const BJPolicy* const* seatPolicy, const bool* purify, int n, uint64_t iters, uint64_t seed,
@@ -111,6 +130,11 @@ void bjSimulate(const BJPolicy* const* seatPolicy, const bool* purify, int n, ui
 // Writes each player's share of the blackjack half (sums to 1) into shareOut[order index].
 void bjPlayOut(const BJPolicy& pol, int n, const BJState* start, const Card* stub, int nstub, Rng& rng,
                double* shareOut);
+
+// The same playout with a policy per player (seatPolicy[i] for the i-th to act; purify[i] makes that
+// player take its most likely action instead of mixing).
+void bjPlayOutSeats(const BJPolicy* const* seatPolicy, const bool* purify, int n, const BJState* start, const Card* stub,
+                    int nstub, Rng& rng, double* shareOut);
 
 // Splits the blackjack half between `n` players given their final totals (-1 = bust).
 // Best total wins, equal totals split, and if everybody busted every player gets 1/n.
@@ -256,7 +280,11 @@ struct BJAfterHitValues {
         return cell[(size_t)index(seat, pat, one, drawn, soft, total)];
     }
     BJActionCell byPat(int seat, int pat, int drawn, bool soft, int total) const;  // one-card count summed out
+    void add(const BJAfterHitValues& other);  // adds another table's sums (cells and deals)
 };
+// The same measurement on one deal supplied by the caller, for showdowns that are not random hands
+// (see Engine::showdownBJ).  Arguments as for bjMeasureDeal; acc.deals counts the calls.
+void bjMeasureDealAfterHit(const BJPolicy& pol, int n, const BJState* start, const Card* stub, int nstub, Rng& rng, BJAfterHitValues& acc);
 // Deterministic for a given (iters, seed, threads).
 void bjAfterHitValues(const BJPolicy& pol, int n, uint64_t iters, uint64_t seed, int threads, BJAfterHitValues& out);
 std::string bjAfterHitTsv(const BJAfterHitValues& v);
@@ -268,6 +296,8 @@ std::string bjActionTsv(const BJActionValues& v);     // one row per situation, 
 
 // Human-readable chart for one table size.
 std::string bjChart(const BJPolicy& pol, int n);
-std::string bjPolicyJson(const BJPolicy& pol);
+// Cells trained on less than `minWeight` visits are written as null ("almost never comes up"): for
+// charts of rare showdowns, where a cell can exist and still be noise.
+std::string bjPolicyJson(const BJPolicy& pol, double minWeight = 0);
 
 }  // namespace sg

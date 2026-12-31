@@ -88,6 +88,8 @@ td.c.r{background:transparent;color:var(--muted);font-weight:600}
   <h2>Hit or stand</h2>
   <p>The blackjack half of the split-pot game. Your blackjack hand is the two cards that do not play in your PLO hand. Hit cards come face down and a bust is announced as a stand, so the only thing anyone sees is how many cards each player took.</p>
   <div class="controls">
+    <div class="ctl"><span id="lbl-table">Players dealt in</span><div class="seg" id="seg-table" role="group" aria-labelledby="lbl-table"></div></div>
+    <div class="ctl" id="ctl-pot" hidden><span id="lbl-pot">Betting during the hand</span><div class="seg" id="seg-pot" role="group" aria-labelledby="lbl-pot"></div></div>
     <div class="ctl"><span id="lbl-n">Players at showdown</span><div class="seg" id="seg-n" role="group" aria-labelledby="lbl-n"></div></div>
     <div class="ctl"><span id="lbl-seat">Your turn to hit or stand</span><div class="seg" id="seg-seat" role="group" aria-labelledby="lbl-seat"></div></div>
     <div class="ctl"><span id="lbl-hits">Cards you have taken</span><div class="seg" id="seg-hits" role="group" aria-labelledby="lbl-hits"></div></div>
@@ -234,7 +236,8 @@ const el = (tag, attrs = {}, ...kids) => {
   return e;
 };
 const ordinal = (n) => n + (['th', 'st', 'nd', 'rd'][n % 10 > 3 || (n % 100 > 10 && n % 100 < 14) ? 0 : n % 10]);
-const state = { n: 3, seat: 1, hits: 0, solve: null, path: [] };
+// table 0 = the chart for random hands; 3 to 6 = the charts re-solved for the showdowns that many players dealt in reach.
+const state = { n: 3, seat: 1, hits: 0, table: 0, pot: 'checked', solve: null, path: [] };
 
 function segment(box, items, current, onPick) {
   box.replaceChildren(...items.map(([value, label]) =>
@@ -246,9 +249,10 @@ let bj = null;
 async function loadBJ() {
   const records = await (await fetch('data/bj.json')).json();
   bj = { meta: records[0], rows: new Map() };
-  for (const r of records.slice(1)) bj.rows.set([r.n, r.seat, r.hits, r.soft, r.total].join('|'), r.hit);
+  for (const r of records.slice(1)) bj.rows.set([r.table || 0, r.line || '', r.n, r.seat, r.hits, r.soft, r.total].join('|'), r.hit);
   renderBJ();
 }
+const bjRow = (hits, soft, total) => bj.rows.get([state.table, state.table ? state.pot : '', state.n, state.seat, hits, soft, total].join('|'));
 function bjCell(p) {
   if (p === null || p === undefined) return el('td', { class: 'c r', text: '\u00b7' });
   if (p >= 0.95) return el('td', { class: 'c h', text: 'H' });
@@ -260,8 +264,17 @@ function bjCell(p) {
 }
 function renderBJ() {
   if (!bj) return;
+  // Showdown charts exist for the table sizes the library has; in a pot nobody bet into nobody has folded.
+  const tables = Object.keys(bj.meta.showdown || {}).map(Number).sort();
+  if (state.table && !tables.includes(state.table)) state.table = 0;
+  const sizes = !state.table ? [2, 3, 4, 5, 6] : state.pot === 'checked' ? [state.table] : [2, 3, 4, 5, 6].filter((n) => n <= state.table);
+  if (!sizes.includes(state.n)) state.n = state.pot === 'checked' || !state.table ? sizes[sizes.length - 1] : Math.min(state.n, state.table);
   if (state.seat > state.n) state.seat = state.n;
-  segment($('seg-n'), [2, 3, 4, 5, 6].map((n) => [n, String(n)]), state.n, (n) => { state.n = n; renderBJ(); });
+  $('seg-table').parentNode.hidden = !tables.length;
+  segment($('seg-table'), [[0, 'Any (random hands)'], ...tables.map((t) => [t, String(t)])], state.table, (t) => { state.table = t; renderBJ(); });
+  $('ctl-pot').hidden = !state.table;
+  segment($('seg-pot'), [['checked', 'Nobody bet'], ['bet', 'Somebody bet']], state.pot, (p) => { state.pot = p; renderBJ(); });
+  segment($('seg-n'), sizes.map((n) => [n, String(n)]), state.n, (n) => { state.n = n; renderBJ(); });
   segment($('seg-seat'), Array.from({ length: state.n }, (_, i) => [i + 1, ordinal(i + 1)]), state.seat, (s) => { state.seat = s; renderBJ(); });
   segment($('seg-hits'), [[0, 'None yet'], [1, 'One'], [2, 'Two']], state.hits, (h) => { state.hits = h; renderBJ(); });
 
@@ -275,7 +288,7 @@ function renderBJ() {
   for (const soft of [0, 1]) {
     const rows = [];
     for (let total = 20; total >= (soft ? 12 : 4); total--) {
-      const hit = bj.rows.get([state.n, state.seat, state.hits, soft, total].join('|'));
+      const hit = bjRow(state.hits, soft, total);
       if (!hit) continue;
       const name = soft ? `Soft ${total}` : `Hard ${total}`;
       const tr = el('tr', {}, el('th', { class: 'hand', scope: 'row', text: name }));
@@ -285,8 +298,26 @@ function renderBJ() {
     if (!rows.length) continue;
     body.append(el('tr', { class: 'group' }, el('th', { colspan: String(cols + 1), text: soft ? 'Soft totals (an ace counting as 11)' : 'Hard totals' })), ...rows);
   }
+  if (!body.children.length)
+    body.append(el('tr', {}, el('td', { class: 'c r', colspan: String(cols + 1), text: 'This spot came up too rarely in the solved hands to chart. Use the chart for random hands.' })));
   $('bj-table').replaceChildren(el('thead', {}, head), body);
 
+  if (state.table) {
+    // A chart re-solved for the showdowns the solver's own betting reaches.
+    const note = bj.meta.showdown[state.table];
+    const how = state.pot === 'checked' ? 'nobody bet on any street' : 'somebody bet along the way';
+    $('bj-share').textContent = `${state.table} players dealt in, ${how}, ${state.n} still in at showdown. ` +
+      (state.pot === 'checked' ? 'Hands that get here without a bet are weaker than random ones, and every player knows it.'
+                               : 'Hands that get here after a bet are stronger than random ones, and every player knows it.');
+    $('bj-method').textContent = `Solved again on the showdowns the solver's own betting reaches: ${note.solves} solved flops, ` +
+      `${(note.deals / 1e6).toFixed(0)} million deals each, one chart for pots nobody bet into and one for pots with a bet. ` +
+      `A player re-trained against these charts gained ${note.gain.toFixed(3)}% of the blackjack half per showdown on average ` +
+      `(against the random-hands chart at the same showdowns: ${note.randomGain.toFixed(3)}%), and at most ${note.worst.toFixed(3)}% in one position ` +
+      `(+/- ${note.noise.toFixed(3)}; ${note.where}). ` +
+      'The solver checks the river with weak blackjack hands and bets strong ones more reliably than people do, so a real table sits between this chart and the one for random hands.';
+    renderBJNotes();
+    return;
+  }
   const shares = bj.meta.shares[state.n] || [];
   const gain = bj.meta.gains[state.n];
   if (shares.length) {
@@ -300,8 +331,15 @@ function renderBJ() {
 }
 function renderBJNotes() {
   // Each note is read straight off the solved table for the current selection.
-  const get = (soft, total) => bj.rows.get([state.n, state.seat, 0, soft, total].join('|'));
+  const get = (soft, total) => bjRow(0, soft, total);
   const cols = state.seat;
+  // A showdown that is rarely reached has a chart with holes; a rule of thumb read off it would be noise.
+  const whole = [12, 13, 14, 15, 16, 17, 18, 19, 20].every((t) => { const h = get(0, t); return h && h[0] !== null && h[cols - 1] !== null; });
+  if (state.table && !whole) {
+    $('bj-notes').replaceChildren(el('div', {}, el('b', { text: 'Rarely reached' }),
+      el('span', { text: 'This kind of showdown came up too seldom in the solved hands for a full chart. A dot is a cell with too little data behind it: use the chart for random hands there.' })));
+    return;
+  }
   const standFrom = (pat) => { for (let t = 4; t <= 20; t++) { const h = get(0, t); if (h && h[pat] !== null && h[pat] < 0.5) return t; } return 21; };
   const notes = [];
   const loose = standFrom(0), tight = standFrom(cols - 1);

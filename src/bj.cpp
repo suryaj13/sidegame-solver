@@ -238,6 +238,96 @@ static void trainLoop(BJPolicy& learn, const BJPolicy* frozen, int devSeat, cons
     for (auto& t : th) t.join();
 }
 
+void bjTrainDeal(BJPolicy& learn, const BJPolicy* frozen, int devSeat, bool accumulate, int n, const BJState* start,
+                 const Card* stub, int nstub, Rng& rng) {
+    if (n < 2 || n > BJ_MAX_PLAYERS || devSeat >= n) return;
+    Deal d;
+    d.n = n;
+    for (int i = 0; i < n; i++) d.start[i] = start[i];
+    d.nstub = nstub < 0 ? 0 : nstub > 52 ? 52 : nstub;
+    memcpy(d.stub, stub, (size_t)d.nstub);
+    Ctx c;
+    c.d = &d;
+    c.learn = &learn;
+    c.frozen = frozen;
+    c.rng = &rng;
+    c.accumulate = accumulate;
+    for (int p = devSeat < 0 ? 0 : devSeat; p < (devSeat < 0 ? n : devSeat + 1); p++) {
+        c.traverser = p;
+        playSeat(c, 0, 0, 0, 0);
+    }
+}
+
+// ---- BJLinePolicy file: "SGBJL01", then per line a count and that many (key, hit, weight) records,
+// then an FNV-1a checksum of everything before it.
+static uint64_t fnvBytes(const std::vector<uint8_t>& b) {
+    uint64_t h = 0xcbf29ce484222325ULL;
+    for (uint8_t x : b) { h ^= x; h *= 0x100000001b3ULL; }
+    return h;
+}
+template <class T> static void putRaw(std::vector<uint8_t>& b, T v) {
+    const uint8_t* p = (const uint8_t*)&v;
+    b.insert(b.end(), p, p + sizeof(T));
+}
+
+bool BJLinePolicy::save(const std::string& path) const {
+    std::vector<uint8_t> b = {'S', 'G', 'B', 'J', 'L', '0', '1', 0};
+    for (const BJPolicy& pol : line) {
+        uint32_t count = 0;
+        for (int k = 0; k < BJPolicy::KEYS; k++) count += pol.strat[(size_t)k * 2] + pol.strat[(size_t)k * 2 + 1] > 0;
+        putRaw(b, count);
+        for (int k = 0; k < BJPolicy::KEYS; k++) {
+            const double s = pol.strat[(size_t)k * 2], h = pol.strat[(size_t)k * 2 + 1];
+            if (s + h <= 0) continue;
+            putRaw(b, (uint32_t)k);
+            putRaw(b, (float)(h / (s + h)));
+            putRaw(b, (float)(s + h));
+        }
+    }
+    putRaw(b, fnvBytes(b));
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f) return false;
+    const bool ok = fwrite(b.data(), 1, b.size(), f) == b.size();
+    return fclose(f) == 0 && ok;
+}
+
+bool BJLinePolicy::load(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    std::vector<uint8_t> b;
+    uint8_t buf[65536];
+    size_t got;
+    while ((got = fread(buf, 1, sizeof buf, f)) > 0) b.insert(b.end(), buf, buf + got);
+    fclose(f);
+    if (b.size() < 8 + 2 * 4 + 8 || memcmp(b.data(), "SGBJL01", 8) != 0) return false;
+    uint64_t sum;
+    memcpy(&sum, b.data() + b.size() - 8, 8);
+    b.resize(b.size() - 8);
+    if (fnvBytes(b) != sum) return false;
+    BJLinePolicy out;
+    size_t pos = 8;
+    for (BJPolicy& pol : out.line) {
+        uint32_t count;
+        if (pos + 4 > b.size()) return false;
+        memcpy(&count, b.data() + pos, 4);
+        pos += 4;
+        if ((b.size() - pos) / 12 < count) return false;
+        for (uint32_t i = 0; i < count; i++, pos += 12) {
+            uint32_t k;
+            float hit, weight;
+            memcpy(&k, b.data() + pos, 4);
+            memcpy(&hit, b.data() + pos + 4, 4);
+            memcpy(&weight, b.data() + pos + 8, 4);
+            if (k >= (uint32_t)BJPolicy::KEYS || !(hit >= 0 && hit <= 1) || !(weight > 0)) return false;
+            pol.strat[(size_t)k * 2] = (double)weight * (1.0 - hit);
+            pol.strat[(size_t)k * 2 + 1] = (double)weight * hit;
+        }
+    }
+    if (pos != b.size()) return false;
+    *this = std::move(out);
+    return true;
+}
+
 void bjTrain(BJPolicy& pol, const BJTrainOptions& opt) { trainLoop(pol, nullptr, -1, opt); }
 
 void bjTrainResponder(BJPolicy& dev, const BJPolicy& frozen, int devSeat, const BJTrainOptions& opt) {
@@ -301,18 +391,23 @@ void bjSimulate(const BJPolicy* const* pols, const bool* purify, int n, uint64_t
     }
 }
 
-void bjPlayOut(const BJPolicy& pol, int n, const BJState* start, const Card* stub, int nstub, Rng& rng, double* shareOut) {
+void bjPlayOutSeats(const BJPolicy* const* pols, const bool* purify, int n, const BJState* start, const Card* stub, int nstub,
+                    Rng& rng, double* shareOut) {
     if (n == 1) { shareOut[0] = 1.0; return; }
     Deal d;
     d.n = n;
     for (int i = 0; i < n; i++) d.start[i] = start[i];
     d.nstub = nstub > 52 ? 52 : nstub;
     memcpy(d.stub, stub, (size_t)d.nstub);
+    int finals[BJ_MAX_PLAYERS];
+    simulateSeatwise(pols, purify, d, rng, finals);
+    bjShares(finals, n, shareOut);
+}
+
+void bjPlayOut(const BJPolicy& pol, int n, const BJState* start, const Card* stub, int nstub, Rng& rng, double* shareOut) {
     const BJPolicy* pols[BJ_MAX_PLAYERS] = {nullptr};
     for (int i = 0; i < n; i++) pols[i] = &pol;
-    int finals[BJ_MAX_PLAYERS];
-    simulateSeatwise(pols, nullptr, d, rng, finals);
-    bjShares(finals, n, shareOut);
+    bjPlayOutSeats(pols, nullptr, n, start, stub, nstub, rng, shareOut);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -652,6 +747,72 @@ void bjActionValues(const BJPolicy& pol, int n, uint64_t iters, uint64_t seed, i
     }
 }
 
+// Measures, on one deal, every decision made after a first card: the players follow the policy one
+// decision at a time, and each such decision is played both ways before the real line moves on.
+static inline void measureDealAfterHit(const BJPolicy& pol, const Deal& d, Rng& rng, std::vector<BJActionCell>& acc) {
+    const int n = d.n;
+    int finals[BJ_MAX_PLAYERS], alt[BJ_MAX_PLAYERS];
+    auto finish = [&](int hero, int cursor, int pat, int one) {
+        for (int s = hero + 1; s < n; s++) alt[s] = playOneSeat(pol, false, d, s, d.start[s], 0, cursor, pat, one, rng);
+        return payoff(alt, n, hero);
+    };
+    int cursor = 0, pat = 0, one = 0;
+    for (int hero = 0; hero < n; hero++) {
+        BJState cur = d.start[hero];
+        int hits = 0;
+        for (;;) {
+            const int total = cur.total();
+            if (total >= 21 || hits >= BJ_MAX_HITS || cursor >= d.nstub) break;
+            const double ph = pol.hitProb(BJPolicy::key(n, hero, pat, one, hits, cur.soft(), total), cur.soft(), total);
+            if (hits >= 1) {
+                memcpy(alt, finals, sizeof(int) * (size_t)hero);
+                alt[hero] = total;
+                const double vStand = finish(hero, cursor, pat, one + (hits == 1));
+                BJState nx = cur;
+                nx.add(d.stub[cursor]);
+                int c2 = cursor + 1, p2 = pat, o2 = one;
+                alt[hero] = playOneSeat(pol, false, d, hero, nx, hits + 1, c2, p2, o2, rng);
+                const double vHit = finish(hero, c2, p2, o2);
+                BJActionCell& c = acc[(size_t)BJAfterHitValues::index(hero, pat, one, hits, cur.soft(), total)];
+                c.n += 1;
+                c.stand += vStand;
+                c.hit += vHit;
+                c.diff2 += (vHit - vStand) * (vHit - vStand);
+                c.polHit += ph;
+            }
+            if (!(rng.uniform() < ph)) break;
+            cur.add(d.stub[cursor++]);
+            hits++;
+        }
+        pat += hits == 0;
+        one += hits == 1;
+        finals[hero] = cur.total() > 21 ? -1 : cur.total();
+    }
+}
+
+void bjMeasureDealAfterHit(const BJPolicy& pol, int n, const BJState* start, const Card* stub, int nstub, Rng& rng, BJAfterHitValues& acc) {
+    if (n < 2 || n > BJ_MAX_PLAYERS) return;
+    if (acc.cell.empty()) { acc.cell.assign((size_t)BJAfterHitValues::CELLS, BJActionCell()); acc.players = n; }
+    Deal d;
+    d.n = n;
+    for (int i = 0; i < n; i++) d.start[i] = start[i];
+    d.nstub = nstub < 0 ? 0 : nstub > 52 ? 52 : nstub;
+    memcpy(d.stub, stub, (size_t)d.nstub);
+    measureDealAfterHit(pol, d, rng, acc.cell);
+    acc.deals++;
+}
+
+void BJAfterHitValues::add(const BJAfterHitValues& o) {
+    if (o.cell.empty()) return;
+    if (cell.empty()) { *this = o; return; }
+    deals += o.deals;
+    for (int i = 0; i < CELLS; i++) {
+        BJActionCell& c = cell[(size_t)i];
+        const BJActionCell& q = o.cell[(size_t)i];
+        c.n += q.n; c.stand += q.stand; c.hit += q.hit; c.diff2 += q.diff2; c.polHit += q.polHit;
+    }
+}
+
 void bjAfterHitValues(const BJPolicy& pol, int n, uint64_t iters, uint64_t seed, int threads, BJAfterHitValues& out) {
     if (threads < 1) threads = 1;
     const uint64_t per = std::max<uint64_t>(1, iters / (uint64_t)threads);
@@ -661,47 +822,9 @@ void bjAfterHitValues(const BJPolicy& pol, int n, uint64_t iters, uint64_t seed,
         acc.assign((size_t)BJAfterHitValues::CELLS, BJActionCell());
         Rng rng(seed * 0x2545F4914F6CDD1DULL + (uint64_t)tid * 0x9E3779B97F4A7C15ULL + 77);
         Deal d;
-        int finals[BJ_MAX_PLAYERS], alt[BJ_MAX_PLAYERS];
-        auto finish = [&](int hero, int cursor, int pat, int one) {
-            for (int s = hero + 1; s < n; s++) alt[s] = playOneSeat(pol, false, d, s, d.start[s], 0, cursor, pat, one, rng);
-            return payoff(alt, n, hero);
-        };
         for (uint64_t it = 0; it < per; it++) {
             dealRandom(d, n, rng);
-            int cursor = 0, pat = 0, one = 0;
-            for (int hero = 0; hero < n; hero++) {
-                // The hero follows the policy one decision at a time; every decision after the
-                // first card is measured both ways before the real line moves on.
-                BJState cur = d.start[hero];
-                int hits = 0;
-                for (;;) {
-                    const int total = cur.total();
-                    if (total >= 21 || hits >= BJ_MAX_HITS || cursor >= d.nstub) break;
-                    const double ph = pol.hitProb(BJPolicy::key(n, hero, pat, one, hits, cur.soft(), total), cur.soft(), total);
-                    if (hits >= 1) {
-                        memcpy(alt, finals, sizeof(int) * (size_t)hero);
-                        alt[hero] = total;
-                        const double vStand = finish(hero, cursor, pat, one + (hits == 1));
-                        BJState nx = cur;
-                        nx.add(d.stub[cursor]);
-                        int c2 = cursor + 1, p2 = pat, o2 = one;
-                        alt[hero] = playOneSeat(pol, false, d, hero, nx, hits + 1, c2, p2, o2, rng);
-                        const double vHit = finish(hero, c2, p2, o2);
-                        BJActionCell& c = acc[(size_t)BJAfterHitValues::index(hero, pat, one, hits, cur.soft(), total)];
-                        c.n += 1;
-                        c.stand += vStand;
-                        c.hit += vHit;
-                        c.diff2 += (vHit - vStand) * (vHit - vStand);
-                        c.polHit += ph;
-                    }
-                    if (!(rng.uniform() < ph)) break;
-                    cur.add(d.stub[cursor++]);
-                    hits++;
-                }
-                pat += hits == 0;
-                one += hits == 1;
-                finals[hero] = cur.total() > 21 ? -1 : cur.total();
-            }
+            measureDealAfterHit(pol, d, rng, acc);
         }
     };
     std::vector<std::thread> th;
@@ -948,7 +1071,7 @@ std::string bjChart(const BJPolicy& pol, int n) {
     return o.str();
 }
 
-std::string bjPolicyJson(const BJPolicy& pol) {
+std::string bjPolicyJson(const BJPolicy& pol, double minWeight) {
     std::ostringstream o;
     o << "{\"rules\":\"PLO/blackjack split pot: hit cards face down, busts hidden, all-bust = table split\",\n\"tables\":{";
     bool firstN = true;
@@ -975,7 +1098,7 @@ std::string bjPolicyJson(const BJPolicy& pol) {
                             double p, w;
                             aggregate(pol, n, seat, pat, hits, soft, total, p, w);
                             if (pat) cells << ",";
-                            if (p < 0 || w < wtot * 2e-6) cells << "null";
+                            if (p < 0 || w < wtot * 2e-6 || w < minWeight) cells << "null";
                             else { cells << (std::lround(p * 1000) / 1000.0); anyCell = true; }
                         }
                         if (!anyCell) continue;

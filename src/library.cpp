@@ -14,6 +14,9 @@ const char* algoVersion(const std::string& kind) {
     if (kind == "bj-ev-hit") return ALGO_BJ_EV_HIT;
     if (kind == "bj-ev-showdown") return ALGO_BJ_SHOWDOWN;
     if (kind == "bj-check") return ALGO_BJ_CHECK;
+    if (kind == "bj-showdown-policy") return ALGO_BJ_SHOWDOWN_POLICY;
+    if (kind == "bj-ev-showdown-solved") return ALGO_BJ_SHOWDOWN_SOLVED;
+    if (kind == "bj-ev-showdown-solved-hit") return ALGO_BJ_SHOWDOWN_SOLVED_HIT;
     return "";
 }
 
@@ -319,6 +322,44 @@ bool readBjShowdownTsv(const std::string& path, BJShowdownTable& out, std::strin
         BJActionValues& v = out.v[l][n];
         if (v.cell.empty()) { v.cell.assign((size_t)BJActionValues::CELLS, BJActionCell()); v.players = n; }
         BJActionCell& c = v.cell[(size_t)BJActionValues::index(seat - 1, pat, one, soft != 0, total)];
+        c.n = deals;
+        c.stand = evS * deals;
+        c.hit = evH * deals;
+        const double m = evH - evS;
+        c.diff2 = deals * (se * se * deals + m * m);  // so gapSE() returns the stored standard error
+        c.polHit = chart * deals;
+    }
+    return true;
+}
+
+bool readBjShowdownHitTsv(const std::string& path, BJShowdownHitTable& out, std::string* err) {
+    std::ifstream f(path);
+    if (!f) { if (err) *err = "cannot read " + path; return false; }
+    out = BJShowdownHitTable();
+    std::string line;
+    std::getline(f, line);
+    if (line != "line\tplayers\tseat\tpat\tone\tdrawn\tsoft\ttotal\tdeals\tev_stand\tev_hit\tgap\tgap_se\tchart_hit") {
+        if (err) *err = path + ": not a showdown hit/stand table for hands that took a card";
+        return false;
+    }
+    int lineNo = 1;
+    while (std::getline(f, line)) {
+        lineNo++;
+        if (line.empty()) continue;
+        char which[16], extra;
+        int n, seat, pat, one, drawn, soft, total;
+        double deals, evS, evH, gap, se, chart;
+        const bool parsed = sscanf(line.c_str(), "%15[a-z]\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%lf\t%lf\t%lf\t%lf\t%lf\t%lf%c", which, &n, &seat, &pat, &one,
+                                   &drawn, &soft, &total, &deals, &evS, &evH, &gap, &se, &chart, &extra) == 14;
+        const int l = !parsed ? -1 : strcmp(which, "checked") == 0 ? 0 : strcmp(which, "bet") == 0 ? 1 : -1;
+        if (l < 0 || n < 2 || n > BJ_MAX_PLAYERS || seat < 1 || seat > n || pat < 0 || one < 0 || pat + one > seat - 1 || drawn < 1 ||
+            drawn > BJAfterHitValues::DRAWN || soft < 0 || soft > 1 || total < 4 || total > 20 || deals < 1 || chart < 0 || chart > 1) {
+            if (err) *err = path + ": bad row at line " + std::to_string(lineNo);
+            return false;
+        }
+        BJAfterHitValues& v = out.v[l][n];
+        if (v.cell.empty()) { v.cell.assign((size_t)BJAfterHitValues::CELLS, BJActionCell()); v.players = n; }
+        BJActionCell& c = v.cell[(size_t)BJAfterHitValues::index(seat - 1, pat, one, drawn, soft != 0, total)];
         c.n = deals;
         c.stand = evS * deals;
         c.hit = evH * deals;

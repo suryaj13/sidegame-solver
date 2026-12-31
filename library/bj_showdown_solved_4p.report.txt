@@ -1,0 +1,39 @@
+$ ./sgs bj-ev --solve library/solves/plojack-4p-Th9h2c.bin,library/solves/plojack-4p-Ks8d3c.bin,library/solves/plojack-4p-As7d4d.bin,library/solves/plojack-4p-9s8d6c.bin,library/solves/plojack-4p-Qh7h7c.bin,library/solves/plojack-4p-Jh8h4h.bin --showdown-policy library/bj_showdown_policy_4p.bin --iters 20000000 --seed 1 --threads 2 --tsv library/bj_showdown_solved_4p.tsv
+
+PLO/blackjack split bomb pot, 4 players, ante 1, 20 antes behind, bets flop {50%,100%} x2 turn {50%,100%} x2 river {50%,100%} x2, raises 100% pot
+6 flops (Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h), 20000000 deals each played with every seat on the solved strategy
+
+How the hand ends:
+  nobody bet    4 at showdown     5.7%
+  bets went in  4 at showdown     0.1%
+  bets went in  3 at showdown     3.0%
+  bets went in  2 at showdown    37.8%
+  everyone but one folds         53.5%
+
+Two-card blackjack hands, share of players holding each kind:
+                                       20-21           18-19        free hit     stiff 12-17
+  every hand dealt                      9.6%            7.7%           41.9%           40.8%
+  at showdown, nobody bet               3.4%            2.2%           51.3%           43.0%
+  at showdown, bets went in            16.1%           11.8%           32.7%           39.4%
+
+The hit/stand charts re-solved for these showdowns ("the chart" below), measured at these showdowns.  Each situation's value of hitting and of standing is measured
+with the other players on the chart; a situation counts as decided when the two differ by more than
+4 standard errors and it came up at least 400 times.
+
+  nobody bet, 4 at showdown (6825147 showdowns): 434 situations decided, chart plays the better action in 434, the worse in 0; 20 too close to call
+    given up by the chart in decided situations, % of the blackjack half per showdown by hit/stand position: 0.000 0.001 0.000 0.000
+
+  bets went in, 4 at showdown (78980 showdowns): 144 situations decided, chart plays the better action in 144, the worse in 0; 56 too close to call
+    given up by the chart in decided situations, % of the blackjack half per showdown by hit/stand position: 0.000 0.000 0.002 0.004
+
+  bets went in, 3 at showdown (3543988 showdowns): 250 situations decided, chart plays the better action in 250, the worse in 0; 10 too close to call
+    given up by the chart in decided situations, % of the blackjack half per showdown by hit/stand position: 0.002 0.001 0.000
+
+  bets went in, 2 at showdown (45385189 showdowns): 102 situations decided, chart plays the better action in 102, the worse in 0; 2 too close to call
+    given up by the chart in decided situations, % of the blackjack half per showdown by hit/stand position: 0.003 0.000
+
+All showdowns together: 930 situations decided, the chart plays the worse action in 0 of them; a player following the chart
+gives up 0.0011% of the blackjack half per showdown in decided situations.
+Every player is on the re-solved charts in this measurement: one chart for pots nobody bet into and one for pots
+with a bet.  The betting strategies are the stored ones, which were solved with the random-hands chart at showdown.
+wrote library/bj_showdown_solved_4p.tsv

@@ -149,6 +149,46 @@ class Chart:
         return self.hit[k]
 
 
+class SparseChart(Chart):
+    """One line of a showdown policy file: only the visited situations are stored."""
+
+    def __init__(self, records):
+        self.records = records  # key -> hit probability
+
+    def p_hit(self, n, seat, pat, one, hits, soft, total):
+        k = (((((n - 2) * 6 + seat) * 49 + pat * 7 + one) * 4 + min(hits, 3)) * 2 + (1 if soft else 0)) * 18 + (total - 4)
+        if k not in self.records:
+            return 1.0 if (total <= 17 if soft else total <= 14) else 0.0
+        return self.records[k]
+
+
+def read_line_policy(path):
+    """library/bj_showdown_policy_Np.bin (SGBJL01): {"checked": chart, "bet": chart}.
+
+    Layout: 8 bytes of magic, then for each of the two lines a 32-bit count and that many
+    (32-bit key, float hit probability, float weight) records, then a 64-bit FNV-1a checksum.
+    """
+    raw = open(path, "rb").read()
+    h = 0xcbf29ce484222325
+    for b in raw[:-8]:
+        h = ((h ^ b) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+    if raw[:8] != b"SGBJL01\0" or struct.unpack("<Q", raw[-8:])[0] != h:
+        sys.exit("%s is not a showdown hit/stand policy this script understands" % path)
+    pos, charts = 8, {}
+    for name in ("checked", "bet"):
+        (count,) = struct.unpack_from("<I", raw, pos)
+        pos += 4
+        records = {}
+        for _ in range(count):
+            k, hit, _weight = struct.unpack_from("<Iff", raw, pos)
+            records[k] = hit
+            pos += 12
+        charts[name] = SparseChart(records)
+    if pos != len(raw) - 8:
+        sys.exit("%s has bytes left over" % path)
+    return charts
+
+
 def play_seat(chart, rng, n, seat, cards, hits, stub, cursor, pat, one):
     """Plays one seat out on the chart.  Returns (final total or -1, cursor, pat, one)."""
     cards = list(cards)
@@ -323,8 +363,13 @@ def read_library(n):
     return rows
 
 
-def check_showdown(chart, dealt, deals, seed, min_count):
+def check_showdown(chart, dealt, deals, seed, min_count, solved=False, after_hit=False):
     """The showdown hit/stand table for `dealt`-handed pots against this implementation.
+
+    With `solved` it is the table measured with every player on the charts re-solved for those
+    showdowns (bj-showdown-solved-Np): the chart is then read from the entry's policy file, one
+    chart for pots nobody bet into and one for pots with a bet.  With `after_hit` as well it is the
+    companion table for hands that have already taken a card (bj-showdown-solved-hit-Np).
 
     The solver plays its stored betting strategies and writes out the showdowns it reaches (who is
     still in, their four cards, the board, the cards hits come from).  Everything after that is
@@ -333,16 +378,19 @@ def check_showdown(chart, dealt, deals, seed, min_count):
     """
     import json
     manifest = json.load(open(os.path.join(ROOT, "library", "manifest.json")))
-    entry = next((e for e in manifest["entries"] if e["id"] == "bj-showdown-%dp" % dealt), None)
+    entry_id = ("bj-showdown-solved-hit-%dp" if after_hit else "bj-showdown-solved-%dp" if solved else "bj-showdown-%dp") % dealt
+    entry = next((e for e in manifest["entries"] if e["id"] == entry_id), None)
     if entry is None:
-        print("%d dealt in: no showdown table in the library" % dealt)
+        print("%d dealt in: no %s in the library" % (dealt, entry_id))
         return False
+    line_charts = read_line_policy(os.path.join(ROOT, entry["params"]["policy"])) if solved else None
     rows = {}
     with open(os.path.join(ROOT, "library", entry["file"])) as f:
         header = f.readline().rstrip("\n").split("\t")
         for line in f:
             r = dict(zip(header, line.rstrip("\n").split("\t")))
-            rows[(r["line"], int(r["players"]), int(r["seat"]) - 1, int(r["pat"]), int(r["one"]), r["soft"] == "1", int(r["total"]))] = r
+            key = (r["line"], int(r["players"]), int(r["seat"]) - 1, int(r["pat"]), int(r["one"]))
+            rows[key + ((int(r["drawn"]),) if after_hit else ()) + (r["soft"] == "1", int(r["total"]))] = r
     cmd = entry["generated_by"].split()
     solves = cmd[cmd.index("--solve") + 1]
     rng = random.Random(seed)
@@ -358,6 +406,8 @@ def check_showdown(chart, dealt, deals, seed, min_count):
         for text in open(path):
             parts = text.split()
             which, board, seats, stub = parts[0], parse_hand(parts[1]), parts[2:2 + dealt], parse_hand(parts[2 + dealt])
+            if line_charts:
+                chart = line_charts[which]
             live = [p for p in range(dealt) if seats[p] != "-"]
             order = ([dealt - 1] if dealt - 1 in live else []) + [p for p in live if p != dealt - 1]  # the button first
             n = len(order)
@@ -374,7 +424,33 @@ def check_showdown(chart, dealt, deals, seed, min_count):
 
             cursor = pat = one = 0
             finals = []
-            for hero in range(n):
+            for hero in range(n if after_hit else 0):
+                # The hero follows the chart one decision at a time; each decision made with a card
+                # already taken is played both ways (as in measure_after_hit).
+                cards, hits = list(starts[hero]), 0
+                while True:
+                    total, soft = bj_total(cards)
+                    if total >= 21 or hits >= MAX_HITS or cursor >= len(stub):
+                        break
+                    if hits >= 1:
+                        v_stand = finish(hero, finals + [total], cursor, pat, one + (hits == 1))
+                        f, c2, p2, o2 = play_seat(chart, rng, n, hero, tuple(cards) + (stub[cursor],), hits + 1, stub, cursor + 1, pat, one)
+                        v_hit = finish(hero, finals + [f], c2, p2, o2)
+                        cell = cells.setdefault((which, n, hero, pat, one, min(hits, 3), soft, total), [0, 0.0, 0.0, 0.0])
+                        cell[0] += 1
+                        cell[1] += v_stand
+                        cell[2] += v_hit
+                        cell[3] += (v_hit - v_stand) ** 2
+                    if rng.random() >= chart.p_hit(n, hero, pat, one, hits, soft, total):
+                        break
+                    cards.append(stub[cursor])
+                    cursor += 1
+                    hits += 1
+                total, _ = bj_total(cards)
+                finals.append(-1 if total > 21 else total)
+                pat += hits == 0
+                one += hits == 1
+            for hero in range(0 if after_hit else n):
                 total, soft = bj_total(starts[hero])
                 if total < 21:
                     v_stand = finish(hero, finals + [total], cursor, pat + 1, one)
@@ -387,8 +463,8 @@ def check_showdown(chart, dealt, deals, seed, min_count):
                     cell[3] += (v_hit - v_stand) ** 2
                 f, cursor, pat, one = play_seat(chart, rng, n, hero, starts[hero], 0, stub, cursor, pat, one)
                 finals.append(f)
-    return compare(cells, rows, min_count, "%d dealt in, %d showdowns replayed here (keys: line, players left, seat-1, pat, one, soft, total)"
-                   % (dealt, count))
+    return compare(cells, rows, min_count, "%s: %d dealt in, %d showdowns replayed here (keys: line, players left, seat-1, pat, one, %ssoft, total)"
+                   % (entry_id, dealt, count, "drawn, " if after_hit else ""))
 
 
 CARD_SPOTS = [  # players, seat (1 = first to act), pat, hand, board, cards already taken
@@ -552,6 +628,8 @@ def main():
                     help="solver deals for the after-a-card comparison when the library has no table (0 to skip the comparison)")
     ap.add_argument("--rank-deals", type=int, default=20000, help="Python deals per re-sampled starting hand")
     ap.add_argument("--showdown", default="3,6", help="showdown hit/stand tables to check, by players dealt in ('' for none)")
+    ap.add_argument("--showdown-solved", default="3,6", help="the same for the tables measured on the re-solved showdown charts")
+    ap.add_argument("--showdown-solved-hit", default="3", help="the same for their after-a-card companions")
     ap.add_argument("--showdown-deals", type=int, default=60000, help="deals the solver plays per stored solve to collect showdowns")
     ap.add_argument("--cards-deals", type=int, default=60000, help="Python deals per exact-cards spot (0 to skip)")
     ap.add_argument("--only-cards", action="store_true", help="run only the exact-cards comparison")
@@ -603,6 +681,12 @@ def main():
             failed = True
     for dealt in [int(x) for x in args.showdown.split(",") if x]:
         if not check_showdown(chart, dealt, args.showdown_deals, args.seed + 500 + dealt, args.min_count):
+            failed = True
+    for dealt in [int(x) for x in args.showdown_solved.split(",") if x]:
+        if not check_showdown(chart, dealt, args.showdown_deals, args.seed + 700 + dealt, args.min_count, solved=True):
+            failed = True
+    for dealt in [int(x) for x in args.showdown_solved_hit.split(",") if x]:
+        if not check_showdown(chart, dealt, args.showdown_deals, args.seed + 900 + dealt, args.min_count, solved=True, after_hit=True):
             failed = True
     print("FAILED" if failed else "library tables agree with the independent implementation")
     sys.exit(1 if failed else 0)

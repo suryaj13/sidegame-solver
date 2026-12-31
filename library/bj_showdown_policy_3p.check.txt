@@ -1,0 +1,37 @@
+$ ./sgs bj-check --solve out/plojack_3way.bin,library/solves/plojack-3p-Ks8d3c.bin,library/solves/plojack-3p-As7d4d.bin,library/solves/plojack-3p-9s8d6c.bin,library/solves/plojack-3p-Qh7h7c.bin,library/solves/plojack-3p-Jh8h4h.bin,library/solves/plojack-3p-AsKd6c.bin,library/solves/plojack-3p-KhQh5c.bin,library/solves/plojack-3p-7s5d2c.bin,library/solves/plojack-3p-QsJdTc.bin,library/solves/plojack-3p-6h5h4c.bin,library/solves/plojack-3p-8s8d3c.bin --iters 4000000 --seed 1 --threads 2 --showdown-policy library/bj_showdown_policy_3p.bin
+
+PLO/blackjack split bomb pot, 3 players, ante 1, 20 antes behind, bets flop {50%,100%} x2 turn {50%,100%} x2 river {50%,100%} x2, raises 100% pot
+Best-response check of the re-solved showdown charts at the showdowns of 12 flops (Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h AsKd6c KhQh5c 7s5d2c QsJdTc 6h5h4c 8s8d3c):
+4000000 deals per flop to train each responder and 4000000 to compare.
+
+nobody bet - share of the blackjack half by hit/stand position, per showdown with a player there:
+  position 1 (2708254 showdowns): chart 31.246%   best responder 31.251%   gain +0.004% of the half (+/- 0.013)
+  position 2 (2708254 showdowns): chart 34.788%   best responder 34.786%   gain -0.002% of the half (+/- 0.016)
+  position 3 (2708254 showdowns): chart 33.966%   best responder 33.977%   gain +0.012% of the half (+/- 0.015)
+bets went in - share of the blackjack half by hit/stand position, per showdown with a player there:
+  position 1 (17175488 showdowns): chart 48.376%   best responder 48.383%   gain +0.006% of the half (+/- 0.005)
+  position 2 (17175488 showdowns): chart 50.163%   best responder 50.164%   gain +0.001% of the half (+/- 0.005)
+  position 3 (742314 showdowns): chart 33.804%   best responder 33.790%   gain -0.014% of the half (+/- 0.025)
+
+largest gain from deviating: 0.012% of the half (+/- 0.015)
+Each responder sees what the chart sees and is one fixed strategy, so this is a lower bound on what a perfect opponent could gain.
+Responders started from the chart they were trained against.
+
+$ ./sgs bj-check --solve out/plojack_3way.bin,library/solves/plojack-3p-Ks8d3c.bin,library/solves/plojack-3p-As7d4d.bin,library/solves/plojack-3p-9s8d6c.bin,library/solves/plojack-3p-Qh7h7c.bin,library/solves/plojack-3p-Jh8h4h.bin,library/solves/plojack-3p-AsKd6c.bin,library/solves/plojack-3p-KhQh5c.bin,library/solves/plojack-3p-7s5d2c.bin,library/solves/plojack-3p-QsJdTc.bin,library/solves/plojack-3p-6h5h4c.bin,library/solves/plojack-3p-8s8d3c.bin --iters 4000000 --seed 1 --threads 2
+
+PLO/blackjack split bomb pot, 3 players, ante 1, 20 antes behind, bets flop {50%,100%} x2 turn {50%,100%} x2 river {50%,100%} x2, raises 100% pot
+Best-response check of the random-hands chart at the showdowns of 12 flops (Th9h2c Ks8d3c As7d4d 9s8d6c Qh7h7c Jh8h4h AsKd6c KhQh5c 7s5d2c QsJdTc 6h5h4c 8s8d3c):
+4000000 deals per flop to train each responder and 4000000 to compare.
+
+nobody bet - share of the blackjack half by hit/stand position, per showdown with a player there:
+  position 1 (2708293 showdowns): chart 31.229%   best responder 31.293%   gain +0.064% of the half (+/- 0.015)
+  position 2 (2708293 showdowns): chart 34.771%   best responder 34.843%   gain +0.072% of the half (+/- 0.021)
+  position 3 (2708293 showdowns): chart 34.000%   best responder 34.038%   gain +0.038% of the half (+/- 0.017)
+bets went in - share of the blackjack half by hit/stand position, per showdown with a player there:
+  position 1 (17183301 showdowns): chart 48.417%   best responder 48.462%   gain +0.045% of the half (+/- 0.006)
+  position 2 (17183301 showdowns): chart 50.122%   best responder 50.202%   gain +0.079% of the half (+/- 0.006)
+  position 3 (742173 showdowns): chart 33.809%   best responder 33.824%   gain +0.016% of the half (+/- 0.025)
+
+largest gain from deviating: 0.079% of the half (+/- 0.006)
+Each responder sees what the chart sees and is one fixed strategy, so this is a lower bound on what a perfect opponent could gain.
+Responders started from the chart they were trained against.

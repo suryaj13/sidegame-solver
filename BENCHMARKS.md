@@ -153,3 +153,41 @@ were ahead by less than the measurement error.
 On the two-street toy game with exact answers (self-test 31): with 40 deals the responder that starts from the
 strategy is 0.022 and 0.004 antes below it, the one from scratch 0.561 and 0.288 below; with 1M deals both find
 0.008 / 0.003 of the exact best reply's 0.009 / 0.005.
+
+## 2026-12-31 (10:09 run) - hit/stand re-solved at real showdowns
+
+aarch64, 2 cores, g++ 13.3.0. Not a speed change to existing code; recorded so the new routines have a baseline.
+
+`sgs bj-train --solve <the twelve three-handed split-game solves> --iters 1000000` (12 million deals in all, 2 threads,
+nothing else running): 11.9 s of training, 29.7 s wall including loading the twelve solves and building their hand
+groups. The library charts are trained on one thread so that they repeat.
+
+The betting engine keeps one more blackjack playout slot per deal so that it can play showdowns on these charts
+(`Engine::bjLine`). `python3 tools/bench.py --only "solve plojack"` (2,000,000 deals, 2 threads, best of 3), run
+alternately on the commit before this branch (a618b39) and on the branch: 5.04 s and 4.93 s before, 5.04 s and 5.01 s
+after. No measurable change; a 300,000-deal split-game solve (K♠8♦3♣, one thread, seed 1) from the two builds is the
+same file byte for byte. (A first version that cleared all 128 slots every deal measured 5.11 s and 5.10 s against
+5.03 s and 4.98 s; the engine now clears the extra half only when the charts are in use.)
+
+### The chart check's responder starts from the charts
+
+`sgs bj-check --solve` trains one responder per hit/stand position. Started from nothing, a responder plays a rule of
+thumb wherever it has seen too few showdowns, and in positions that are rarely reached it finished far below the
+charts it was checking. Same charts, same solves, 4,000,000 deals per solve, 2 threads; gain in % of the blackjack
+half, with two standard errors:
+
+| charts checked | position | showdowns compared (in the run from the charts) | from nothing | from the charts (now the default) |
+|---|---|---|---|---|
+| re-solved, 4 dealt in | 4th to act after a bet | 15,750 | −0.422 (+/- 0.303) | +0.484 (+/- 0.263) |
+| re-solved, 5 dealt in | 5th to act after a bet | 7,812 | −1.271 (+/- 0.567) | −0.191 (+/- 0.496) |
+| re-solved, 6 dealt in | 5th to act after a bet | 33,121 | −0.210 (+/- 0.233) | +0.140 (+/- 0.215) |
+| re-solved, 6 dealt in | 6th to act after a bet | 1,145 | −2.469 (+/- 1.686) | −0.376 (+/- 1.829) |
+| re-solved, 3 dealt in | largest of the six positions | 742,387 or more | +0.004 (+/- 0.013) | +0.012 (+/- 0.015) |
+
+In the positions that are reached often the two responders agree within the error. Start weight (regrets begin at
+this many shares of the half times the chart's probabilities), on self-test 32, where the exact answer is known to be
+"about 2.6% against the random-hands chart, nothing against the re-solved one": after only 3,000 deals of training the
+responder's worst position was 0.89% of the half below the charts with weight 1, 0.01% with 10, 0.02% with 30 and
+0.02% with 100, and 5.7% to 6.2% below when started from nothing; with full training it found 2.58%, 2.68%, 2.60% and
+2.17% against the random-hands chart. On the twelve three-handed library solves at 1,000,000 deals per solve, against
+the random-hands chart: largest gain 0.087% from nothing, 0.082% with 10, 0.081% with 30 (each +/- 0.012). 10 is used.

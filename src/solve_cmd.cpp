@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cmath>
 #include <fstream>
+#include <memory>
 
 namespace sg {
 
@@ -48,6 +49,19 @@ bool solveSpecFromArgs(const Args& a, SolveSpec& spec, std::string* err) {
     return true;
 }
 
+// --showdown-policy for `sgs solve` and `sgs check`: play showdowns on charts re-solved for real
+// showdowns (`sgs bj-train --solve`) instead of the random-hands chart.  `keep` owns the charts.
+static bool useShowdownPolicy(const Args& a, Engine& e, std::unique_ptr<BJLinePolicy>& keep) {
+    if (!a.has("showdown-policy")) return true;
+    if (e.spec.game != PLOJACK) { printf("--showdown-policy only applies to the split game (--game plojack)\n"); return false; }
+    keep.reset(new BJLinePolicy());
+    if (!keep->load(a.str("showdown-policy"))) { printf("cannot read %s (not a showdown hit/stand policy, or damaged)\n", a.str("showdown-policy").c_str()); return false; }
+    e.bjLine = keep.get();
+    printf("showdowns are played on the re-solved hit/stand charts in %s (they were solved for one table size: use the one that matches)\n",
+           a.str("showdown-policy").c_str());
+    return true;
+}
+
 int cmdSolve(const Args& a) {
     SolveSpec spec;
     std::string specErr;
@@ -59,6 +73,8 @@ int cmdSolve(const Args& a) {
     Engine e;
     std::string err;
     if (!e.init(spec, a.str("cache", ""), a.str("policy", "data/bj_policy.bin"), threads, &err)) { printf("error: %s\n", err.c_str()); return 1; }
+    std::unique_ptr<BJLinePolicy> linePol;
+    if (!useShowdownPolicy(a, e, linePol)) return 1;
     printf("%s bomb pot on %s: %s\n", gameName(spec.game), cardsStr(spec.flop, 3).c_str(), spec.tree.describe().c_str());
     printf("tree: %zu nodes, %d/%d/%d decision points (flop/turn/river), %llu strategy numbers\n", e.tree.nodes.size(),
            e.tree.numDecision[0], e.tree.numDecision[1], e.tree.numDecision[2], (unsigned long long)e.entries);
@@ -129,6 +145,109 @@ int cmdQuery(const Args& a) {
 
 // `sgs bj-ev --solve a.bin[,b.bin,...]`: the hit/stand chart against the showdowns a solved strategy
 // reaches.  Several solves of the same game, table size and betting tree (other flops) are added up.
+// Split-game solves of one table size, loaded together so that deals can be taken from them in turn.
+namespace {
+struct LoadedSolves {
+    std::vector<std::unique_ptr<Engine>> engines;
+    std::vector<Strategy> strategies;
+    std::vector<ShowdownSource> src;
+    int players = 0;
+    std::string tree, flops;
+};
+bool loadSplitSolves(const Args& a, LoadedSolves& out) {
+    const std::vector<std::string> paths = splitStr(a.str("solve", ""), ',');
+    if (paths.empty() || paths[0].empty()) { printf("--solve needs one or more solve files, separated by commas\n"); return false; }
+    out.strategies.resize(paths.size());
+    for (size_t i = 0; i < paths.size(); i++) {
+        SolveSpec spec;
+        if (!Engine::loadSpec(paths[i], spec)) { printf("cannot read %s\n", paths[i].c_str()); return false; }
+        if (spec.game != PLOJACK) { printf("%s is a PLO4 solve; hit/stand only exists in the split game (--game plojack)\n", paths[i].c_str()); return false; }
+        out.engines.emplace_back(new Engine());
+        Engine& e = *out.engines.back();
+        std::string err;
+        if (!e.init(spec, a.str("cache", ""), a.str("policy", "data/bj_policy.bin"), threadArg(a), &err, false)) { printf("error: %s\n", err.c_str()); return false; }
+        if (!e.load(out.strategies[i], paths[i])) { printf("%s is damaged or does not match this build\n", paths[i].c_str()); return false; }
+        const std::string desc = spec.tree.describe() + (spec.bjButtonFirst ? "" : ", button hits or stands last");
+        if (i == 0) { out.players = spec.tree.players; out.tree = desc; }
+        else if (desc != out.tree) { printf("%s was solved with a different table size or betting tree than %s; they cannot be used together\n", paths[i].c_str(), paths[0].c_str()); return false; }
+        out.flops += (i ? " " : "") + cardsStr(spec.flop, 3);
+    }
+    for (size_t i = 0; i < paths.size(); i++) out.src.push_back({out.engines[i].get(), &out.strategies[i].prob});
+    return true;
+}
+}  // namespace
+
+// `sgs bj-train --solve a.bin,b.bin`: the hit/stand phase re-solved on the showdowns those stored
+// betting strategies reach.  --iters is deals per solve.
+int cmdBjShowdownTrain(const Args& a) {
+    const uint64_t iters = (uint64_t)a.num("iters", 20000000);
+    if (iters < 1000) { printf("--iters must be at least 1000 (deals per solve)\n"); return 1; }
+    if (!a.has("out")) { printf("--out is required with --solve (data/bj_policy.bin is the random-hands chart and is not overwritten)\n"); return 1; }
+    LoadedSolves ls;
+    if (!loadSplitSolves(a, ls)) return 1;
+    BJLinePolicy pol;
+    const double t0 = nowSec();
+    trainShowdownBJ(ls.src, pol, nullptr, -1, iters * ls.src.size(), (uint64_t)a.integer("seed", 1), threadArg(a));
+    printf("%s bomb pot, %s\n", gameName(PLOJACK), ls.tree.c_str());
+    printf("hit/stand re-solved on the showdowns of %zu flop%s (%s): %llu deals each in %.1fs\n", ls.src.size(), ls.src.size() == 1 ? "" : "s",
+           ls.flops.c_str(), (unsigned long long)iters, nowSec() - t0);
+    if (!pol.save(a.str("out"))) { printf("cannot write %s\n", a.str("out").c_str()); return 1; }
+    printf("saved %s\n", a.str("out").c_str());
+    return 0;
+}
+
+// `sgs bj-check --solve a.bin,b.bin [--showdown-policy file]`: best-response check of a hit/stand
+// chart on those showdowns.  Without --showdown-policy the random-hands chart is checked, playing
+// the same chart on both lines.
+int cmdBjShowdownCheck(const Args& a) {
+    const uint64_t iters = (uint64_t)a.num("iters", 4000000);
+    if (iters < 1000) { printf("--iters must be at least 1000 (deals per solve)\n"); return 1; }
+    LoadedSolves ls;
+    if (!loadSplitSolves(a, ls)) return 1;
+    std::unique_ptr<BJLinePolicy> pol(new BJLinePolicy());
+    const bool resolved = a.has("showdown-policy");
+    if (resolved) {
+        if (!pol->load(a.str("showdown-policy"))) { printf("cannot read %s (not a showdown hit/stand policy, or damaged)\n", a.str("showdown-policy").c_str()); return 1; }
+    } else {
+        pol->line[0] = ls.engines[0]->bj;
+        pol->line[1] = ls.engines[0]->bj;
+    }
+    ShowdownChartCheck ck;
+    const double t0 = nowSec();
+    const uint64_t deals = iters * ls.src.size();
+    checkShowdownBJ(ls.src, *pol, deals, deals, (uint64_t)a.integer("seed", 1), threadArg(a), ck, a.has("from-scratch"));
+    printf("%s bomb pot, %s\n", gameName(PLOJACK), ls.tree.c_str());
+    printf("Best-response check of %s at the showdowns of %zu flop%s (%s):\n%llu deals per flop to train each responder and %llu to compare (%.1fs).\n\n",
+           resolved ? "the re-solved showdown charts" : "the random-hands chart", ls.src.size(), ls.src.size() == 1 ? "" : "s", ls.flops.c_str(),
+           (unsigned long long)iters, (unsigned long long)iters, nowSec() - t0);
+    static const char* LINE[2] = {"nobody bet", "bets went in"};
+    std::string tsv = "line\tseat\tshowdowns\tsolved\tbest\tgain\tgain_se\n";
+    char buf[200];
+    for (int line = 0; line < 2; line++) {
+        if (ck.cell[line][0].showdowns < 1) continue;
+        printf("%s - share of the blackjack half by hit/stand position, per showdown with a player there:\n", LINE[line]);
+        for (int s = 0; s < ck.players; s++) {
+            const ShowdownChartCheck::Cell& c = ck.cell[line][s];
+            if (c.showdowns < 1) continue;
+            printf("  position %d (%.0f showdowns): chart %.3f%%   best responder %.3f%%   gain %+.3f%% of the half (+/- %.3f)\n", s + 1, c.showdowns,
+                   100 * c.share(), 100 * (c.share() + c.gain()), 100 * c.gain(), 100 * 2 * c.gainSE());
+            snprintf(buf, sizeof buf, "%s\t%d\t%.0f\t%.6f\t%.6f\t%+.6f\t%.6f\n", line ? "bet" : "checked", s + 1, c.showdowns, c.share(),
+                     c.share() + c.gain(), c.gain(), c.gainSE());
+            tsv += buf;
+        }
+    }
+    printf("\nlargest gain from deviating: %.3f%% of the half (+/- %.3f)\n", 100 * ck.worst, 100 * 2 * ck.worstSE);
+    printf("Each responder sees what the chart sees and is one fixed strategy, so this is a lower bound on what a perfect opponent could gain.\n"
+           "%s\n", a.has("from-scratch") ? "Responders started from nothing (--from-scratch)." : "Responders started from the chart they were trained against.");
+    if (a.has("tsv")) {
+        std::ofstream f(a.str("tsv"));
+        if (!f) { printf("cannot write %s\n", a.str("tsv").c_str()); return 1; }
+        f << tsv;
+        printf("wrote %s\n", a.str("tsv").c_str());
+    }
+    return 0;
+}
+
 int cmdBjShowdown(const Args& a) {
     const uint64_t iters = (uint64_t)a.num("iters", 4000000);
     if (iters < 1000) { printf("--iters must be at least 1000\n"); return 1; }
@@ -139,6 +258,12 @@ int cmdBjShowdown(const Args& a) {
     int n = 0;
     std::string tree, flops;
     double t0 = nowSec();
+    // --showdown-policy: every player is on the charts re-solved for these showdowns (`sgs bj-train --solve`).
+    std::unique_ptr<BJLinePolicy> resolved;
+    if (a.has("showdown-policy")) {
+        resolved.reset(new BJLinePolicy());
+        if (!resolved->load(a.str("showdown-policy"))) { printf("cannot read %s (not a showdown hit/stand policy, or damaged)\n", a.str("showdown-policy").c_str()); return 1; }
+    }
     // --dump-showdowns writes the showdowns themselves instead of measuring them, so that other
     // code can repeat the measurement (tools/verify_library.py does).
     FILE* dump = nullptr;
@@ -161,7 +286,7 @@ int cmdBjShowdown(const Args& a) {
             continue;
         }
         ShowdownBJ one;
-        e.showdownBJ(st.prob, iters, (uint64_t)a.integer("seed", 1) + i, threadArg(a), one);
+        e.showdownBJ(st.prob, iters, (uint64_t)a.integer("seed", 1) + i, threadArg(a), one, resolved.get(), a.has("after-hit"));
         sb.add(one);
         flops += (i ? " " : "") + cardsStr(spec.flop, 3);
     }
@@ -190,9 +315,36 @@ int cmdBjShowdown(const Args& a) {
         printf("\n  %-26s", WHO[row]);
         for (int c = 0; c < 4; c++) printf(" %14.1f%%", 100 * sb.startClass[row][c] / tot);
     }
-    printf("\n\nThe hit/stand chart at these showdowns.  Each situation's value of hitting and of standing is measured\n"
+    if (a.has("after-hit")) {
+        // Decisions after a first card: stand now, or one more and then follow the chart.
+        printf("\n\n%s at these showdowns, for hands that have taken a card: stand now, or take one more and then\nfollow the chart.  "
+               "A situation counts as decided when the two differ by more than %.0f standard errors and it came up at least 200 times.\n",
+               resolved ? "The hit/stand charts re-solved for these showdowns (\"the chart\" below)" : "The hit/stand chart", sigmas);
+        int disagreements = 0, decided = 0;
+        for (int line = 0; line < 2; line++)
+            for (int m = n; m >= 2; m--) {
+                const BJAfterHitValues& v = sb.after[line][m];
+                if (v.deals == 0) continue;
+                const BJActionAudit au = bjAfterHitAudit(v, sigmas);
+                printf("\n  %s, %d at showdown (%llu showdowns): %d situations decided, chart plays the better action in %d, the worse in %d; %d too close to call\n",
+                       LINE[line], m, (unsigned long long)v.deals, au.decided, au.agree, au.disagree, au.tooClose);
+                printf("%s", au.detail.c_str());
+                disagreements += au.disagree;
+                decided += au.decided;
+            }
+        printf("\nAll showdowns together, after a card: %d situations decided, the chart plays the worse action in %d of them.\n", decided, disagreements);
+        if (a.has("tsv")) {
+            std::ofstream f(a.str("tsv"));
+            if (!f) { printf("cannot write %s\n", a.str("tsv").c_str()); return 1; }
+            f << sb.tsvAfterHit();
+            printf("wrote %s\n", a.str("tsv").c_str());
+        }
+        return a.has("strict") && disagreements ? 2 : 0;
+    }
+    printf("\n\n%s at these showdowns.  Each situation's value of hitting and of standing is measured\n"
            "with the other players on the chart; a situation counts as decided when the two differ by more than\n"
-           "%.0f standard errors and it came up at least %.0f times.\n", sigmas, minDeals);
+           "%.0f standard errors and it came up at least %.0f times.\n",
+           resolved ? "The hit/stand charts re-solved for these showdowns (\"the chart\" below), measured" : "The hit/stand chart", sigmas, minDeals);
     int disagreements = 0, decided = 0;
     double lossSum = 0, playerShowdowns = 0;
     for (int line = 0; line < 2; line++)
@@ -216,8 +368,12 @@ int cmdBjShowdown(const Args& a) {
     if (playerShowdowns > 0)
         printf("\nAll showdowns together: %d situations decided, the chart plays the worse action in %d of them; a player following the chart\n"
                "gives up %.4f%% of the blackjack half per showdown in decided situations.\n", decided, disagreements, 100 * lossSum / playerShowdowns);
-    printf("The other players stay on the chart in this measurement, so it shows where the chart is a poor reply to the hands\n"
-           "that really reach showdown, not what a re-solved hit/stand strategy would be.\n");
+    if (resolved)
+        printf("Every player is on the re-solved charts in this measurement: one chart for pots nobody bet into and one for pots\n"
+               "with a bet.  The betting strategies are the stored ones, which were solved with the random-hands chart at showdown.\n");
+    else
+        printf("The other players stay on the chart in this measurement, so it shows where the chart is a poor reply to the hands\n"
+               "that really reach showdown, not what a re-solved hit/stand strategy would be (`sgs bj-train --solve` is that).\n");
     if (a.has("tsv")) {
         std::ofstream f(a.str("tsv"));
         if (!f) { printf("cannot write %s\n", a.str("tsv").c_str()); return 1; }
@@ -292,6 +448,8 @@ int cmdCheck(const Args& a) {
     const uint64_t iters = (uint64_t)a.num("iters", 4000000);
     const uint64_t simIters = (uint64_t)a.num("sim", 4000000);
     const int threads = threadArg(a);
+    std::unique_ptr<BJLinePolicy> linePol;
+    if (!useShowdownPolicy(a, e, linePol)) return 1;
     // The seat results print as they arrive, after a header that needs the baseline: so the
     // baseline line is printed from the first callback.
     printf("%s bomb pot, flop %s, %s\n", gameName(e.spec.game), cardsStr(e.spec.flop, 3).c_str(), e.spec.tree.describe().c_str());

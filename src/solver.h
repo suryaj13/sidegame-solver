@@ -71,8 +71,13 @@ struct ShowdownBJ {
     // Two-card blackjack hands by class (20-21, 18-19, free hit, stiff 12-17), as counts of hands:
     // [0] and [1] the players at showdown on each line, [2] every hand dealt.
     double startClass[3][4] = {};
+    // The same for decisions after a first card (Engine::showdownBJ with afterHit); empty otherwise.
+    BJAfterHitValues after[2][MAX_PLAYERS + 1];
     // Adds another measurement's sums (for example the same table size on another flop).
     void add(const ShowdownBJ& o);
+    // The after-a-card tables: line, then the columns of `sgs bj-ev --after-hit --tsv`.
+    // readBjShowdownHitTsv in library.h reads it back.
+    std::string tsvAfterHit() const;
     // One row per situation: line ("checked" or "bet"), players at showdown, then the columns of
     // `sgs bj-ev --tsv`.  readBjShowdownTsv in library.h reads it back.
     std::string tsv() const;
@@ -84,6 +89,10 @@ public:
     Tree tree;
     Abstraction abs;
     BJPolicy bj;
+    // If set (not owned), showdowns are played on these re-solved charts instead of `bj`: the chart
+    // for pots nobody bet into or for pots with a bet, as the hand went.  Training, simulation and
+    // the best-response check all follow it.  Stored solves and the library were built without it.
+    const BJLinePolicy* bjLine = nullptr;
     int nb[3] = {0, 0, 0};  // buckets per street
     uint64_t entries = 0, rows = 0;
     std::vector<uint64_t> rowBase;  // per node
@@ -120,7 +129,12 @@ public:
     // Plays `iters` deals with every seat on `prob` and, at each showdown, measures the value of
     // standing and of hitting for every player in turn (bjMeasureDeal).  Split game only: returns
     // false otherwise.  Deterministic for a given (iters, seed, threads).
-    bool showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t seed, int threads, ShowdownBJ& out) const;
+    // With `resolved`, every player is on the re-solved showdown charts (trainShowdownBJ) instead of
+    // the random-hands chart, each pot on the chart for its line.
+    // With afterHit, decisions after a first card are measured as well (out.after), from random
+    // numbers of their own, so the fresh-hand tables are the same with and without it.
+    bool showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t seed, int threads, ShowdownBJ& out,
+                    const BJLinePolicy* resolved = nullptr, bool afterHit = false) const;
     static const char* bjClassName(int cls);
     // Plays `deals` deals the same way and writes every showdown as one text line, for checking
     // showdownBJ with other code (tools/verify_library.py):
@@ -206,5 +220,53 @@ public:
     std::string exportJson(const Strategy& st, double minReach) const;
     std::string seatName(int seat) const;
 };
+
+// ---- Hit/stand re-solved at the showdowns stored betting strategies reach ----
+// The hit/stand chart in data/bj_policy.bin was trained on random hands.  Players at a real showdown
+// bet or checked their way there, so their blackjack hands are not random (ShowdownBJ above measures
+// by how much).  These routines solve the hit/stand phase again on those showdowns: the betting
+// strategies stay as stored, and the hit/stand strategy is learned separately for pots nobody bet
+// into and pots with a bet, and for each number of players left.
+struct ShowdownSource {
+    const Engine* e = nullptr;                // a split-game engine ...
+    const std::vector<float>* prob = nullptr;  // ... and the stored betting strategy every seat plays on it
+};
+// MCCFR self-play of the hit/stand phase over `deals` deals in all, taken from the sources in turn
+// (deal i comes from source i mod the number of sources, so every flop is seen throughout
+// training).  Deals that end in a fold are dealt and thrown away.  With `frozen` and devSeat >= 0
+// only that hit/stand position learns and the others play `frozen`: the responder of the check
+// below.  All sources must be the split game at one table size with one hit/stand order; returns
+// false otherwise.  Deterministic for a given (deals, seed) on one thread; threads share the tables.
+bool trainShowdownBJ(const std::vector<ShowdownSource>& src, BJLinePolicy& pol, const BJLinePolicy* frozen, int devSeat,
+                     uint64_t deals, uint64_t seed, int threads, double warmup = 0.1);
+// Best-response check of such a pair of charts on the same showdowns: for each hit/stand position a
+// responder is trained against the charts (trainDeals deals), then simDeals deals are played and at
+// every showdown each position's share of the blackjack half under the charts is compared with the
+// responder's in its place, on the same cards.  A lower bound on what a perfect opponent could gain.
+struct ShowdownChartCheck {
+    struct Cell {
+        double showdowns = 0;  // showdowns with a player in this position
+        double solved = 0;     // sum of the position's share under the charts
+        double mixed = 0, mixed2 = 0, pure = 0, pure2 = 0;  // sums of the responder's gain per showdown, mixing or on its most likely action
+        double share() const { return showdowns > 0 ? solved / showdowns : 0; }
+        double gain() const;    // the better of the two, share of the half per showdown
+        double gainSE() const;  // standard error of that measurement
+    };
+    int players = 0;
+    uint64_t deals = 0;
+    Cell cell[2][MAX_PLAYERS];  // [line][hit/stand position]
+    double worst = 0, worstSE = 0;  // largest gain of any position on either line
+};
+// Each responder starts from the charts themselves (see startFromCharts in solver.cpp), as the
+// betting check's responder does: one that starts from nothing plays a rule of thumb wherever it has
+// seen too few showdowns to learn, and in positions that are rare (the fifth and sixth to act after
+// a bet) it then finishes far below the charts it was meant to beat, which says nothing about them.
+// fromScratch = true is that weaker responder.
+// Start weight in shares of the blackjack half.  Measured 2026-12-31 on self-test 32: after 3000 deals the
+// responder's worst position was 0.89% of the half below the charts with 1, 0.01% with 10, 0.02% with 30
+// and with 100; against the random-hands chart at the tell showdowns it found 2.58%, 2.68%, 2.60% and 2.17%.
+static constexpr double SHOWDOWN_CHECK_START_REGRET = 10;
+bool checkShowdownBJ(const std::vector<ShowdownSource>& src, const BJLinePolicy& pol, uint64_t trainDeals, uint64_t simDeals,
+                     uint64_t seed, int threads, ShowdownChartCheck& out, bool fromScratch = false);
 
 }  // namespace sg

@@ -37,10 +37,11 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] Report hit/stand exploitability per table size in `sgs library` from `bj-check`: library entries `bj-check-2p` to `-6p` (`sgs bj-check --tsv`), printed by `sgs library` and under every `sgs advise --bj` table answer (self-test 30)
 - [x] Best-response check that can find something on big trees: the responder starts from the strategy it checks (2026-12-31, self-test 31, `BENCHMARKS.md`)
   - not done: the library solves built before 2026-12-31 still carry the older check's figures (labelled as such); `python3 tools/build_library.py --recheck` re-measures them, about 3 to 5 minutes each on 2 cores
-- [ ] Hit/stand charts for players who bet their way to showdown (today: random hands at showdown)
+- [x] Hit/stand charts for players who bet their way to showdown: `sgs bj-train --solve` re-solves the hit/stand phase on the showdowns stored betting strategies reach, with its own referee and best-response check; library entries `bj-showdown-policy-3p` to `-6p`, value tables `bj-showdown-solved-*` (fresh hands) and `bj-showdown-solved-hit-*` (after a card), read by `sgs advise --bj --table N --pot ...` (2026-12-31, self-test 32)
   - done: measured (`sgs bj-ev --solve`, self-test 26) and stored as library tables. Six-handed over twelve flops the chart is the worse play in 18 of 2,318 decided situations: for the first to act on hard 15 to 17 in checked-down pots (by 0.8 to 1.8% of the blackjack half) and on hard 17 or 18 after betting (by 1.5 to 1.65%)
-  - not done: hit/stand charts re-trained on those showdown hands, and betting solves that use them
-- [ ] Printed hit/stand chart should split "took exactly one card" from "took more" where the play differs (3 players, last seat, hard 18)
+  - measured: playing the stored betting strategies with the re-solved charts at showdown (`sgs check --showdown-policy`) moves no seat's result by more than 0.001 antes a hand on the three flops tried (3, 4 and 6 players), so the stored betting solves were not rebuilt
+  - not done: betting and hit/stand solved in one piece (alternate the two until neither moves); charts per flop texture instead of one per table size; the showdown answer combined with the cards you can see (below)
+- [x] Printed hit/stand chart should split "took exactly one card" from "took more" where the play differs (3 players, last seat, hard 18): `sgs bj-chart` lists those cells under each seat's chart ("Mixed cells that are really a rule about the players who drew")
 
 ## Reference library
 
@@ -58,12 +59,13 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] Smaller solve files: 8-bit probabilities and 16-bit log-scale row weights, about a third of the 32-bit size
   - also leaves out rows never seen in training (2026-12-29)
 - [x] Library size: solve files are packed with a built-in range coder (2026-12-30). `library/` went from 45.0 MB to 12.7 MB with every strategy unchanged; a six-handed flop now adds about 0.9 MB for the two games instead of 4.8 MB. With the twelve six-handed solves added the same day it was 18.8 MB, with twelve three-handed ones 21.0 MB, and with twelve five-handed ones 23.1 MB (largest file 0.68 MB); with eleven four-handed ones 31 MB (largest file 1.1 MB), and `out/` holds 11 MB more. That is about as much as should live in git: the next batch of solves should go to release assets
+  - 2026-12-31 (10:09 run): the re-solved showdown charts and their value tables added 2.1 MB (no new solves); `library/` is 33 MB
   - when it grows past what git should hold again: move solves to release assets fetched by `tools/build_library.py`
 - [ ] PLO4 and pineapple equity and hand-strength tables, starting-hand rankings per game
   - done: starting-hand rankings (`sgs rank-hands`) for PLO4 and the split game, 3 and 6 players
   - not done: pineapple (waiting on the discard rule), per-flop hand-strength tables
 - [x] Hit/stand tables by players left to act for non-random showdown ranges: `bj-showdown-3p`, `-5p`, `-6p`, read by `sgs advise --bj --table N --pot checked|bet`; `-4p` added 2026-12-31
-  - these are values against opponents on the random-hands chart; tables for a re-solved chart are the open item under "Solution quality"
+  - these are values against opponents on the random-hands chart; since 2026-12-31 `advise` answers from the tables for the re-solved charts first and quotes these only when they say the opposite
 
 ## Usability
 
