@@ -10,6 +10,7 @@
 #include "rangecoder.h"
 #include <cstdio>
 #include <cmath>
+#include <memory>
 #include <set>
 #include <unistd.h>
 
@@ -379,6 +380,134 @@ static void testSymmetry(const BJPolicy* bjPol) {
 
 // Hit/stand values measured at the showdowns a betting strategy reaches (`sgs bj-ev --solve`).
 // `e` is a three-handed split-game engine on `flop`, `allCheck` the strategy that always checks.
+// Hit/stand re-solved on the showdowns a betting strategy reaches (trainShowdownBJ), on the two
+// hand-made strategies of test 26.  `tellValues` is the shipped chart measured at the tell
+// strategy's showdowns.
+static void testResolvedShowdown(Engine& e, const std::vector<float>& allCheck, const std::vector<float>& tell, const ShowdownBJ& tellValues) {
+    printf("[32] hit/stand re-solved at the showdowns a betting strategy reaches\n");
+    const std::vector<ShowdownSource> tellSrc = {{&e, &tell}}, checkSrc = {{&e, &allCheck}};
+    std::unique_ptr<BJLinePolicy> rs(new BJLinePolicy()), a1(new BJLinePolicy()), a2(new BJLinePolicy());
+    // Input that is not a set of split-game strategies of one table size is refused.
+    {
+        std::vector<float> wrongSize(tell.size() + 1, 0.f);
+        ShowdownChartCheck none;
+        RCHECK(!trainShowdownBJ({}, *a1, nullptr, -1, 1000, 1, 1), "no sources must be refused");
+        RCHECK(!trainShowdownBJ({{&e, &wrongSize}}, *a1, nullptr, -1, 1000, 1, 1), "a strategy of the wrong size must be refused");
+        RCHECK(!trainShowdownBJ({{&e, nullptr}}, *a1, nullptr, -1, 1000, 1, 1) && !checkShowdownBJ({}, *a1, 1000, 1000, 1, 1, none),
+               "a source without a strategy, and a check without sources, must be refused");
+        bool untouched = true;
+        for (const BJPolicy& pol : a1->line) for (double x : pol.strat) if (x != 0) untouched = false;
+        RCHECK(untouched, "a refused training run must not touch the tables");
+    }
+    // One thread repeats exactly.
+    trainShowdownBJ(tellSrc, *a1, nullptr, -1, 200000, 5, 1);
+    trainShowdownBJ(tellSrc, *a2, nullptr, -1, 200000, 5, 1);
+    RCHECK(a1->line[0].strat == a2->line[0].strat && a1->line[1].strat == a2->line[1].strat, "same deals, seed and one thread must give the same charts");
+
+    // The tell strategy: after a bet the second player to hit or stand holds 20 or 21, every time.
+    // Standing on 19 or less can then never win outright, so the button (first to act) and the last
+    // player must take a card on 17, 18 and 19, which the random-hands chart stands on.
+    RCHECK(trainShowdownBJ(tellSrc, *rs, nullptr, -1, 4000000, 3, 2), "training on the tell strategy's showdowns");
+    const BJPolicy& bet = rs->line[1];
+    for (int total = 17; total <= 19; total++) {
+        const double first = bet.hitProb(BJPolicy::key(3, 0, 0, 0, 0, false, total), false, total);
+        const double last = bet.hitProb(BJPolicy::key(3, 2, 1, 0, 0, false, total), false, total);
+        RCHECK(first > 0.9 && last > 0.9, "after a bet, hard %d: re-solved chart hits %.2f first to act and %.2f last behind a pat bettor (want both near 1)", total, first, last);
+    }
+    const double shippedFirst19 = e.bj.hitProb(BJPolicy::key(3, 0, 0, 0, 0, false, 19), false, 19);
+    RCHECK(shippedFirst19 < 0.1, "the random-hands chart should stand on hard 19 first to act (hits %.2f)", shippedFirst19);
+    // In checked pots the tell says nothing that needs a different play on 19: still a stand.
+    RCHECK(rs->line[0].hitProb(BJPolicy::key(3, 0, 0, 0, 0, false, 19), false, 19) < 0.1, "nobody bet, hard 19 first to act must still stand");
+    // No table for a number of players that never reaches showdown here.
+    bool noHeadsUp = true;
+    for (int k = 0; k < 6 * 49 * 4 * 2 * 18 * 2; k++) if (rs->line[0].strat[(size_t)k] != 0 || rs->line[1].strat[(size_t)k] != 0) noHeadsUp = false;
+    RCHECK(noHeadsUp, "every showdown is three-way here, so the heads-up part of the charts must stay empty");
+
+    // The referee of test 26, now with everyone on the re-solved charts: no decided situation where
+    // they play the worse action; the random-hands chart has several after a bet.
+    ShowdownBJ rv;
+    RCHECK(e.showdownBJ(tell, 1500000, 11, 2, rv, rs.get()), "showdown measurement on the re-solved charts");
+    const BJActionAudit oldBet = bjAudit(tellValues.values[1][3], 4, 400), newBet = bjAudit(rv.values[1][3], 4, 400), newChecked = bjAudit(rv.values[0][3], 4, 400);
+    RCHECK(oldBet.disagree >= 3, "the random-hands chart should be caught after a bet (%d of %d decided situations)", oldBet.disagree, oldBet.decided);
+    RCHECK(newBet.disagree == 0 && newBet.decided >= 20, "re-solved, after a bet: worse action in %d of %d decided situations\n%s", newBet.disagree, newBet.decided, newBet.detail.c_str());
+    RCHECK(newChecked.disagree == 0 && newChecked.decided >= 100, "re-solved, nobody bet: worse action in %d of %d decided situations\n%s", newChecked.disagree, newChecked.decided,
+           newChecked.detail.c_str());
+
+    // The best-response check must separate the two: a responder gains a lot against the
+    // random-hands chart after a bet and next to nothing against the re-solved one.
+    std::unique_ptr<BJLinePolicy> shipped(new BJLinePolicy());
+    shipped->line[0] = e.bj;
+    shipped->line[1] = e.bj;
+    ShowdownChartCheck ckOld, ckNew;
+    RCHECK(checkShowdownBJ(tellSrc, *shipped, 1500000, 1500000, 21, 2, ckOld) && checkShowdownBJ(tellSrc, *rs, 1500000, 1500000, 21, 2, ckNew), "chart checks run");
+    RCHECK(ckOld.cell[1][0].gain() > 0.01 && ckOld.cell[1][2].gain() > 0.01, "against the random-hands chart after a bet a responder should gain over 1%% of the half first and last to act (%.4f, %.4f)",
+           ckOld.cell[1][0].gain(), ckOld.cell[1][2].gain());
+    RCHECK(ckNew.worst < 0.004, "against the re-solved charts no position should gain 0.4%% of the half (largest %.4f +/- %.4f)", ckNew.worst, 2 * ckNew.worstSE);
+    double shareSum = 0;
+    for (int s = 0; s < 3; s++) shareSum += ckNew.cell[1][s].share();
+    RCHECK(std::fabs(shareSum - 1) < 1e-9 && ckNew.cell[1][0].showdowns == ckNew.cell[1][2].showdowns && ckNew.cell[0][0].showdowns + ckNew.cell[1][0].showdowns == (double)ckNew.deals,
+           "the three positions' shares must add up to the whole half (%.6f) and every deal must be a three-way showdown", shareSum);
+
+    // With everyone checking, the showdown hands are the dealt hands: only the nobody-bet chart is
+    // trained, and it passes the same referee.
+    std::unique_ptr<BJLinePolicy> ac(new BJLinePolicy());
+    trainShowdownBJ(checkSrc, *ac, nullptr, -1, 3000000, 4, 2);
+    bool betEmpty = true;
+    for (double x : ac->line[1].strat) if (x != 0) betEmpty = false;
+    ShowdownBJ av;
+    e.showdownBJ(allCheck, 1500000, 12, 2, av, ac.get());
+    const BJActionAudit acAudit = bjAudit(av.values[0][3], 4, 400);
+    RCHECK(betEmpty && acAudit.disagree == 0 && acAudit.decided >= 100, "all-check: bet chart %s, worse action in %d of %d decided situations", betEmpty ? "empty" : "NOT empty",
+           acAudit.disagree, acAudit.decided);
+
+    // The file: reads back to the same hit probabilities; damaged files and other files are refused.
+    char tmpl[] = "/tmp/sgs-linepol-XXXXXX";
+    const int fd = mkstemp(tmpl);
+    RCHECK(fd >= 0, "cannot create a temporary file");
+    if (fd >= 0) {
+        close(fd);
+        std::unique_ptr<BJLinePolicy> back(new BJLinePolicy());
+        RCHECK(rs->save(tmpl) && back->load(tmpl), "a written showdown policy must read back");
+        int keys = 0, off = 0;
+        for (int l = 0; l < 2; l++)
+            for (int k = 0; k < BJPolicy::KEYS; k++) {
+                const double s0 = rs->line[l].strat[(size_t)k * 2], h0 = rs->line[l].strat[(size_t)k * 2 + 1];
+                const double s1 = back->line[l].strat[(size_t)k * 2], h1 = back->line[l].strat[(size_t)k * 2 + 1];
+                if (s0 + h0 <= 0) { off += s1 + h1 != 0; continue; }
+                keys++;
+                if (s1 + h1 <= 0 || std::fabs(h0 / (s0 + h0) - h1 / (s1 + h1)) > 1e-6 || std::fabs((s1 + h1) / (s0 + h0) - 1) > 1e-5) off++;
+            }
+        RCHECK(keys > 500 && off == 0, "read back: %d of %d visited situations differ", off, keys);
+        std::vector<uint8_t> bytes;
+        {
+            FILE* f = fopen(tmpl, "rb");
+            uint8_t buf[4096];
+            size_t got;
+            while (f && (got = fread(buf, 1, sizeof buf, f)) > 0) bytes.insert(bytes.end(), buf, buf + got);
+            if (f) fclose(f);
+        }
+        auto loads = [&](const std::vector<uint8_t>& b) {
+            FILE* f = fopen(tmpl, "wb");
+            fwrite(b.data(), 1, b.size(), f);
+            fclose(f);
+            BJLinePolicy junk;
+            return junk.load(tmpl);
+        };
+        std::vector<uint8_t> cut(bytes.begin(), bytes.end() - 12), longer = bytes, flipped = bytes;
+        longer.push_back(0);
+        flipped[bytes.size() / 2] ^= 0x10;
+        RCHECK(bytes.size() == 8 + 2 * 4 + (size_t)keys * 12 + 8, "file size %zu for %d situations", bytes.size(), keys);
+        RCHECK(loads(bytes) && !loads(cut) && !loads(longer) && !loads(flipped) && !loads({}), "a file cut short, with a byte added, with a bit flipped, or empty must be refused");
+        unlink(tmpl);
+        BJLinePolicy junk;
+        RCHECK(!junk.load("data/bj_policy.bin") && !junk.load("/nonexistent/file"), "the random-hands policy file and a missing file are not showdown policies");
+    }
+    printf("    tell strategy, after a bet: random-hands chart plays the worse action in %d of %d decided situations, re-solved in %d of %d\n", oldBet.disagree,
+           oldBet.decided, newBet.disagree, newBet.decided);
+    printf("    a responder gains %.2f%% of the half against the random-hands chart there (first to act) and at most %.2f%% against the re-solved charts\n",
+           100 * ckOld.cell[1][0].gain(), 100 * ckNew.worst);
+}
+
 static void testShowdownBJ(Engine& e, const std::vector<float>& allCheck, const std::vector<Card>& flop) {
     printf("[26] hit/stand values at the showdowns a betting strategy reaches\n");
     const uint64_t N = 600000;
@@ -479,6 +608,7 @@ static void testShowdownBJ(Engine& e, const std::vector<float>& allCheck, const 
     const double share2021 = ts.startClass[1][0] / (3.0 * ts.reached[1][3]);
     RCHECK(share2021 > 1.0 / 3 + 0.02 && share2021 < 1.0 / 3 + 0.12, "after a bet %.3f of showdown hands are 20-21 (the bettor's third plus the callers')", share2021);
     printf("    tell strategy: bets on %.2f%% of deals (20-21 dealt %.2f%%); after a bet the bettor holds 20-21 every time\n", 100 * betRate, 100 * dealt2021);
+    testResolvedShowdown(e, allCheck, tell, ts);
 }
 
 // The betting solver's showdown must pay the same as the equity calculator when nobody bets:

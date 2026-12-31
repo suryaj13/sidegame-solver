@@ -527,9 +527,29 @@ Engine::CheckResult Engine::check(const Strategy& st, uint64_t iters, uint64_t s
     return r;
 }
 
+// Plays the betting of the hand dealt into `it` with every seat on `prob` and returns the node it
+// ends on (a showdown, or the fold that ended it).
+static inline const Node& playBetting(const Engine& e, const Iter& it, const std::vector<float>& prob, Rng& rng) {
+    int cur = 0;
+    for (;;) {
+        const Node& nd = e.tree.nodes[(size_t)cur];
+        if (nd.type == CHANCE) { cur = nd.child[0]; continue; }
+        if (nd.type != DECISION) return nd;
+        const float* fp = prob.data() + nd.offset + (uint64_t)it.bucket[nd.street][nd.player] * nd.nact;
+        double sg[MAX_ACTIONS];
+        for (int k = 0; k < nd.nact; k++) sg[k] = fp[k];
+        cur = nd.child[sampleAction(sg, nd.nact, rng)];
+    }
+}
+// Line 1 is a pot somebody bet into: any bet makes the pot bigger than the antes.
+static inline int showdownLine(const Engine& e, const Node& nd) {
+    return nd.pot > e.spec.tree.players * e.spec.tree.ante + 1e-6 ? 1 : 0;
+}
+
 const char* Engine::bjClassName(int cls) { return BJ_CLASS_NAME[cls & 3]; }
 
-bool Engine::showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t seed, int threads, ShowdownBJ& out) const {
+bool Engine::showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t seed, int threads, ShowdownBJ& out,
+                        const BJLinePolicy* resolved) const {
     if (spec.game != PLOJACK || !toyDeals.empty() || prob.size() != entries) return false;
     const int n = spec.tree.players;
     if (threads < 1) threads = 1;
@@ -546,18 +566,8 @@ bool Engine::showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t
         ShowdownBJ& acc = part[(size_t)tid];
         for (uint64_t i = 0; i < per; i++) {
             dealer.deal(it);
-            int cur = 0;
-            for (;;) {
-                const Node& nd = tree.nodes[(size_t)cur];
-                if (nd.type == CHANCE) { cur = nd.child[0]; continue; }
-                if (nd.type != DECISION) break;
-                const float* fp = prob.data() + nd.offset + (uint64_t)it.bucket[nd.street][nd.player] * nd.nact;
-                double sg[MAX_ACTIONS];
-                for (int k = 0; k < nd.nact; k++) sg[k] = fp[k];
-                cur = nd.child[sampleAction(sg, nd.nact, rng)];
-            }
-            const Node& nd = tree.nodes[(size_t)cur];
-            const int line = nd.pot > n * spec.tree.ante + 1e-6 ? 1 : 0;  // any bet makes the pot bigger than the antes
+            const Node& nd = playBetting(*this, it, prob, rng);
+            const int line = showdownLine(*this, nd);
             for (int p = 0; p < n; p++) acc.startClass[2][bjClass(it.bjs[p])] += 1;
             if (nd.type != SHOWDOWN) { acc.reached[line][1] += 1; continue; }
             int order[MAX_PLAYERS];
@@ -568,7 +578,7 @@ bool Engine::showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t
                 st[k] = it.bjs[order[k]];
                 acc.startClass[line][bjClass(st[k])] += 1;
             }
-            bjMeasureDeal(bj, m, st, it.stub, it.nstub, rng, acc.values[line][m]);
+            bjMeasureDeal(resolved ? resolved->line[line] : bj, m, st, it.stub, it.nstub, rng, acc.values[line][m]);
         }
     };
     std::vector<std::thread> th;
@@ -595,19 +605,9 @@ long long Engine::dumpShowdowns(const std::vector<float>& prob, uint64_t deals, 
     long long written = 0;
     for (uint64_t i = 0; i < deals; i++) {
         dealer.deal(it);
-        int cur = 0;
-        for (;;) {
-            const Node& nd = tree.nodes[(size_t)cur];
-            if (nd.type == CHANCE) { cur = nd.child[0]; continue; }
-            if (nd.type != DECISION) break;
-            const float* fp = prob.data() + nd.offset + (uint64_t)it.bucket[nd.street][nd.player] * nd.nact;
-            double sg[MAX_ACTIONS];
-            for (int k = 0; k < nd.nact; k++) sg[k] = fp[k];
-            cur = nd.child[sampleAction(sg, nd.nact, rng)];
-        }
-        const Node& nd = tree.nodes[(size_t)cur];
+        const Node& nd = playBetting(*this, it, prob, rng);
         if (nd.type != SHOWDOWN) continue;
-        std::string line = nd.pot > n * spec.tree.ante + 1e-6 ? "bet " : "checked ";
+        std::string line = showdownLine(*this, nd) ? "bet " : "checked ";
         line += cardsStr(spec.flop, 3) + cardsStr(dealer.live + 4 * n, 2);
         for (int p = 0; p < n; p++) line += " " + ((nd.alive >> p & 1) ? cardsStr(dealer.live + 4 * p, 4) : std::string("-"));
         line += " " + cardsStr(it.stub, it.nstub) + "\n";
@@ -615,6 +615,140 @@ long long Engine::dumpShowdowns(const std::vector<float>& prob, uint64_t deals, 
         written++;
     }
     return written;
+}
+
+static bool usableSources(const std::vector<ShowdownSource>& src) {
+    if (src.empty()) return false;
+    for (const ShowdownSource& s : src)
+        if (!s.e || !s.prob || s.e->spec.game != PLOJACK || !s.e->toyDeals.empty() || s.prob->size() != s.e->entries ||
+            s.e->spec.tree.players != src[0].e->spec.tree.players || s.e->spec.bjButtonFirst != src[0].e->spec.bjButtonFirst)
+            return false;
+    return true;
+}
+
+// One showdown reached by playing a source's betting strategy: the hands in hit/stand order.
+struct ReachedShowdown {
+    int line = 0, m = 0;
+    BJState st[MAX_PLAYERS];
+};
+// Deals the next hand from source `i`, plays the betting, and fills `sd` if it ends in a showdown.
+static inline bool nextShowdown(const ShowdownSource& s, Dealer& dealer, Iter& it, Rng& rng, ReachedShowdown& sd) {
+    it.e = s.e;
+    dealer.deal(it);
+    const Node& nd = playBetting(*s.e, it, *s.prob, rng);
+    if (nd.type != SHOWDOWN) return false;
+    int order[MAX_PLAYERS];
+    sd.line = showdownLine(*s.e, nd);
+    sd.m = bjOrder(nd.alive, s.e->spec.tree.players, s.e->spec.bjButtonFirst, order);
+    for (int k = 0; k < sd.m; k++) sd.st[k] = it.bjs[order[k]];
+    return true;
+}
+
+bool trainShowdownBJ(const std::vector<ShowdownSource>& src, BJLinePolicy& pol, const BJLinePolicy* frozen, int devSeat,
+                     uint64_t deals, uint64_t seed, int threads, double warmup) {
+    if (!usableSources(src)) return false;
+    if (threads < 1) threads = 1;
+    const uint64_t per = std::max<uint64_t>(1, deals / (uint64_t)threads);
+    const uint64_t warm = (uint64_t)(warmup * (double)per);
+    auto worker = [&](int tid) {
+        Rng rng(seed * 0x9E3779B97F4A7C15ULL + (uint64_t)tid * 0xD1B54A32D192ED03ULL + 1009);
+        Iter it;
+        it.learn = nullptr;
+        it.frozen = nullptr;
+        it.rng = &rng;
+        std::vector<Dealer> dealers;
+        for (const ShowdownSource& s : src) dealers.emplace_back(s.e->spec.flop);
+        ReachedShowdown sd;
+        for (uint64_t i = 0; i < per; i++) {
+            const size_t k = (size_t)(i % src.size());
+            if (!nextShowdown(src[k], dealers[k], it, rng, sd)) continue;
+            bjTrainDeal(pol.line[sd.line], frozen ? &frozen->line[sd.line] : nullptr, devSeat, i >= warm, sd.m, sd.st, it.stub, it.nstub, rng);
+        }
+    };
+    std::vector<std::thread> th;
+    for (int t = 0; t < threads; t++) th.emplace_back(worker, t);
+    for (auto& t : th) t.join();
+    return true;
+}
+
+double ShowdownChartCheck::Cell::gain() const {
+    if (showdowns <= 0) return 0;
+    return std::max(mixed, pure) / showdowns;
+}
+double ShowdownChartCheck::Cell::gainSE() const {
+    if (showdowns < 2) return 0;
+    const bool useMixed = mixed >= pure;
+    const double m = (useMixed ? mixed : pure) / showdowns, var = (useMixed ? mixed2 : pure2) / showdowns - m * m;
+    return var > 0 ? std::sqrt(var / showdowns) : 0;
+}
+
+bool checkShowdownBJ(const std::vector<ShowdownSource>& src, const BJLinePolicy& pol, uint64_t trainDeals, uint64_t simDeals,
+                     uint64_t seed, int threads, ShowdownChartCheck& out) {
+    if (!usableSources(src)) return false;
+    if (threads < 1) threads = 1;
+    const int n = src[0].e->spec.tree.players;
+    out = ShowdownChartCheck();
+    out.players = n;
+    // One responder per hit/stand position, each trained against the frozen charts.
+    std::vector<BJLinePolicy> dev((size_t)n);
+    for (int seat = 0; seat < n; seat++)
+        trainShowdownBJ(src, dev[(size_t)seat], &pol, seat, trainDeals, seed + 77 + (uint64_t)seat, threads, 0.1);
+    const uint64_t per = std::max<uint64_t>(1, simDeals / (uint64_t)threads);
+    std::vector<ShowdownChartCheck> part((size_t)threads);
+    auto worker = [&](int tid) {
+        Rng rng(seed * 0x9E3779B97F4A7C15ULL + (uint64_t)tid * 0xD1B54A32D192ED03ULL + 2003);
+        Iter it;
+        it.learn = nullptr;
+        it.frozen = nullptr;
+        it.rng = &rng;
+        std::vector<Dealer> dealers;
+        for (const ShowdownSource& s : src) dealers.emplace_back(s.e->spec.flop);
+        ReachedShowdown sd;
+        ShowdownChartCheck& acc = part[(size_t)tid];
+        for (uint64_t i = 0; i < per; i++) {
+            const size_t k = (size_t)(i % src.size());
+            if (!nextShowdown(src[k], dealers[k], it, rng, sd)) continue;
+            const BJPolicy* seats[MAX_PLAYERS];
+            bool pure[MAX_PLAYERS] = {false};
+            double base[MAX_PLAYERS], alt[MAX_PLAYERS];
+            for (int s = 0; s < sd.m; s++) seats[s] = &pol.line[sd.line];
+            bjPlayOutSeats(seats, nullptr, sd.m, sd.st, it.stub, it.nstub, rng, base);
+            for (int s = 0; s < sd.m; s++) {
+                ShowdownChartCheck::Cell& c = acc.cell[sd.line][s];
+                c.showdowns += 1;
+                c.solved += base[s];
+                seats[s] = &dev[(size_t)s].line[sd.line];
+                bjPlayOutSeats(seats, nullptr, sd.m, sd.st, it.stub, it.nstub, rng, alt);
+                c.mixed += alt[s] - base[s];
+                c.mixed2 += (alt[s] - base[s]) * (alt[s] - base[s]);
+                pure[s] = true;
+                bjPlayOutSeats(seats, pure, sd.m, sd.st, it.stub, it.nstub, rng, alt);
+                c.pure += alt[s] - base[s];
+                c.pure2 += (alt[s] - base[s]) * (alt[s] - base[s]);
+                pure[s] = false;
+                seats[s] = &pol.line[sd.line];
+            }
+        }
+    };
+    std::vector<std::thread> th;
+    for (int t = 0; t < threads; t++) th.emplace_back(worker, t);
+    for (auto& t : th) t.join();
+    for (const ShowdownChartCheck& p : part)
+        for (int l = 0; l < 2; l++)
+            for (int s = 0; s < MAX_PLAYERS; s++) {
+                ShowdownChartCheck::Cell& c = out.cell[l][s];
+                const ShowdownChartCheck::Cell& q = p.cell[l][s];
+                c.showdowns += q.showdowns; c.solved += q.solved;
+                c.mixed += q.mixed; c.mixed2 += q.mixed2; c.pure += q.pure; c.pure2 += q.pure2;
+            }
+    out.deals = per * (uint64_t)threads;
+    for (int l = 0; l < 2; l++)
+        for (int s = 0; s < n; s++) {
+            const ShowdownChartCheck::Cell& c = out.cell[l][s];
+            if (c.showdowns < 1) continue;
+            if (c.gain() > out.worst) { out.worst = c.gain(); out.worstSE = c.gainSE(); }
+        }
+    return true;
 }
 
 void ShowdownBJ::add(const ShowdownBJ& o) {

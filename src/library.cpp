@@ -14,6 +14,8 @@ const char* algoVersion(const std::string& kind) {
     if (kind == "bj-ev-hit") return ALGO_BJ_EV_HIT;
     if (kind == "bj-ev-showdown") return ALGO_BJ_SHOWDOWN;
     if (kind == "bj-check") return ALGO_BJ_CHECK;
+    if (kind == "bj-showdown-policy") return ALGO_BJ_SHOWDOWN_POLICY;
+    if (kind == "bj-ev-showdown-solved") return ALGO_BJ_SHOWDOWN_SOLVED;
     return "";
 }
 

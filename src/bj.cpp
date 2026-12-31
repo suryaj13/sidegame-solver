@@ -238,6 +238,96 @@ static void trainLoop(BJPolicy& learn, const BJPolicy* frozen, int devSeat, cons
     for (auto& t : th) t.join();
 }
 
+void bjTrainDeal(BJPolicy& learn, const BJPolicy* frozen, int devSeat, bool accumulate, int n, const BJState* start,
+                 const Card* stub, int nstub, Rng& rng) {
+    if (n < 2 || n > BJ_MAX_PLAYERS || devSeat >= n) return;
+    Deal d;
+    d.n = n;
+    for (int i = 0; i < n; i++) d.start[i] = start[i];
+    d.nstub = nstub < 0 ? 0 : nstub > 52 ? 52 : nstub;
+    memcpy(d.stub, stub, (size_t)d.nstub);
+    Ctx c;
+    c.d = &d;
+    c.learn = &learn;
+    c.frozen = frozen;
+    c.rng = &rng;
+    c.accumulate = accumulate;
+    for (int p = devSeat < 0 ? 0 : devSeat; p < (devSeat < 0 ? n : devSeat + 1); p++) {
+        c.traverser = p;
+        playSeat(c, 0, 0, 0, 0);
+    }
+}
+
+// ---- BJLinePolicy file: "SGBJL01", then per line a count and that many (key, hit, weight) records,
+// then an FNV-1a checksum of everything before it.
+static uint64_t fnvBytes(const std::vector<uint8_t>& b) {
+    uint64_t h = 0xcbf29ce484222325ULL;
+    for (uint8_t x : b) { h ^= x; h *= 0x100000001b3ULL; }
+    return h;
+}
+template <class T> static void putRaw(std::vector<uint8_t>& b, T v) {
+    const uint8_t* p = (const uint8_t*)&v;
+    b.insert(b.end(), p, p + sizeof(T));
+}
+
+bool BJLinePolicy::save(const std::string& path) const {
+    std::vector<uint8_t> b = {'S', 'G', 'B', 'J', 'L', '0', '1', 0};
+    for (const BJPolicy& pol : line) {
+        uint32_t count = 0;
+        for (int k = 0; k < BJPolicy::KEYS; k++) count += pol.strat[(size_t)k * 2] + pol.strat[(size_t)k * 2 + 1] > 0;
+        putRaw(b, count);
+        for (int k = 0; k < BJPolicy::KEYS; k++) {
+            const double s = pol.strat[(size_t)k * 2], h = pol.strat[(size_t)k * 2 + 1];
+            if (s + h <= 0) continue;
+            putRaw(b, (uint32_t)k);
+            putRaw(b, (float)(h / (s + h)));
+            putRaw(b, (float)(s + h));
+        }
+    }
+    putRaw(b, fnvBytes(b));
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f) return false;
+    const bool ok = fwrite(b.data(), 1, b.size(), f) == b.size();
+    return fclose(f) == 0 && ok;
+}
+
+bool BJLinePolicy::load(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    std::vector<uint8_t> b;
+    uint8_t buf[65536];
+    size_t got;
+    while ((got = fread(buf, 1, sizeof buf, f)) > 0) b.insert(b.end(), buf, buf + got);
+    fclose(f);
+    if (b.size() < 8 + 2 * 4 + 8 || memcmp(b.data(), "SGBJL01", 8) != 0) return false;
+    uint64_t sum;
+    memcpy(&sum, b.data() + b.size() - 8, 8);
+    b.resize(b.size() - 8);
+    if (fnvBytes(b) != sum) return false;
+    BJLinePolicy out;
+    size_t pos = 8;
+    for (BJPolicy& pol : out.line) {
+        uint32_t count;
+        if (pos + 4 > b.size()) return false;
+        memcpy(&count, b.data() + pos, 4);
+        pos += 4;
+        if ((b.size() - pos) / 12 < count) return false;
+        for (uint32_t i = 0; i < count; i++, pos += 12) {
+            uint32_t k;
+            float hit, weight;
+            memcpy(&k, b.data() + pos, 4);
+            memcpy(&hit, b.data() + pos + 4, 4);
+            memcpy(&weight, b.data() + pos + 8, 4);
+            if (k >= (uint32_t)BJPolicy::KEYS || !(hit >= 0 && hit <= 1) || !(weight > 0)) return false;
+            pol.strat[(size_t)k * 2] = (double)weight * (1.0 - hit);
+            pol.strat[(size_t)k * 2 + 1] = (double)weight * hit;
+        }
+    }
+    if (pos != b.size()) return false;
+    *this = std::move(out);
+    return true;
+}
+
 void bjTrain(BJPolicy& pol, const BJTrainOptions& opt) { trainLoop(pol, nullptr, -1, opt); }
 
 void bjTrainResponder(BJPolicy& dev, const BJPolicy& frozen, int devSeat, const BJTrainOptions& opt) {
@@ -301,18 +391,23 @@ void bjSimulate(const BJPolicy* const* pols, const bool* purify, int n, uint64_t
     }
 }
 
-void bjPlayOut(const BJPolicy& pol, int n, const BJState* start, const Card* stub, int nstub, Rng& rng, double* shareOut) {
+void bjPlayOutSeats(const BJPolicy* const* pols, const bool* purify, int n, const BJState* start, const Card* stub, int nstub,
+                    Rng& rng, double* shareOut) {
     if (n == 1) { shareOut[0] = 1.0; return; }
     Deal d;
     d.n = n;
     for (int i = 0; i < n; i++) d.start[i] = start[i];
     d.nstub = nstub > 52 ? 52 : nstub;
     memcpy(d.stub, stub, (size_t)d.nstub);
+    int finals[BJ_MAX_PLAYERS];
+    simulateSeatwise(pols, purify, d, rng, finals);
+    bjShares(finals, n, shareOut);
+}
+
+void bjPlayOut(const BJPolicy& pol, int n, const BJState* start, const Card* stub, int nstub, Rng& rng, double* shareOut) {
     const BJPolicy* pols[BJ_MAX_PLAYERS] = {nullptr};
     for (int i = 0; i < n; i++) pols[i] = &pol;
-    int finals[BJ_MAX_PLAYERS];
-    simulateSeatwise(pols, nullptr, d, rng, finals);
-    bjShares(finals, n, shareOut);
+    bjPlayOutSeats(pols, nullptr, n, start, stub, nstub, rng, shareOut);
 }
 
 // ---------------------------------------------------------------------------------------------

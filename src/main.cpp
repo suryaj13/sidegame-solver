@@ -6,6 +6,7 @@
 #include "handrank.h"
 #include "library.h"
 #include <cstdio>
+#include <memory>
 #include <chrono>
 #include <fstream>
 #include <cmath>
@@ -17,6 +18,8 @@ int cmdQuery(const Args& a);
 int cmdCheck(const Args& a);
 int cmdRepack(const Args& a);
 int cmdBjShowdown(const Args& a);
+int cmdBjShowdownTrain(const Args& a);
+int cmdBjShowdownCheck(const Args& a);
 int cmdAdvise(const Args& a);
 int cmdLibrary(const Args& a);
 }
@@ -37,6 +40,8 @@ static int usage() {
         "  sgs bj-chart [--players 3] [--policy data/bj_policy.bin] [--json out.json]\n"
         "  sgs bj-check [--players 3] [--policy ...] [--iters 4000000] [--tsv file]   best-response check\n"
         "  sgs bj-ev    [--players 3] [--iters 4000000] [--tsv out.tsv]    measured gain from hitting, per situation\n"
+        "  sgs bj-train --solve a.bin,b.bin --out file [--iters 20000000]   hit/stand re-solved at those solves' showdowns;\n"
+        "               then --showdown-policy file with bj-ev --solve, bj-check --solve, bj-chart [--line checked|bet]\n"
         "  sgs rank-hands [--game plo4|plojack|holdem|pineapple] [--players 3] [--samples 20000] [--out file.tsv]\n"
         "  sgs solve    --flop Th9h2c [--game plo4|plojack] [--players 3] [--stack 20] [--iters 20000000]\n"
         "               [--out out/solve.bin]            (see README for all options)\n"
@@ -92,6 +97,7 @@ static bool parseRange(const std::string& s, int& lo, int& hi) {
 }
 
 static int cmdBjTrain(const Args& a) {
+    if (a.has("solve")) return cmdBjShowdownTrain(a);  // re-solve on the showdowns stored betting strategies reach
     int lo, hi;
     if (!parseRange(a.str("players", "2-6"), lo, hi)) { printf("players must be within 2-6\n"); return 1; }
     std::string out = a.str("out", DEFAULT_BJ);
@@ -115,7 +121,15 @@ static int cmdBjTrain(const Args& a) {
 
 static int cmdBjChart(const Args& a) {
     BJPolicy pol;
-    if (!pol.load(a.str("policy", DEFAULT_BJ))) { printf("cannot load policy\n"); return 1; }
+    if (a.has("showdown-policy")) {
+        // A chart re-solved for real showdowns: --line checked|bet picks the pot, --players is how many are left.
+        std::unique_ptr<BJLinePolicy> lp(new BJLinePolicy());
+        const std::string line = a.str("line", "bet");
+        if (!lp->load(a.str("showdown-policy"))) { printf("cannot read %s (not a showdown hit/stand policy, or damaged)\n", a.str("showdown-policy").c_str()); return 1; }
+        if (line != "checked" && line != "bet") { printf("--line is checked or bet\n"); return 1; }
+        pol = lp->line[line == "bet"];
+        printf("Chart for showdowns the solver's betting reaches, %s:\n", line == "bet" ? "after a bet" : "nobody bet");
+    } else if (!pol.load(a.str("policy", DEFAULT_BJ))) { printf("cannot load policy\n"); return 1; }
     if (a.has("json")) {
         std::ofstream f(a.str("json"));
         f << bjPolicyJson(pol);
@@ -130,6 +144,7 @@ static int cmdBjChart(const Args& a) {
 
 // How much can one seat gain by deviating from the solved strategy?  (0 = unexploitable.)
 static int cmdBjCheck(const Args& a) {
+    if (a.has("solve")) return cmdBjShowdownCheck(a);  // the same check at a solved strategy's showdowns
     BJPolicy pol;
     // "--policy naive" checks the untrained rule of thumb (hit 14 or less, hit soft 17 or less) instead.
     if (a.str("policy") != "naive" && !pol.load(a.str("policy", DEFAULT_BJ))) { printf("cannot load policy\n"); return 1; }

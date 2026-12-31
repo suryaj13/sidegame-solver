@@ -27,6 +27,8 @@ static const char* const ALGO_HAND_RANK = "hand-rank-1";  // starting-hand ranki
 static const char* const ALGO_BJ_EV_HIT = "bj-ev-hit-1";  // hit/stand values after taking a card (TSV)
 static const char* const ALGO_BJ_SHOWDOWN = "bj-showdown-1";  // hit/stand values at solved-strategy showdowns (TSV)
 static const char* const ALGO_BJ_CHECK = "bj-check-1";  // best-response check of the hit/stand chart (TSV)
+static const char* const ALGO_BJ_SHOWDOWN_POLICY = "bj-showdown-policy-1";  // hit/stand re-solved on solved-strategy showdowns (SGBJL01 file)
+static const char* const ALGO_BJ_SHOWDOWN_SOLVED = "bj-showdown-solved-1";  // hit/stand values there with everyone on the re-solved charts (TSV)
 // Current algorithm version for an entry kind, or "" if this build does not know the kind.
 const char* algoVersion(const std::string& kind);
 

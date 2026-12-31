@@ -120,7 +120,10 @@ public:
     // Plays `iters` deals with every seat on `prob` and, at each showdown, measures the value of
     // standing and of hitting for every player in turn (bjMeasureDeal).  Split game only: returns
     // false otherwise.  Deterministic for a given (iters, seed, threads).
-    bool showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t seed, int threads, ShowdownBJ& out) const;
+    // With `resolved`, every player is on the re-solved showdown charts (trainShowdownBJ) instead of
+    // the random-hands chart, each pot on the chart for its line.
+    bool showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t seed, int threads, ShowdownBJ& out,
+                    const BJLinePolicy* resolved = nullptr) const;
     static const char* bjClassName(int cls);
     // Plays `deals` deals the same way and writes every showdown as one text line, for checking
     // showdownBJ with other code (tools/verify_library.py):
@@ -206,5 +209,44 @@ public:
     std::string exportJson(const Strategy& st, double minReach) const;
     std::string seatName(int seat) const;
 };
+
+// ---- Hit/stand re-solved at the showdowns stored betting strategies reach ----
+// The hit/stand chart in data/bj_policy.bin was trained on random hands.  Players at a real showdown
+// bet or checked their way there, so their blackjack hands are not random (ShowdownBJ above measures
+// by how much).  These routines solve the hit/stand phase again on those showdowns: the betting
+// strategies stay as stored, and the hit/stand strategy is learned separately for pots nobody bet
+// into and pots with a bet, and for each number of players left.
+struct ShowdownSource {
+    const Engine* e = nullptr;                // a split-game engine ...
+    const std::vector<float>* prob = nullptr;  // ... and the stored betting strategy every seat plays on it
+};
+// MCCFR self-play of the hit/stand phase over `deals` deals in all, taken from the sources in turn
+// (deal i comes from source i mod the number of sources, so every flop is seen throughout
+// training).  Deals that end in a fold are dealt and thrown away.  With `frozen` and devSeat >= 0
+// only that hit/stand position learns and the others play `frozen`: the responder of the check
+// below.  All sources must be the split game at one table size with one hit/stand order; returns
+// false otherwise.  Deterministic for a given (deals, seed) on one thread; threads share the tables.
+bool trainShowdownBJ(const std::vector<ShowdownSource>& src, BJLinePolicy& pol, const BJLinePolicy* frozen, int devSeat,
+                     uint64_t deals, uint64_t seed, int threads, double warmup = 0.1);
+// Best-response check of such a pair of charts on the same showdowns: for each hit/stand position a
+// responder is trained against the charts (trainDeals deals), then simDeals deals are played and at
+// every showdown each position's share of the blackjack half under the charts is compared with the
+// responder's in its place, on the same cards.  A lower bound on what a perfect opponent could gain.
+struct ShowdownChartCheck {
+    struct Cell {
+        double showdowns = 0;  // showdowns with a player in this position
+        double solved = 0;     // sum of the position's share under the charts
+        double mixed = 0, mixed2 = 0, pure = 0, pure2 = 0;  // sums of the responder's gain per showdown, mixing or on its most likely action
+        double share() const { return showdowns > 0 ? solved / showdowns : 0; }
+        double gain() const;    // the better of the two, share of the half per showdown
+        double gainSE() const;  // standard error of that measurement
+    };
+    int players = 0;
+    uint64_t deals = 0;
+    Cell cell[2][MAX_PLAYERS];  // [line][hit/stand position]
+    double worst = 0, worstSE = 0;  // largest gain of any position on either line
+};
+bool checkShowdownBJ(const std::vector<ShowdownSource>& src, const BJLinePolicy& pol, uint64_t trainDeals, uint64_t simDeals,
+                     uint64_t seed, int threads, ShowdownChartCheck& out);
 
 }  // namespace sg
