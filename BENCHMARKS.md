@@ -109,3 +109,47 @@ library/solves/plo4-3p-Ks8d3c.bin --iters 1000000 --sim 1000000`: the gains were
 0.011 antes (two standard errors, by seat) without it and +/- 0.010, 0.010 and 0.009 with it. A responder trained
 on 1M deals plays differently from the solved strategy on so many hands that there is little shared luck to
 cancel. No real gain, so not kept; the shared deal stays for its speed.
+
+## 2026-12-31 - kept: the best-response check starts its responder from the strategy it checks
+
+A quality change, not a speed change: the check costs the same deals and finds more. `sgs check` used to let one
+seat re-learn its play from nothing; on a big tree or with few deals that responder never caught up with the
+strategy it was checking and the check reported "no gain", which says nothing. Now the responder's regrets start
+at 100 antes times the checked strategy's row and its average starts with one visit of it (`Engine::responder`).
+`sgs check --from-scratch` is the old behaviour.
+
+Gain by seat in antes per hand, first to act to button, same binary, 2 threads (the run-to-run wobble of a
+two-thread check applies), measured while library solves were running on the same 2 cores (irrelevant to these
+numbers, which are not timings):
+
+| strategy checked | deals per seat / simulated | from scratch | from the strategy (new default) |
+|---|---|---|---|
+| plojack 4 players Th9h2c, the 60M-deal library solve | 2M / 2M | -0.018 -0.021 -0.024 -0.028 | -0.003 +0.001 -0.004 +0.002 |
+| the same | 20M / 4M | -0.003 -0.001 -0.003 -0.002 | -0.000 +0.004 +0.003 +0.002 |
+| plo4 4 players Ks8d3c, a 1M-deal solve (seed 1, one thread) | 1M / 2M | +0.049 +0.044 +0.027 +0.037 | +0.071 +0.077 +0.081 +0.092 |
+| plo4 3 players Ks8d3c, the library solve | 4M / 4M | +0.022 +0.013 -0.003 | +0.025 +0.020 +0.004 |
+| the same | 20M / 4M | +0.030 +0.025 +0.014 | +0.030 +0.027 +0.016 |
+| plojack 3 players Ks8d3c, the library solve | 20M / 4M | +0.005 +0.002 +0.003 | +0.005 +0.003 +0.005 |
+| the plo4 3-player 9s8d6c solve played on Kd7s2h (`--on-flop`, wrong shape) | 1M / 2M | +0.361 +0.345 +0.270 | +0.366 +0.349 +0.282 |
+
+Each gain is measured to about +/- 0.004 to 0.010 (two standard errors, as `sgs check` prints). So: never worse
+in these seven comparisons, about the same where the old check already had enough deals for the tree (the
+three-handed solves at 20M), and much more where it did not (short checks, four-handed trees). The plojack
+six-handed Ks8d3c library solve, checked the new way at 20M / 4M, gave +0.002 +0.001 -0.000 +0.003 +0.002 +0.002
+(its manifest records 0.003 from the old check).
+
+The quick check inside `sgs advise` (1M deals per seat) gains the most. `advise --flop Kd7s2h --hand AsAdKsQd
+--path x/x` now reports 0.044 (+/- 0.010) for the live 2M-deal solve and 0.023 (+/- 0.010) for the stored Ks8d3c
+solve played on that flop; the old quick check said 0.019 and 0.009, and the long 8M-deal checks of 2026-12-30
+said 0.058 and 0.031. `advise --flop Qs8d3c ...`: live solve 0.037 (+/- 0.012), was 0.014.
+
+Start weights tried on the first, third and fourth rows (regret start in antes; the average always started with
+one visit): 300 gave -0.001 +0.005 -0.001 +0.003, +0.063 +0.075 +0.073 +0.087 and +0.024 +0.018 +0.005; 1000 gave
+-0.001 +0.005 +0.002 +0.002, +0.053 +0.058 +0.060 +0.068 and +0.021 +0.013 +0.008; 10000 gave +0.007 +0.008 +0.005 on
+the fourth row (too sticky). Starting only the average from the strategy and the regrets from zero gave -0.010
+-0.008 -0.009 -0.008 on the first row. 100 was best or level everywhere except the first row, where 300 and 1000
+were ahead by less than the measurement error.
+
+On the two-street toy game with exact answers (self-test 31): with 40 deals the responder that starts from the
+strategy is 0.022 and 0.004 antes below it, the one from scratch 0.561 and 0.288 below; with 1M deals both find
+0.008 / 0.003 of the exact best reply's 0.009 / 0.005.

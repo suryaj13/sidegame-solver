@@ -6,6 +6,7 @@
     python3 tools/build_library.py --only ks8   # only entries whose id contains this text
     python3 tools/build_library.py --force      # rebuild even entries that are still valid
     python3 tools/build_library.py --repack     # rewrite stored solves in the packed file format
+    python3 tools/build_library.py --recheck --only=-4p-   # re-measure stored solves with the current `sgs check`
 
 Every entry is produced by one fixed `sgs` command (fixed seed and thread count), so rebuilding an
 entry from the same code gives the same file byte for byte.  Betting solves are trained on ONE
@@ -280,6 +281,10 @@ def valid(old, spec, rules, algos):
     return ""
 
 
+# Since 2026-12-31 the responder in `sgs check` starts from the solved strategy (Engine::check); entries
+# measured before that carry the older label without "starting from the solved strategy".
+CHECK_LABEL = "best-response check starting from the solved strategy, %d deals per seat, %d simulated deals, 2 threads"
+
 SOLVE_NOTES = {
     "meaning": ("max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside "
                 "the solver's bucketed game; it is a lower bound on true exploitability"),
@@ -350,10 +355,37 @@ def measure(spec, output):
     chk = run(["./sgs", "check", "--solve", "library/" + spec["file"], "--iters", str(CHECK_DEALS), "--sim", str(CHECK_SIM),
                "--threads", "2"])
     acc = parse_check(chk)
-    acc["check"] = "best-response check, %d deals per seat, %d simulated deals, 2 threads" % (CHECK_DEALS, CHECK_SIM)
+    acc["check"] = CHECK_LABEL % (CHECK_DEALS, CHECK_SIM)
     if spec["params"]["players"] >= 5:
         acc["betting_tree"] = SIX_NOTE
     return dict(acc, **SOLVE_NOTES)
+
+
+def recheck(old, only, rules):
+    """Re-measures stored solves with the current `sgs check`, keeping the solve files as they are.
+
+    For entries whose accuracy was measured by an older, weaker check (before 2026-12-31 the
+    responder started from nothing).  Only the accuracy figures and a "rechecked" note change.
+    """
+    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip() or "unknown"
+    count = 0
+    for e in old.values():
+        if e["kind"] != "solve" or not e["file"].startswith("solves/") or only not in e["id"]:
+            continue
+        if e["accuracy"].get("check") == CHECK_LABEL % (CHECK_DEALS, CHECK_SIM):
+            continue
+        if not os.path.exists(lib_path(e["file"])) or file_hash(lib_path(e["file"])) != e["hash"]:
+            sys.exit("%s does not have its recorded hash; rebuild it instead" % e["file"])
+        acc = parse_check(run(["./sgs", "check", "--solve", "library/" + e["file"], "--iters", str(CHECK_DEALS), "--sim", str(CHECK_SIM), "--threads", "2"]))
+        before = e["accuracy"]
+        e["rechecked"] = ("%s at %s; the check recorded at build time (%s) gave max_gain_antes %s"
+                          % (datetime.date.today().isoformat(), commit, before.get("check", "?"), before.get("max_gain_antes", "?")))
+        acc["check"] = CHECK_LABEL % (CHECK_DEALS, CHECK_SIM)
+        e["accuracy"] = dict(before, **acc)
+        write_manifest(list(old.values()), rules)  # after every entry, so an interrupted run keeps its progress
+        count += 1
+        print("rechecked %-24s %s -> %s antes" % (e["id"], before.get("max_gain_antes"), acc["max_gain_antes"]), flush=True)
+    print("rechecked %d solves" % count)
 
 
 def record(spec, accuracy, rules, algos, commit):
@@ -419,6 +451,7 @@ def main():
     ap.add_argument("--only", default="")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--repack", action="store_true", help="rewrite stored solves in the packed format, keeping their records")
+    ap.add_argument("--recheck", action="store_true", help="re-measure stored solves (filtered by --only) with the current `sgs check`")
     ap.add_argument("--jobs", type=int, default=2, help="betting solves to run side by side (each uses one thread)")
     args = ap.parse_args()
     rules, algos = versions()
@@ -429,6 +462,10 @@ def main():
         if not os.path.exists(SGS):
             sys.exit("build ./sgs first (make)")
         return repack(old, rules)
+    if args.recheck:
+        if not os.path.exists(SGS):
+            sys.exit("build ./sgs first (make)")
+        return recheck(old, args.only, rules)
     todo, keep = [], []
     for spec in plan():
         why = valid(old.get(spec["id"]), spec, rules, algos)

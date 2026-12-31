@@ -187,6 +187,7 @@ Each check compares the fast code with something computed a second, slower way.
 | Hit/stand at real showdowns | `sgs bj-ev --solve`: with everyone checking, every deal is a checked-down three-way showdown and 156 situations match hands dealt by hand in the test; with a strategy that bets the river only on 20-21, bets happen as often as 20-21 is dealt and the bettor holds 20-21 at every such showdown |
 | Flop texture and stand-ins | Suit pattern, pairing and straight windows of known flops (the ace plays low in A-2-3); a different suit pattern or pairing is never a stand-in; the shortlist for K♦7♠2♥ starts with the K♠8♦3♣ solve, is sorted, respects its size limit and is empty for another stack depth |
 | Best-response check | `Engine::check`, the routine behind `sgs check` and the live check in `sgs advise`, on Kuhn poker: against coin flips it reports the exact gains 3/8 and 13/24 within 0.02, against the textbook strategy less than 0.01, and with a limit it stops after the first seat |
+| Best-response check, starting point | On the two-street game with exact answers: after 40 deals a responder that starts from the checked strategy still earns within 0.03 antes of it while one that starts from nothing is more than 0.2 below; after 1M deals it finds the exact best reply to within 0.02, never exceeds it, and is never below the strategy itself; against coin flips it finds the weakness; `Engine::check` uses it by default and the from-scratch flag gives the old behaviour |
 | Stability measure | The "act differently" number on hand-built strategies: identical is 0, never-against-always is 1, groups weighted by how often they occur, unseen groups ignored |
 | Betting trainer on small games | The same trainer, simulator and best-response checker run on Kuhn poker, a two-street Leduc-style game and three-player Kuhn, where every deal can be listed. Kuhn must reach the textbook value of −1/18; the exact amount a perfect opponent could gain must be small and shrink with more deals; the checker's gain must never exceed the exact best reply and must come close to it |
 
@@ -281,6 +282,11 @@ For scale, a full 20M-deal solve of K♦7♠2♥ itself gave 0.022 in an 8M-deal
 the check shared deals), and stored solves of the wrong shape scored 0.14 to 2.1 in quick checks: K♠8♦3♣ on
 Q♠8♦3♣ 0.139 (one straight window apart), a monotone or paired solve on a rainbow flop above 1. Only solves of the
 same suit pattern and pairing are ever tried.
+
+(All numbers in this section up to here were measured with the check as it was on 2026-12-30. On 2026-12-31 the
+quick check got a better responder, see `sgs check`: the K♦7♠2♥ example now prints 0.044 for the live solve and
+0.023 for the K♠8♦3♣ stand-in, much nearer the long-check figures of 0.058 and 0.031 in the table than the 0.019
+and 0.009 above, with the same verdicts; Q♠8♦3♣ prints 0.037 for the live solve and still rejects both stand-ins.)
 
 The check costs time. On 2 cores with nothing else running, the K♦7♠2♥ example took 41 to 45 s in all against
 19 s with `--no-check`, and six-handed (`--players 6`) 77 s; those were timed before the check was made 21 to 31%
@@ -696,6 +702,22 @@ Add `--hand` (and `--turn`, `--river` as needed) to mark the row your hand falls
 
 `--on-flop` keeps the stored strategy and rebuilds the hand groups for another flop: the measurement behind
 "Flops that are not in the library" above.
+
+Since 2026-12-31 the seat that re-learns its play starts from the strategy being checked instead of from nothing
+(its first strategy is the checked one, and a row moves away only as evidence against it builds up). The old
+responder had to re-learn the whole strategy before it could beat it; on a four-handed tree or in a short check
+it did not get that far, and "no gain found" then said nothing about the strategy. Measured on the same
+strategies with the same deals (`BENCHMARKS.md`, 2026-12-31): the four-handed split-game solve of T♥ 9♥ 2♣
+checked with 2M deals per seat went from −0.018 to −0.028 in every seat (the responder doing worse than the
+strategy it was meant to beat) to −0.004 to +0.002; a deliberately short 1M-deal four-handed solve went from gains
+of 0.027 to 0.049 to gains of 0.071 to 0.092; three-handed library solves at 20M deals per seat were unchanged
+within the measurement error. It was not worse in any of the seven comparisons. `--from-scratch` runs the old
+check. Either way the number is what one fixed, measured strategy for the seat gained, so it is still a lower
+bound on what a perfect opponent could gain.
+
+Library entries say which check measured them: `"check": "best-response check starting from the solved
+strategy, ..."` for the new one. `python3 tools/build_library.py --recheck --only <text>` re-measures stored solves
+with the current check without rebuilding them.
 
 ## Reference library
 
