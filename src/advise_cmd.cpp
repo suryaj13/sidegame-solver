@@ -32,6 +32,13 @@ int cmdLibrary(const Args& a) {
         if (e.kind == "bj-check" && why.empty() && !a.has("verbose"))
             printf("      the hit/stand chart, %s players: a seat re-trained against it gained no more than %s%% of the blackjack half (noise about +/- %s%%)\n",
                    e.params.text("players").c_str(), e.accuracy.text("largest_gain_pct_of_half").c_str(), e.accuracy.text("noise_pct_of_half").c_str());
+        if (e.kind == "bj-showdown-policy" && why.empty() && !a.has("verbose")) {
+            const JVal* base = e.accuracy.get("random_hands_chart_on_the_same_showdowns");
+            printf("      hit/stand re-solved for the showdowns %s-handed solves reach: a position re-trained against it gained no more than %s%% of the\n"
+                   "      blackjack half (+/- %s)%s%s%s\n", e.params.text("players").c_str(), e.accuracy.text("largest_gain_pct_of_half").c_str(),
+                   e.accuracy.text("its_two_sigma_noise_pct_of_half").c_str(), base ? "; against the random-hands chart at the same showdowns, " : "",
+                   base ? base->text("largest_gain_pct_of_half").c_str() : "", base ? "%" : "");
+        }
         if (a.has("verbose")) {
             printf("      built by: %s\n      commit %s, rules %s, algorithm %s\n", e.generatedBy.c_str(), e.commit.c_str(), e.rules.c_str(),
                    e.algo.c_str());
@@ -285,21 +292,40 @@ static int adviseBj(const Args& a, const Library* lib) {
 
     // The same question at the showdowns solved betting strategies reach, where hands are not random.
     printf("\nAt showdowns the solver's own betting reaches (%d dealt in, %s, %d still in):\n", table, pot == "bet" ? "bets went in" : "nobody bet", n);
-    std::string skip2;
-    const LibEntry* se2 = lib ? lib->find("bj-ev-showdown", {{"players", std::to_string(table)}}, &skip2) : nullptr;
-    printf("%s", skip2.c_str());
-    BJShowdownTable sd;
-    std::string err;
-    if (!se2 || !readBjShowdownTsv(lib->path(*se2), sd, &err)) {
+    // Two tables can answer.  The newer one has every player on the hit/stand charts re-solved for
+    // these showdowns; the older one keeps the others on the random-hands chart.  The re-solved one
+    // answers when it holds the situation; the other is then quoted only if it says the opposite.
+    struct ShowdownAnswer {
+        const LibEntry* entry = nullptr;
+        BJActionCell cell;
+        std::string err;
+        bool usable() const { return entry && err.empty() && cell.n >= 400; }
+        bool decided() const { return std::fabs(cell.gap()) >= 2 * cell.gapSE(); }
+    };
+    auto lookup = [&](const char* kind) {
+        ShowdownAnswer r;
+        std::string skipped;
+        r.entry = lib ? lib->find(kind, {{"players", std::to_string(table)}}, &skipped) : nullptr;
+        printf("%s", skipped.c_str());
+        BJShowdownTable sd;
+        if (!r.entry) return r;
+        if (!readBjShowdownTsv(lib->path(*r.entry), sd, &r.err)) { if (r.err.empty()) r.err = "unreadable"; return r; }
+        const BJActionValues& sv = sd.v[pot == "bet" ? 1 : 0][n];
+        if (!sv.cell.empty()) r.cell = one >= 0 ? sv.at(seat - 1, pat, one, soft, total) : sv.byPat(seat - 1, pat, soft, total);
+        return r;
+    };
+    const ShowdownAnswer solved = lookup("bj-ev-showdown-solved"), plain = lookup("bj-ev-showdown");
+    const bool useSolved = solved.usable();
+    const ShowdownAnswer& ans = useSolved ? solved : plain;
+    if (!ans.entry || !ans.err.empty()) {
         printf("  no usable library table for %d-handed pots%s%s.  Measure one solve with\n  `sgs bj-ev --solve <a plojack solve>`, or build the library with `python3 tools/build_library.py`.\n",
-               table, err.empty() ? "" : ": ", err.c_str());
+               table, ans.err.empty() ? "" : ": ", ans.err.c_str());
         bottom();
         return 0;
     }
-    const BJActionValues& sv = sd.v[pot == "bet" ? 1 : 0][n];
-    const BJActionCell sc = sv.cell.empty() ? BJActionCell() : one >= 0 ? sv.at(seat - 1, pat, one, soft, total) : sv.byPat(seat - 1, pat, soft, total);
-    const std::string src2 = "library entry " + se2->id + " (" + se2->params.text("solves") + " solved flops, " + se2->params.text("deals_per_solve") +
-                             " deals each, built " + se2->date + " at " + se2->commit + ")";
+    const BJActionCell& sc = ans.cell;
+    const std::string src2 = "library entry " + ans.entry->id + " (" + ans.entry->params.text("solves") + " solved flops, " + ans.entry->params.text("deals_per_solve") +
+                             " deals each, built " + ans.entry->date + " at " + ans.entry->commit + ")";
     if (sc.n < 400) {
         printf("  This situation came up only %.0f times in the data, too few to measure; use the answer above.\n  source: %s\n", sc.n, src2.c_str());
         bottom();
@@ -324,8 +350,23 @@ static int adviseBj(const Args& a, const Library* lib) {
     else
         printf("  At these showdowns the two plays are worth about the same.\n");
     printf("  source: %s\n", src2.c_str());
-    printf("  Assumes the others play the solved chart.  The solver checks the river with weak blackjack hands and bets strong ones\n"
-           "  more reliably than people do, so real tables sit somewhere between this answer and the one above.\n");
+    if (useSolved) {
+        // How good the re-solved charts are, from the check stored with them.
+        const LibEntry* pe = lib->find("bj-showdown-policy", {{"players", std::to_string(table)}});
+        const double worst = pe ? pe->accuracy.number("largest_gain_pct_of_half", -1) : -1;
+        printf("  Assumes everyone plays the hit/stand charts re-solved for these showdowns");
+        if (worst >= 0)
+            printf(" (%s: a player re-trained against\n  them gained at most %.2f%% of the half, +/- %.2f)", pe->id.c_str(), worst,
+                   pe->accuracy.number("its_two_sigma_noise_pct_of_half", 0));
+        printf(".  The solver checks the river with weak\n  blackjack hands and bets strong ones more reliably than people do, so real tables sit somewhere between this\n"
+               "  answer and the one above.\n");
+        if (plain.usable() && plain.decided() && decided2 && (plain.cell.gap() > 0) != (g2 > 0))
+            printf("  If the others stay on the random-hands chart at these showdowns instead, the better play is to %s (%+.1f%% for hitting,\n"
+                   "  +/- %.1f; library entry %s).\n", plain.cell.gap() > 0 ? "HIT" : "STAND", 100 * plain.cell.gap(), 100 * 2 * plain.cell.gapSE(), plain.entry->id.c_str());
+    } else {
+        printf("  Assumes the others play the solved chart.  The solver checks the river with weak blackjack hands and bets strong ones\n"
+               "  more reliably than people do, so real tables sit somewhere between this answer and the one above.\n");
+    }
     bottom();
     return 0;
 }

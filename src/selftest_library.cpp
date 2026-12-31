@@ -5,6 +5,7 @@
 #include "handrank.h"
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <cstdlib>
 #include <fstream>
 #include <set>
@@ -368,6 +369,42 @@ static void testShowdownTables() {
                                 }
             }
     }
+    // The tables measured on the re-solved showdown charts: the same rule, against the chart for the
+    // row's own line (nobody bet / bets went in) from the policy file the entry was measured with.
+    int solvedTables = 0, solvedRows = 0, solvedWrong = 0;
+    for (const LibEntry& e : lib.entries) {
+        if (e.kind != "bj-ev-showdown-solved" || !lib.problem(e).empty()) continue;
+        const LibEntry* pe = lib.find("bj-showdown-policy", {{"players", e.params.text("players")}});
+        std::unique_ptr<BJLinePolicy> lp(new BJLinePolicy());
+        LCHECK(pe && e.params.text("policy") == "library/" + pe->file && lp->load(lib.path(*pe)), "%s: its showdown policy must be a usable library entry that loads", e.id.c_str());
+        if (!pe) continue;
+        bool depends = false;
+        for (auto& d : e.depends) depends = depends || d.first == pe->file;
+        LCHECK(depends, "%s must go stale when %s changes", e.id.c_str(), pe->file.c_str());
+        BJShowdownTable t;
+        LCHECK(readBjShowdownTsv(lib.path(e), t, &err), "%s: %s", e.id.c_str(), err.c_str());
+        const int dealt = (int)e.params.number("players", 0);
+        solvedTables++;
+        for (int line = 0; line < 2; line++)
+            for (int m = 2; m <= BJ_MAX_PLAYERS; m++) {
+                const BJActionValues& v = t.v[line][m];
+                if (v.cell.empty()) continue;
+                if (m > dealt || (line == 0 && m != dealt)) solvedWrong++;
+                for (int seat = 0; seat < m; seat++)
+                    for (int pat = 0; pat <= seat; pat++)
+                        for (int one = 0; pat + one <= seat; one++)
+                            for (int soft = 0; soft < 2; soft++)
+                                for (int total = 4; total <= 20; total++) {
+                                    const BJActionCell& c = v.at(seat, pat, one, soft != 0, total);
+                                    if (c.n < 1) continue;
+                                    solvedRows++;
+                                    const double want = lp->line[line].hitProb(BJPolicy::key(m, seat, pat, one, 0, soft != 0, total), soft != 0, total);
+                                    if (std::fabs(c.polHit / c.n - want) > 6e-4) solvedWrong++;
+                                }
+            }
+    }
+    LCHECK(solvedWrong == 0, "%d of %d rows of the re-solved showdown tables do not match their showdown policy", solvedWrong, solvedRows);
+    if (solvedTables) printf("    %d tables on re-solved showdown charts, %d rows match their policy file\n", solvedTables, solvedRows);
     LCHECK(tables >= 3, "expected showdown tables for 3, 5 and 6 players dealt in, found %d usable", tables);
     LCHECK(wrong == 0 && rows > 3000, "%d of %d shipped showdown rows do not match the hit/stand policy", wrong, rows);
     printf("    %d shipped tables, %d rows match the policy's own chart\n", tables, rows);
