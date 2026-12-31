@@ -543,7 +543,7 @@ def check_ranks(chart, game, players, deals, seed):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--players", default="2,3", help="comma-separated table sizes to check (2 to 6)")
+    ap.add_argument("--players", default="2,3", help="comma-separated table sizes to check (2 to 6; '' for none)")
     ap.add_argument("--deals", type=int, default=250000, help="Python deals per table size")
     ap.add_argument("--seed", type=int, default=2026)
     ap.add_argument("--min-count", type=int, default=3000, help="compare situations seen at least this often here")
@@ -563,7 +563,7 @@ def main():
     if args.only_cards:
         print("FAILED" if failed else "exact-card answers agree with the independent implementation")
         sys.exit(1 if failed else 0)
-    for n in [int(x) for x in args.players.split(",")]:
+    for n in [int(x) for x in args.players.split(",") if x]:
         if not 2 <= n <= 6:
             sys.exit("--players must be 2 to 6")
         lib = read_library(n)
@@ -592,7 +592,7 @@ def main():
             failed = True
     if args.after_hit_deals > 0:
         # Decisions after the first card: the library table when present, else a fresh solver run.
-        for n in [int(x) for x in args.players.split(",")]:
+        for n in [int(x) for x in args.players.split(",") if x]:
             cells = measure_after_hit(chart, n, args.deals, args.seed + 100 + n)
             rows = read_after_hit(n, args.after_hit_deals)
             if not compare(cells, rows, args.min_count, "%d players, after taking a card (keys: seat-1, pat, one, drawn, soft, total)" % n):

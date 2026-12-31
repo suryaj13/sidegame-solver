@@ -138,9 +138,18 @@ public:
                         int threads, double* evBase, double* evMixed, double* evPure, double* seMixed = nullptr,
                         double* sePure = nullptr) const;
     // Best-response check: every other seat is frozen on `st` while one seat re-learns its play
-    // from scratch for `iters` deals; its result (the better of its mixed and its most-likely-
-    // action strategy, over `simIters` simulated deals) is compared with what it earned before
-    // on the same deals (simulatePaired).
+    // for `iters` deals; its result (the better of its mixed and its most-likely-action strategy,
+    // over `simIters` simulated deals) is compared with what it earned before on the same deals
+    // (simulatePaired).
+    // The responder starts from `st` itself, not from nothing: its regrets start at
+    // CHECK_START_REGRET antes times the row of `st`, so its first strategy is `st` and a row moves
+    // away only as evidence against it builds up, and its average starts with CHECK_START_VISITS
+    // visits of `st`, so a row it never reaches keeps the play of `st` instead of falling back to
+    // "every action equally often".  A responder that starts from nothing has to re-learn the whole
+    // strategy before it can beat it; on big trees and short checks it did not get that far and
+    // reported no gain at all (BENCHMARKS.md, 2026-12-31).  fromScratch = true is that older check.
+    // Either way the gain is the measured result of one fixed strategy for the seat, so it never
+    // overstates what can be gained.
     // The largest gain over the seats is a lower bound on how far `st` is from unbeatable inside
     // the bucketed game.  onSeat, if given, is called as each seat finishes.
     struct CheckResult {
@@ -154,8 +163,13 @@ public:
     };
     // stopAbove: give up as soon as one seat gains more than this (the strategy is already known
     // to be worse than an alternative); the remaining seats are then not measured.
+    // The responder on its own: the strategy `seat` ends up with after `iters` deals against `st`.
+    Strategy responder(const Strategy& st, int seat, uint64_t iters, int threads, bool fromScratch = false) const;
     CheckResult check(const Strategy& st, uint64_t iters, uint64_t simIters, int threads,
-                      const std::function<void(int seat, const CheckResult&)>& onSeat = nullptr, double stopAbove = 1e300) const;
+                      const std::function<void(int seat, const CheckResult&)>& onSeat = nullptr, double stopAbove = 1e300,
+                      bool fromScratch = false) const;
+    static constexpr double CHECK_START_REGRET = 100;  // antes; 100 beat 300, 1000 and 10000 in the 2026-12-31 measurements
+    static constexpr double CHECK_START_VISITS = 1;
     // Three file formats, all of which load():
     //   SOLVE_FLOAT32  every probability and row weight as a 32-bit float;
     //   SOLVE_BYTES    16-bit log-scale row weights and 8-bit probabilities (each row rounded to

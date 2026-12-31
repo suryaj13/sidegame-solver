@@ -4,6 +4,7 @@
 #include "equity.h"
 #include "bj.h"
 #include "handrank.h"
+#include "library.h"
 #include <cstdio>
 #include <chrono>
 #include <fstream>
@@ -34,13 +35,13 @@ static int usage() {
         "               [--board Th9h2c] [--board2 7s7d2h] [--dead ...] [--iters 500000]\n"
         "  sgs bj-train [--players 2-6] [--iters 20000000] [--out data/bj_policy.bin]\n"
         "  sgs bj-chart [--players 3] [--policy data/bj_policy.bin] [--json out.json]\n"
-        "  sgs bj-check [--players 3] [--policy ...] [--iters 4000000]   best-response check\n"
+        "  sgs bj-check [--players 3] [--policy ...] [--iters 4000000] [--tsv file]   best-response check\n"
         "  sgs bj-ev    [--players 3] [--iters 4000000] [--tsv out.tsv]    measured gain from hitting, per situation\n"
         "  sgs rank-hands [--game plo4|plojack|holdem|pineapple] [--players 3] [--samples 20000] [--out file.tsv]\n"
         "  sgs solve    --flop Th9h2c [--game plo4|plojack] [--players 3] [--stack 20] [--iters 20000000]\n"
         "               [--out out/solve.bin]            (see README for all options)\n"
         "  sgs query    --solve out/solve.bin [--path \"\"] [--hand AsKsQdJd] [--turn 5c] [--river 2d]\n"
-        "  sgs check    --solve out/solve.bin [--iters 4000000]            best-response check\n"
+        "  sgs check    --solve out/solve.bin [--iters 4000000] [--from-scratch]   best-response check\n"
         "  sgs repack   --solve old.bin --out new.bin                      rewrite a solve file in the packed format\n"
         "  sgs advise   --flop Th9h2c [--hand AhKhQsJs] [--path x/b50] ...  what do I do here? (library first, live otherwise)\n"
         "  sgs advise   --bj --players 4 --seat 2 --pat 1 --total 16        hit or stand?\n"
@@ -136,6 +137,8 @@ static int cmdBjCheck(const Args& a) {
     if (!parseRange(a.str("players", "3"), lo, hi)) { printf("players must be within 2-6\n"); return 1; }
     uint64_t iters = (uint64_t)a.num("iters", 4000000);
     const int threads = threadArg(a);
+    if (iters < 1000) { printf("--iters must be at least 1000\n"); return 1; }
+    std::vector<BJCheckRow> rows;  // for --tsv
     for (int n = lo; n <= hi; n++) {
         const BJPolicy* base[BJ_MAX_PLAYERS];
         for (int i = 0; i < n; i++) base[i] = &pol;
@@ -163,10 +166,26 @@ static int cmdBjCheck(const Args& a) {
             if (gain > worst) worst = gain;
             printf("  seat %d: solved %.3f%%   best responder %.3f%%   gain %+.3f%% of the half-pot\n", seat + 1,
                    100 * share[seat], 100 * best, 100 * gain);
+            BJCheckRow row;
+            row.players = n;
+            row.seat = seat + 1;
+            row.deals = (double)iters;
+            row.solved = share[seat];
+            row.best = best;
+            rows.push_back(row);
             fflush(stdout);
         }
         double se = 100 * 0.5 / std::sqrt((double)iters);
         printf("  largest gain from deviating: %.3f%% of the half-pot (sampling noise about +/-%.3f%%)\n\n", 100 * worst, 2 * se);
+        for (size_t i = rows.size() - (size_t)n; i < rows.size(); i++) rows[i].noise = 2 * se / 100;
+    }
+    if (a.has("tsv")) {
+        FILE* f = fopen(a.str("tsv").c_str(), "wb");
+        if (!f) { printf("cannot write %s\n", a.str("tsv").c_str()); return 1; }
+        const std::string text = bjCheckTsv(rows);
+        fwrite(text.data(), 1, text.size(), f);
+        fclose(f);
+        printf("wrote %s\n", a.str("tsv").c_str());
     }
     return 0;
 }

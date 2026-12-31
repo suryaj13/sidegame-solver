@@ -1,4 +1,5 @@
 #include "library.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -12,6 +13,7 @@ const char* algoVersion(const std::string& kind) {
     if (kind == "hand-rank") return ALGO_HAND_RANK;
     if (kind == "bj-ev-hit") return ALGO_BJ_EV_HIT;
     if (kind == "bj-ev-showdown") return ALGO_BJ_SHOWDOWN;
+    if (kind == "bj-check") return ALGO_BJ_CHECK;
     return "";
 }
 
@@ -325,6 +327,79 @@ bool readBjShowdownTsv(const std::string& path, BJShowdownTable& out, std::strin
         c.polHit = chart * deals;
     }
     return true;
+}
+
+static const char* const BJ_CHECK_HEADER = "players\tseat\tdeals\tsolved\tbest_responder\tgain\tnoise";
+
+std::string bjCheckTsv(const std::vector<BJCheckRow>& rows) {
+    std::string out = std::string(BJ_CHECK_HEADER) + "\n";
+    char line[160];
+    for (const BJCheckRow& r : rows) {
+        snprintf(line, sizeof line, "%d\t%d\t%.0f\t%.6f\t%.6f\t%.6f\t%.6f\n", r.players, r.seat, r.deals, r.solved, r.best, r.gain(), r.noise);
+        out += line;
+    }
+    return out;
+}
+
+bool readBjCheckTsv(const std::string& path, std::vector<BJCheckRow>& rows, std::string* err) {
+    std::ifstream f(path);
+    if (!f) { if (err) *err = "cannot read " + path; return false; }
+    rows.clear();
+    std::string line;
+    std::getline(f, line);
+    if (line != BJ_CHECK_HEADER) {
+        if (err) *err = path + ": not a hit/stand chart check";
+        return false;
+    }
+    int lineNo = 1;
+    unsigned seen[BJ_MAX_PLAYERS + 1] = {0};  // bit s - 1 set once seat s of that table size was read
+    while (std::getline(f, line)) {
+        lineNo++;
+        if (line.empty()) continue;
+        BJCheckRow r;
+        double gain;
+        char extra;
+        const bool parsed = sscanf(line.c_str(), "%d\t%d\t%lf\t%lf\t%lf\t%lf\t%lf%c", &r.players, &r.seat, &r.deals, &r.solved, &r.best, &gain, &r.noise, &extra) == 7;
+        if (!parsed || r.players < 2 || r.players > BJ_MAX_PLAYERS || r.seat < 1 || r.seat > r.players || r.deals < 1 || r.solved < 0 || r.solved > 1 ||
+            r.best < 0 || r.best > 1 || r.noise < 0 || std::fabs(gain - r.gain()) > 2e-6 || (seen[r.players] >> (r.seat - 1) & 1)) {
+            if (err) *err = path + ": bad row at line " + std::to_string(lineNo);
+            return false;
+        }
+        seen[r.players] |= 1u << (r.seat - 1);
+        rows.push_back(r);
+    }
+    for (int n = 2; n <= BJ_MAX_PLAYERS; n++)
+        if (seen[n] && seen[n] != (1u << n) - 1) {
+            if (err) *err = path + ": the " + std::to_string(n) + "-player check does not list every seat";
+            return false;
+        }
+    if (rows.empty()) { if (err) *err = path + ": no rows"; return false; }
+    return true;
+}
+
+bool bjCheckWorst(const std::vector<BJCheckRow>& rows, int players, double& worst, double& noise) {
+    bool any = false;
+    worst = noise = 0;
+    for (const BJCheckRow& r : rows) {
+        if (r.players != players) continue;
+        any = true;
+        worst = std::max(worst, r.gain());
+        noise = std::max(noise, r.noise);
+    }
+    return any;
+}
+
+// One line on how good the chart itself is at a table size, from the library's best-response check
+// of it.  Empty when the library has no usable check: the line is a bonus, never a reason to fail.
+std::string chartCheckLine(const Library* lib, int n) {
+    const LibEntry* e = lib ? lib->find("bj-check", {{"players", std::to_string(n)}}) : nullptr;
+    std::vector<BJCheckRow> rows;
+    double worst, noise;
+    if (!e || !readBjCheckTsv(lib->path(*e), rows, nullptr) || !bjCheckWorst(rows, n, worst, noise)) return "";
+    char line[320];
+    snprintf(line, sizeof line, "  The chart itself: a player re-trained against it gained no more than %.2f%% of the half in any seat (the check's own noise\n"
+             "  is about +/- %.2f%%; library entry %s, %s deals).\n", 100 * worst, 100 * noise, e->id.c_str(), e->params.text("deals").c_str());
+    return line;
 }
 
 }  // namespace sg

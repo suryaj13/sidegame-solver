@@ -6,6 +6,7 @@
     python3 tools/build_library.py --only ks8   # only entries whose id contains this text
     python3 tools/build_library.py --force      # rebuild even entries that are still valid
     python3 tools/build_library.py --repack     # rewrite stored solves in the packed file format
+    python3 tools/build_library.py --recheck --only=-4p-   # re-measure stored solves with the current `sgs check`
 
 Every entry is produced by one fixed `sgs` command (fixed seed and thread count), so rebuilding an
 entry from the same code gives the same file byte for byte.  Betting solves are trained on ONE
@@ -39,6 +40,7 @@ SOLVE_DEALS = 20_000_000
 CHECK_DEALS = 20_000_000
 CHECK_SIM = 4_000_000
 RANK_SAMPLES = 20_000
+BJ_CHECK_DEALS = 8_000_000  # per responder training run and per simulation, in the chart's best-response check
 SHOWDOWN_DEALS = 20_000_000  # per solve, for the hit/stand values at solved-strategy showdowns
 # Starting-hand rankings: (game, players).  Bomb pots are multiway, so the big tables matter most.
 RANKS = [("plojack", 3), ("plojack", 6), ("plo4", 3), ("plo4", 6)]
@@ -71,6 +73,11 @@ MORE_FLOPS = [
     ("8s8d3c", "paired, rainbow"),
 ]
 
+# Four-handed, both games, the first six textures.  The default tree for four players keeps both
+# bet sizes (890,100 strategy numbers in PLO4, five and a half times the three-handed tree), so
+# three times the deals, as the Th9h2c solve in out/ had.  PLO4 on Th9h2c is that legacy solve.
+FOUR_DEALS = 60_000_000
+
 LEGACY = [  # id, file, game, players, command from the Makefile
     ("plo4-3p-Th9h2c", "../out/plo4_3way.bin", "plo4", 3,
      "./sgs solve --flop Th9h2c --players 3 --iters 20000000 --out out/plo4_3way.bin"),
@@ -90,7 +97,8 @@ def versions():
             sys.exit("cannot find %s in src/library.h" % name)
         return m.group(1)
     return grab("RULES_VERSION"), {"solve": grab("ALGO_SOLVE"), "bj-ev": grab("ALGO_BJ_EV"), "hand-rank": grab("ALGO_HAND_RANK"),
-                                   "bj-ev-hit": grab("ALGO_BJ_EV_HIT"), "bj-ev-showdown": grab("ALGO_BJ_SHOWDOWN")}
+                                   "bj-ev-hit": grab("ALGO_BJ_EV_HIT"), "bj-ev-showdown": grab("ALGO_BJ_SHOWDOWN"),
+                                   "bj-check": grab("ALGO_BJ_CHECK")}
 
 
 def file_hash(path):
@@ -205,10 +213,35 @@ def plan():
                     "cmd": ["./sgs", "solve", "--game", game, "--flop", flop, "--players", str(players), "--bets", bets,
                             "--iters", str(deals), "--seed", "1", "--threads", "1", "--out", "library/" + rel],
                 })
+    for flop, texture in SIX_FLOPS:
+        for game in ("plo4", "plojack"):
+            eid = "%s-4p-%s" % (game, flop)
+            if any(e["id"] == eid for e in entries):
+                continue  # PLO4 on Th9h2c is the legacy solve in out/
+            rel = "solves/%s.bin" % eid
+            entries.append({
+                "id": eid, "kind": "solve", "file": rel,
+                "what": "Bomb pot betting strategy, %s, 4 players, flop %s (%s)" % (game, flop, texture),
+                "params": {"game": game, "flop": flop, "players": 4, "stack": 20, "bets": "50,100", "raises": 1,
+                           "deals": FOUR_DEALS, "seed": 1, "threads": 1, "reproducible": True},
+                "depends": [POLICY] if game == "plojack" else [],
+                "cmd": ["./sgs", "solve", "--game", game, "--flop", flop, "--players", "4", "--bets", "50,100",
+                        "--iters", str(FOUR_DEALS), "--seed", "1", "--threads", "1", "--out", "library/" + rel],
+            })
+    # How good the hit/stand chart itself is: a responder is trained against it in every seat.
+    for n in range(2, 7):
+        rel = "bj_check_%dp.tsv" % n
+        entries.append({
+            "id": "bj-check-%dp" % n, "kind": "bj-check", "file": rel,
+            "what": "Best-response check of the hit/stand chart, %d players at showdown: what one seat gains by re-learning its play against the chart" % n,
+            "params": {"players": n, "deals": BJ_CHECK_DEALS, "threads": 2, "policy": "data/bj_policy.bin"},
+            "depends": [POLICY],
+            "cmd": ["./sgs", "bj-check", "--players", str(n), "--iters", str(BJ_CHECK_DEALS), "--threads", "2", "--tsv", "library/" + rel],
+        })
     # Hit/stand values at the showdowns the split-game solves reach, one table per table size, added
     # up over every solve of that size that exists.  Built after the solves; a new or rebuilt solve
     # changes the parameters or a dependency hash, so the table is rebuilt with it.
-    for players in (3, 5, 6):
+    for players in (3, 4, 5, 6):
         have = [e for e in entries if e["kind"] == "solve" and e["params"]["game"] == "plojack" and e["params"]["players"] == players
                 and os.path.exists(lib_path(e["file"]))]
         if not have:
@@ -248,6 +281,10 @@ def valid(old, spec, rules, algos):
     return ""
 
 
+# Since 2026-12-31 the responder in `sgs check` starts from the solved strategy (Engine::check); entries
+# measured before that carry the older label without "starting from the solved strategy".
+CHECK_LABEL = "best-response check starting from the solved strategy, %d deals per seat, %d simulated deals, 2 threads"
+
 SOLVE_NOTES = {
     "meaning": ("max_gain_antes is what a single seat gained by re-learning its strategy against the others, inside "
                 "the solver's bucketed game; it is a lower bound on true exploitability"),
@@ -283,6 +320,16 @@ def measure(spec, output):
                 "chart_disagrees": int(m.group(3)), "too_close_to_call": int(m.group(4)),
                 "largest_gap_se_in_situations_with_10000_deals": max(float(r[se_col]) for r in rows if float(r[deals_col]) >= 10000),
                 "unit": "share of the blackjack half"}
+    if spec["kind"] == "bj-check":
+        rows = [r.split("\t") for r in open(path).read().splitlines()[1:]]
+        if len(rows) != spec["params"]["players"]:
+            sys.exit("%s: expected one row per seat" % path)
+        gains = [float(r[5]) for r in rows]
+        return {"largest_gain_pct_of_half": round(100 * max(0.0, max(gains)), 3), "noise_pct_of_half": round(100 * float(rows[0][6]), 3),
+                "gain_by_seat_pct_of_half": ["%+.3f" % (100 * g) for g in gains],
+                "meaning": ("what a responder trained against the chart gained in its best seat, so a lower bound on what a perfect "
+                            "opponent could gain; the responder sees what the chart sees (its total and how many cards each earlier "
+                            "player took), not the cards. noise is the check's own rough two-sigma sampling noise")}
     if spec["kind"] == "bj-ev-showdown":
         m = re.search(r"All showdowns together: (\d+) situations decided, the chart plays the worse action in (\d+) of them; a player following "
                       r"the chart\s+gives up ([\d.]+)% of the blackjack half", output)
@@ -308,10 +355,37 @@ def measure(spec, output):
     chk = run(["./sgs", "check", "--solve", "library/" + spec["file"], "--iters", str(CHECK_DEALS), "--sim", str(CHECK_SIM),
                "--threads", "2"])
     acc = parse_check(chk)
-    acc["check"] = "best-response check, %d deals per seat, %d simulated deals, 2 threads" % (CHECK_DEALS, CHECK_SIM)
+    acc["check"] = CHECK_LABEL % (CHECK_DEALS, CHECK_SIM)
     if spec["params"]["players"] >= 5:
         acc["betting_tree"] = SIX_NOTE
     return dict(acc, **SOLVE_NOTES)
+
+
+def recheck(old, only, rules):
+    """Re-measures stored solves with the current `sgs check`, keeping the solve files as they are.
+
+    For entries whose accuracy was measured by an older, weaker check (before 2026-12-31 the
+    responder started from nothing).  Only the accuracy figures and a "rechecked" note change.
+    """
+    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip() or "unknown"
+    count = 0
+    for e in old.values():
+        if e["kind"] != "solve" or not e["file"].startswith("solves/") or only not in e["id"]:
+            continue
+        if e["accuracy"].get("check") == CHECK_LABEL % (CHECK_DEALS, CHECK_SIM):
+            continue
+        if not os.path.exists(lib_path(e["file"])) or file_hash(lib_path(e["file"])) != e["hash"]:
+            sys.exit("%s does not have its recorded hash; rebuild it instead" % e["file"])
+        acc = parse_check(run(["./sgs", "check", "--solve", "library/" + e["file"], "--iters", str(CHECK_DEALS), "--sim", str(CHECK_SIM), "--threads", "2"]))
+        before = e["accuracy"]
+        e["rechecked"] = ("%s at %s; the check recorded at build time (%s) gave max_gain_antes %s"
+                          % (datetime.date.today().isoformat(), commit, before.get("check", "?"), before.get("max_gain_antes", "?")))
+        acc["check"] = CHECK_LABEL % (CHECK_DEALS, CHECK_SIM)
+        e["accuracy"] = dict(before, **acc)
+        write_manifest(list(old.values()), rules)  # after every entry, so an interrupted run keeps its progress
+        count += 1
+        print("rechecked %-24s %s -> %s antes" % (e["id"], before.get("max_gain_antes"), acc["max_gain_antes"]), flush=True)
+    print("rechecked %d solves" % count)
 
 
 def record(spec, accuracy, rules, algos, commit):
@@ -377,6 +451,7 @@ def main():
     ap.add_argument("--only", default="")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--repack", action="store_true", help="rewrite stored solves in the packed format, keeping their records")
+    ap.add_argument("--recheck", action="store_true", help="re-measure stored solves (filtered by --only) with the current `sgs check`")
     ap.add_argument("--jobs", type=int, default=2, help="betting solves to run side by side (each uses one thread)")
     args = ap.parse_args()
     rules, algos = versions()
@@ -387,6 +462,10 @@ def main():
         if not os.path.exists(SGS):
             sys.exit("build ./sgs first (make)")
         return repack(old, rules)
+    if args.recheck:
+        if not os.path.exists(SGS):
+            sys.exit("build ./sgs first (make)")
+        return recheck(old, args.only, rules)
     todo, keep = [], []
     for spec in plan():
         why = valid(old.get(spec["id"]), spec, rules, algos)

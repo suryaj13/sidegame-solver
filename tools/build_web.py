@@ -72,6 +72,9 @@ def accuracy_line(e):
         if kind == "bj-ev-showdown":
             return "The chart plays the worse action in %d of %d decided situations." % (
                 a["chart_plays_the_worse_action_in"], a["situations_decided_at_4se_with_400_showdowns"])
+        if kind == "bj-check":
+            return "A seat re-trained against the chart gained no more than %.3f%% of the blackjack half (the check's noise is about %.3f%%)." % (
+                a["largest_gain_pct_of_half"], a["noise_pct_of_half"])
         if kind == "hand-rank":
             return "%d distinct hands, each within %.1f%% of the pot (one standard error)." % (a["hands"], 100 * a["largest_se"])
     except (KeyError, TypeError):
@@ -81,7 +84,7 @@ def accuracy_line(e):
 
 def library_records(manifest):
     """The viewer's records for a parsed library manifest: a summary first, then one per entry."""
-    group = {"solve": "solves", "hand-rank": "hands", "bj-ev": "bj", "bj-ev-hit": "bj", "bj-ev-showdown": "bj"}
+    group = {"solve": "solves", "hand-rank": "hands", "bj-ev": "bj", "bj-ev-hit": "bj", "bj-ev-showdown": "bj", "bj-check": "bj"}
     recs = []
     for e in manifest["entries"]:
         p = e.get("params") or {}
