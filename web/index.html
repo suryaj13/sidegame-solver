@@ -3,25 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Side game solver</title>
+<title>SideGame Solver</title>
 <meta name="claude:search" content="Solved strategy charts for poker home-game side games: bomb pots and a PLO / blackjack split-pot game. Pick the number of players and your seat to see when to hit or stand, or click through a bomb pot hand action by action to see how often each group of hands checks, bets, calls or folds. Looks like a printed blackjack strategy card with coloured cells and bars. Also known as a bomb pot solver or GTO chart viewer.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
+@font-face{font-family:"IBM Plex Sans";font-weight:400;font-display:swap;src:url("fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2")}
+@font-face{font-family:"IBM Plex Sans";font-weight:500;font-display:swap;src:url("fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2")}
+@font-face{font-family:"IBM Plex Sans";font-weight:600;font-display:swap;src:url("fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-weight:500;font-display:swap;src:url("fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2")}
+@font-face{font-family:"Geist";font-weight:100 900;font-display:swap;src:url("fonts/geist-latin-wght-normal.woff2") format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:500;font-display:swap;src:url("fonts/barlow-semi-condensed-latin-500-normal.woff2") format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:600;font-display:swap;src:url("fonts/barlow-semi-condensed-latin-600-normal.woff2") format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:700;font-display:swap;src:url("fonts/barlow-semi-condensed-latin-700-normal.woff2") format("woff2")}
 :root{
-  /* Layout idea: a laminated strategy card. Cool card stock, ink, condensed caps; colour is reserved for actions. */
-  --bg:#ECEFEA; --surface:#FAFBF8; --ink:#141A17; --muted:#58625C; --line:#CBD2CA; --mark:#F2C230;
-  --hit:#D4402D; --stand:#22304F; --fold:#6B88A6; --call:#35936A; --bets:#DE922B; --betl:#D4402D; --allin:#8C2E6E;
-  --display:"Big Shoulders Display","Arial Narrow","Roboto Condensed",sans-serif;
-  --body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  /* The same look as Exploit Wizard: white panels on cool greys, one yellow, colour reserved for actions. */
+  color-scheme:light;
+  --bg:#fff; --surface:#fff; --well:#f6f7f9; --panel2:#eef0f3; --ink:#131821; --muted:#677283; --line:#e2e5ea; --line2:#cdd2da; --mark:#facc15;
+  --hit:#e5633c; --stand:#343c49; --fold:#6490d8; --call:#3fa67e; --bets:#dba620; --betl:#e5633c; --allin:#7a5cc9;
+  --display:"Barlow Semi Condensed","IBM Plex Sans",-apple-system,"Segoe UI",Arial,sans-serif;
+  --body:"IBM Plex Sans",-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --header:"Geist","IBM Plex Sans",-apple-system,"Segoe UI",Arial,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
 }
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){color-scheme:dark;
-  --bg:#0F1412; --surface:#171E1A; --ink:#E8EDE8; --muted:#95A29B; --line:#2B3630; --mark:#F2C230;
-  --hit:#EE5F4B; --stand:#34466F; --fold:#7C9BBB; --call:#49B182; --bets:#ECA848; --betl:#EE5F4B; --allin:#B8539A}}
-:root[data-theme="dark"]{color-scheme:dark;
-  --bg:#0F1412; --surface:#171E1A; --ink:#E8EDE8; --muted:#95A29B; --line:#2B3630; --mark:#F2C230;
-  --hit:#EE5F4B; --stand:#34466F; --fold:#7C9BBB; --call:#49B182; --bets:#ECA848; --betl:#EE5F4B; --allin:#B8539A}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 var(--body);font-variant-numeric:tabular-nums}
@@ -35,26 +37,21 @@ button{font:inherit;color:inherit;cursor:pointer}
 </style>
 </head>
 <body>
-<div class="wrap">
-
-<style>
-.top{display:flex;flex-direction:column;gap:12px;padding:28px 0 20px;border-bottom:3px solid var(--ink)}
-.top h1{font-size:clamp(44px,9vw,84px);font-weight:800}
-.top h1 span{background:var(--mark);color:#141A17;padding:0 .12em}
-.tabs{display:flex;gap:8px;flex-wrap:wrap;padding:16px 0 0}
-.tab{border:2px solid var(--ink);background:transparent;padding:8px 14px;font:600 20px/1 var(--display);text-transform:uppercase;letter-spacing:.03em;text-decoration:none;color:var(--ink)}
-.tab[aria-current="page"]{background:var(--ink);color:var(--bg)}
-</style>
-<header class="top">
-  <h1>Side game <span>solver</span></h1>
-  <p>Solved strategy for bomb pots and the PLO / blackjack split-pot game. Every chart here came out of self-play and was then attacked by a best responder to see how much it could win.</p>
+<header class="appbar">
+  <a class="brand" href="#bomb-pot" aria-label="Side Game Solver, first page">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true"><path d="M22 22 L78 78 M78 22 L22 78" stroke="#101828" stroke-width="17" stroke-linecap="round" fill="none"/><path fill="#FAC515" d="M50 27 Q53.5 46.5 73 50 Q53.5 53.5 50 73 Q46.5 53.5 27 50 Q46.5 46.5 50 27 Z"/></svg>
+    <span>SideGame<b>Solver</b></span>
+  </a>
+  <nav class="tabs" aria-label="Views">
+    <a class="tab" href="#bomb-pot" id="tab-bomb-pot">Strategy</a>
+    <a class="tab" href="#hit-stand" id="tab-hit-stand">Hit or stand</a>
+    <a class="tab" href="#ask" id="tab-ask">Ask the solver</a>
+    <a class="tab" href="#library" id="tab-library">Library</a>
+  </nav>
+  <a class="out" href="https://github.com/suryaj13/sidegame-solver">Code and paper</a>
 </header>
-<nav class="tabs" aria-label="Charts">
-  <a class="tab" href="#hit-stand" id="tab-hit-stand">Hit or stand</a>
-  <a class="tab" href="#bomb-pot" id="tab-bomb-pot">Bomb pot betting</a>
-  <a class="tab" href="#ask" id="tab-ask">Ask the solver</a>
-  <a class="tab" href="#library" id="tab-library">Library</a>
-</nav>
+<div class="wrap">
+<p class="lede">Solved strategy for the games a home game actually deals: PLO, PLO with a blackjack split, pineapple and dramaha bomb pots, with or without a nit game or a squid game on top. Every solve was attacked by a best responder to see how much it could win.</p>
 
 <style>
 .view{display:flex;flex-direction:column;gap:20px;padding-top:28px}
@@ -135,21 +132,20 @@ td.c.r{background:transparent;color:var(--muted);font-weight:600}
 @media (max-width:520px){.row{grid-template-columns:1fr 46px}.row .lab{grid-column:1 / -1;font-weight:600;margin-top:6px}.row.head .lab{display:none}}
 </style>
 <section class="view" id="view-bomb-pot" hidden>
-  <h2>Bomb pot betting</h2>
-  <p>Everyone antes and nobody acts before the flop. Pick a game, then click an action to follow the hand and see what each group of hands does next.</p>
-  <p><span class="muted">The flop for every hand on this page:</span> <span class="flop" id="bp-flop"></span></p>
+  <h2>Strategy</h2>
+  <p>Bomb pots: everyone antes and nobody acts before the flop. Pick a game, then follow the hand along the action line: each column is one decision, with how often the whole range takes each action. Below it, what every group of hands does at the decision you are on.</p>
   <div class="controls">
     <div class="ctl"><span id="lbl-solve">Game</span><div class="seg" id="seg-solve" role="group" aria-labelledby="lbl-solve"></div></div>
+    <div class="ctl"><span>Flop</span><span class="flop" id="bp-flop"></span></div>
   </div>
   <p class="muted" id="bp-setup">Loading the solved hands.</p>
-  <div class="crumbs" id="bp-crumbs"></div>
+  <div class="line" id="bp-line" aria-label="The hand so far: pick an action to follow it"></div>
   <div class="spot">
     <h3 id="bp-title">Loading</h3>
     <p class="muted" id="bp-sub"></p>
   </div>
-  <div class="acts" id="bp-acts"></div>
+  <div class="mix"><div class="mixbar" id="bp-mix" role="img"></div><div class="mixkey" id="bp-keys"></div></div>
   <div class="rows" id="bp-rows"></div>
-  <div class="keys" id="bp-keys"></div>
   <p class="callout" id="bp-check"></p>
   <p class="muted">Hand groups rank your four cards against everything the other players can hold on this board. "Made" hands are strong right now; "draw" hands get there on later cards. "Seen" is how much of the acting player's range each group makes up at this point of the hand.</p>
 </section>
@@ -223,6 +219,77 @@ pre.out:empty::before{content:"The answer shows up here.";color:var(--muted)}
 </section>
 
 </div>
+
+<style>
+/* ---- the Exploit Wizard look, over the rules above ---- */
+body{font:400 15px/1.55 var(--body)}
+.wrap{max-width:1120px;padding:0 20px 72px}
+h1,h2,h3{font-family:var(--header);text-transform:none;letter-spacing:-.02em;line-height:1.2}
+:focus-visible{outline:2px solid #eab308;outline-offset:2px;border-radius:6px}
+.appbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:8px 16px;background:var(--well);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:8px;text-decoration:none;color:var(--ink);font:500 19px/1 var(--header);letter-spacing:-.03em}
+.brand b{font-weight:700}
+.brand svg{width:28px;height:28px}
+.tabs{display:flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:10px;background:var(--panel2);border:1px solid var(--line)}
+.tab{text-decoration:none;border:0;padding:6px 12px;border-radius:7px;font:500 14px/1.3 var(--header);text-transform:none;letter-spacing:-.005em;color:var(--muted);background:none}
+.tab[aria-current="page"]{background:#fff;color:var(--ink);box-shadow:0 1px 2px #1f253033}
+.appbar .out{margin-left:auto;font:500 13px/1.3 var(--body);color:var(--muted);text-decoration:none;border:1px solid var(--line2);border-radius:8px;padding:6px 10px;background:#fff}
+.lede{margin:20px 0 0;color:var(--muted);max-width:80ch}
+.view{gap:16px;padding-top:20px}
+.view h2{font-size:24px;font-weight:600}
+.ctl > span,.field > span{font:500 12px/1.3 var(--body);text-transform:none;letter-spacing:0}
+.seg{gap:2px;padding:3px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);width:fit-content}
+.seg button{border:0;border-radius:7px;background:none;min-height:32px;min-width:36px;padding:4px 11px;font:500 13.5px/1.3 var(--body);color:var(--muted)}
+.seg button[aria-pressed="true"]{background:#fff;border:0;color:var(--ink);box-shadow:0 1px 2px #1f253033,0 -2px 0 var(--mark) inset}
+.callout{border:1px solid var(--line);border-left:4px solid var(--mark);border-radius:10px;background:var(--well);padding:10px 14px;font-size:14px;max-width:none}
+.chartbox,.rows,pre.out,.notes div{border:1px solid var(--line);border-radius:12px;background:#fff}
+.chartbox{overflow:auto}
+table.card th,table.card td{border-color:#fff}
+table.card thead th{font-size:12px;font-weight:500;border-bottom:1px solid var(--line)}
+table.card tr.group th{font:600 13px/1 var(--header);text-transform:none;letter-spacing:0;color:var(--muted)}
+td.c{font:600 15px/1 var(--display);letter-spacing:.02em}
+td.c.m{font-size:13.5px}
+.notes b{font:600 20px/1.15 var(--display);text-transform:none}
+.pc{min-width:34px;height:44px;border:1px solid var(--line2);border-radius:7px;background:#fff;color:var(--ink);font:600 22px/1 var(--display);box-shadow:0 1px 0 #1f253014}
+.pc.red{color:#d42a3c}
+.peek .pc{min-width:28px;height:34px;font-size:18px}
+.flop{align-items:center;min-height:38px}
+.spot{border-top:0;padding-top:0}
+.spot h3{font-size:18px;font-weight:600}
+.rows{padding:10px 12px;gap:4px}
+.row{font-size:13.5px}
+.row.head{font:500 12px/1.3 var(--body);text-transform:none;letter-spacing:0}
+.bar{height:22px;border-radius:5px;background:var(--panel2)}
+.bar span{font:600 12px/1 var(--body)}
+.go{border:1px solid var(--mark);background:var(--mark);color:#0a0d13;border-radius:8px;padding:8px 18px;font:600 14px/1.2 var(--body);text-transform:none;letter-spacing:0}
+.go.quiet{background:#fff;border-color:var(--line2);color:var(--ink)}
+.field input[type=text]{border:1px solid var(--line2);border-radius:8px;min-height:38px;font:500 15px/1.2 var(--body);background:#fff}
+.cmdline,pre.out{font-family:var(--mono)}
+pre.out{font-size:13px}
+.lib{border-top:1px solid var(--line)}
+.lib-row{border-bottom:1px solid var(--line)}
+.dl a{border:1px solid var(--line2);border-radius:8px}
+code{font-family:var(--mono);font-size:.92em;background:var(--panel2);padding:1px 5px;border-radius:5px}
+/* the action line: one column per decision, as solver study tools lay a hand out */
+.line{display:flex;align-items:stretch;gap:8px;overflow-x:auto;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--well);scrollbar-width:thin}
+.lcol{flex:0 0 auto;min-width:138px;display:flex;flex-direction:column;gap:3px;padding:8px;border-radius:10px;background:#fff;border:1px solid var(--line)}
+.lcol.now{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.lhead{display:flex;justify-content:space-between;gap:8px;align-items:baseline;padding:0 2px 4px;font-size:12px;color:var(--muted)}
+.lhead b{font:600 13px/1.2 var(--header);color:var(--ink);white-space:nowrap}
+.lact{display:flex;justify-content:space-between;gap:10px;align-items:center;border:0;border-left:4px solid var(--k);border-radius:6px;background:var(--well);padding:5px 8px;font:500 13px/1.25 var(--body);text-align:left;white-space:nowrap}
+.lact em{font:600 14px/1 var(--display);font-style:normal;color:var(--muted)}
+.lact.on{background:var(--k);color:#fff}
+.lact.on em{color:#fff}
+.lact:disabled{opacity:.5;cursor:default}
+.lact:not(:disabled):not(.on):hover{background:var(--panel2)}
+.lreset{flex:0 0 auto;align-self:center;border:1px solid var(--line2);border-radius:8px;background:#fff;padding:6px 10px;font:500 13px/1.2 var(--body)}
+.mix{display:flex;flex-direction:column;gap:8px}
+.mixbar{display:flex;height:36px;border-radius:8px;overflow:hidden;background:var(--panel2)}
+.mixbar span{background:var(--k);color:#fff;display:flex;align-items:center;justify-content:center;font:600 13px/1 var(--body);white-space:nowrap;overflow:hidden;min-width:0}
+.mixkey{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13.5px;color:var(--muted)}
+.mixkey i{display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--k);vertical-align:-1px;margin-right:6px}
+@media (max-width:640px){.appbar .out{display:none}.tabs{order:3;width:100%}.tab{flex:1;text-align:center;padding:6px 4px}}
+</style>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -399,21 +466,30 @@ function renderSolve() {
     (meta.game === 'dramaha' ? ' Five cards each and one draw after the flop betting, by a fixed rule (see "Dramaha draw" under Ask the solver). Half the pot goes to the best Omaha hand, half to the best five cards in hand. The betting does not use how many cards the others drew.' : '') +
     (meta.side ? ` Played with the ${meta.side}.` : '');
 
-  // Breadcrumb: one chip per action taken, grouped by street.
-  const crumbs = [];
-  let street = -1;
-  for (let i = 0; i < state.path.length; i++) {
-    const before = nodes.get(state.path.slice(0, i).join('/'));
-    if (before && before.s !== street) { street = before.s; crumbs.push(el('span', { class: 'st', text: STREETS[street] })); }
-    const who = before ? seatName(before.p, meta.players).replace(' (first to act)', '') : '';
-    crumbs.push(el('button', { type: 'button', title: 'Go back to this decision', onclick: () => { state.path = state.path.slice(0, i); renderSolve(); },
-      text: `${who}: ${actionInfo(state.path[i])[0].toLowerCase()}` }));
+  // The line: one column per decision so far and one for the decision now, each listing what the player
+  // could do and how often the whole range does it. Picking an action in any column goes there.
+  const mixOf = (nd) => { const ws = nd.w.reduce((a, b) => a + b, 0) || 1; return nd.a.map((_, a) => nd.w.reduce((acc, w, b) => acc + w * nd.f[b][a], 0) / ws); };
+  const cols = [];
+  for (let i = 0; i <= state.path.length; i++) {
+    const nd = nodes.get(state.path.slice(0, i).join('/'));
+    if (!nd) break;
+    const mix = mixOf(nd), now = i === state.path.length;
+    const col = el('div', { class: 'lcol' + (now ? ' now' : '') }, el('div', { class: 'lhead' },
+      el('b', { text: seatName(nd.p, meta.players).replace(' (first to act)', '').replace(' (button)', ', button') }), el('span', { text: STREETS[nd.s] })));
+    nd.a.forEach((label, a) => {
+      const [name, kind] = actionInfo(label), next = [...state.path.slice(0, i), label];
+      const ends = nd.t[a] === 1, known = nodes.has(next.join('/')), picked = state.path[i] === label;
+      const b = el('button', { type: 'button', class: 'lact k-' + kind + (picked ? ' on' : ''), title: ends ? 'Ends the hand' : known ? 'See what happens next' : 'Too rare to chart',
+        onclick: () => { state.path = next; renderSolve(); } }, el('span', { text: name }), el('em', { text: Math.round(100 * mix[a]) + '%' }));
+      if (!picked && (ends || !known)) b.disabled = true;
+      col.append(b);
+    });
+    cols.push(col);
   }
-  if (state.path.length) {
-    crumbs.push(el('button', { type: 'button', class: 'go', onclick: () => { state.path.pop(); renderSolve(); }, text: 'Back one step' }));
-    crumbs.push(el('button', { type: 'button', class: 'go', onclick: () => { state.path = []; renderSolve(); }, text: 'Start over' }));
-  } else crumbs.push(el('span', { class: 'muted', text: 'Start of the hand. Nobody has acted.' }));
-  $('bp-crumbs').replaceChildren(...crumbs);
+  if (state.path.length) cols.push(el('button', { type: 'button', class: 'lreset', onclick: () => { state.path = []; renderSolve(); }, text: 'Start over' }));
+  $('bp-line').replaceChildren(...cols);
+  const lineBox = $('bp-line');
+  lineBox.scrollLeft = lineBox.scrollWidth;
 
   const node = nodes.get(state.path.join('/'));
   const check = meta.check;
@@ -424,7 +500,7 @@ function renderSolve() {
   if (!node) {
     $('bp-title').textContent = 'A line this rare is not on this page';
     $('bp-sub').textContent = 'It comes up in fewer than 1 hand in 500. The command-line tool has every spot.';
-    $('bp-acts').replaceChildren();
+    $('bp-mix').replaceChildren();
     $('bp-rows').replaceChildren();
     $('bp-keys').replaceChildren();
     return;
@@ -434,17 +510,14 @@ function renderSolve() {
 
   const wsum = node.w.reduce((a, b) => a + b, 0) || 1;
   const overall = node.a.map((_, a) => node.w.reduce((acc, w, b) => acc + w * node.f[b][a], 0) / wsum);
-  $('bp-acts').replaceChildren(...node.a.map((label, a) => {
+  const mixBar = $('bp-mix');
+  mixBar.setAttribute('aria-label', node.a.map((l, a) => `${actionInfo(l)[0]} ${Math.round(100 * overall[a])}%`).join(', '));
+  mixBar.replaceChildren(...node.a.map((label, a) => {
     const [name, kind] = actionInfo(label);
-    const next = [...state.path, label];
-    const ends = node.t[a] === 1, known = nodes.has(next.join('/'));
-    const hint = ends ? 'Ends the hand' : known ? 'See what happens next' : 'Too rare to chart';
-    const b = el('button', { type: 'button', class: 'act k-' + kind, onclick: () => { state.path = next; renderSolve(); } },
-      el('b', { text: Math.round(100 * overall[a]) + '%' }), el('em', { text: name }), el('small', { text: hint }));
-    if (ends || !known) b.disabled = true;
-    return b;
-  }));
-
+    const seg = el('span', { class: 'k-' + kind, text: overall[a] >= 0.09 ? `${name} ${Math.round(100 * overall[a])}%` : '' });
+    seg.style.width = 100 * overall[a] + '%';
+    return seg;
+  }).filter((_, a) => overall[a] >= 0.003));
   const labels = meta.buckets[node.s];
   const rows = [el('div', { class: 'row head' }, el('span', { class: 'lab', text: 'Hand group' }), el('span', { text: 'What it does' }), el('span', { class: 'seen', text: 'Seen' }))];
   for (let b = node.w.length - 1; b >= 0; b--) {
@@ -822,7 +895,7 @@ async function initAsk() {
 /* ---------- views ---------- */
 function showView() {
   const views = ['hit-stand', 'bomb-pot', 'ask', 'library'];
-  const view = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'hit-stand';
+  const view = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'bomb-pot';
   for (const v of views) {
     $('view-' + v).hidden = v !== view;
     if (v === view) $('tab-' + v).setAttribute('aria-current', 'page'); else $('tab-' + v).removeAttribute('aria-current');
