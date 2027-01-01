@@ -87,6 +87,12 @@ def bomb_runs():
             for side, pay in (("none", 0), ("nit", 1), ("nit", 3), ("nit", 10), ("squid", 3)):
                 cmd = base + ["--game", game, "--flop", flop] + ([] if side == "none" else ["--" + side, pay])
                 out.append(("%s-%s-%s%g-fresh" % (game, flop, side, pay), cmd))
+        # Progressive squid: each squid in a stack is worth one more than the last.
+        for flop, _ in BOMB_FLOPS:
+            out.append(("%s-%s-squidrising3-fresh" % (game, flop), base + ["--game", game, "--flop", flop, "--squid", 3, "--squid-scoring", "rising"]))
+        # Squid game with someone already holding squids, on one flop.
+        for name, won in (("first-has-1", "1,0,0"), ("button-has-1", "0,0,1"), ("button-has-3", "0,0,3")):
+            out.append(("%s-Th9h2c-squid3-%s" % (game, name), base + ["--game", game, "--flop", "Th9h2c", "--squid", 3, "--won", won]))
         # Who is already safe, on two flops, nit game at 3 antes.
         for flop in ("Th9h2c", "Ks8d3c"):
             for name, won in (("first-safe", "1,0,0"), ("button-safe", "0,0,1"), ("middle-safe", "0,1,0")):

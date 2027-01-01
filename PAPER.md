@@ -52,6 +52,7 @@ Both formulas were checked by playing 400,000 rounds out per state under the ass
 - **Hold'em before the flop.** 2 to 6 players, 100 big blinds, all 169 starting hands solved separately. Actions: fold, call or limp, open to 2.5, re-raise to 3 times, then 2.3 times, with the last raise all-in. 10 to 20 million deals per solve. **When the preflop betting closes, the hand is dealt to showdown with no more betting.**
 - **Hold'em from the flop.** A heads-up pot after a 2.5 open and a big-blind call at a six-handed table: 5.5 big blinds in the pot, 97.5 behind, bets of half pot or pot, one pot-sized raise per street. The big blind holds the top 55% of hands and the opener the top 40% in every run. 6 million deals per solve, hands in 24 groups on the flop and turn and 15 on the river.
 - **Bomb pots.** Three players, one ante each, 20 behind, the same bet sizes, 6 million deals per solve, five flops. In pineapple the discard and in dramaha the draw follow a fixed rule and are not solved with the betting.
+- **How good those rules are.** Each was measured by dealing random hands out to showdown for every choice (`sgs discard --study`, `sgs draw --study`; picking the best choice and measuring it use separate deals). The pineapple discard rule picks the best discard 95 to 97% of the time and gives up 0.01% of the pot or less on average on three flops, after a fix this measurement led to: the first version compared kept pairs with random two-card hands, and gave up 0.06 to 0.16%. The dramaha draw rule picks the best play 78 to 83% of the time and gives up 0.03 to 0.09% of the pot on two flops. Both are showdown measurements with no betting.
 - **What was varied.** The payout (0, 1, 2, 3, 5, 10), who has already won a pot, the table size, and the flop.
 - **Hardware.** Two x86-64 cores. A six-handed preflop solve with its check takes about a minute; a flop solve about 15 seconds.
 
@@ -157,30 +158,30 @@ By round state, averages over the same flops:
 
 ## 5. Results: bomb pots
 
-Three players, one ante each, 20 behind, payouts in antes, averages over five flops (T♥9♥2♣, K♠8♦3♣, 9♠8♦6♣, Q♥7♥7♣, J♥8♥4♥). 124 solves; the quick check after each found at most 0.055 antes of possible gain (median 0.016).
+Three players, one ante each, 20 behind, payouts in antes, averages over five flops (T♥9♥2♣, K♠8♦3♣, 9♠8♦6♣, Q♥7♥7♣, J♥8♥4♥). 156 solves; the quick check after each found at most 0.067 antes of possible gain (median 0.016). The pineapple rows were solved again on 2026-12-31 after the discard rule was improved (section 3); they moved by one or two points.
 
 ### 5.1 Fresh round
 
 How often the button bets when checked to, and how much of that is a pot-sized bet (share of hands):
 
-| Game | no side game | nit 1 | nit 3 | nit 10 | squid 3 |
-|---|---|---|---|---|---|
-| PLO4 | 37% (2% pot) | 44% (5%) | 50% (14%) | 55% (38%) | 52% (21%) |
-| PLO + blackjack | 37% (1%) | 44% (5%) | 52% (15%) | 68% (46%) | 52% (22%) |
-| Pineapple | 35% (4%) | 43% (7%) | 50% (12%) | 57% (29%) | 52% (17%) |
-| Dramaha | 46% (10%) | 49% (27%) | 54% (50%) | 55% (55%) | 56% (55%) |
+| Game | no side game | nit 1 | nit 3 | nit 10 | squid 3 | progressive squid 3 |
+|---|---|---|---|---|---|---|
+| PLO4 | 37% (2% pot) | 44% (5%) | 50% (14%) | 55% (38%) | 52% (21%) | 54% (30%) |
+| PLO + blackjack | 37% (1%) | 44% (5%) | 52% (15%) | 68% (46%) | 52% (22%) | 59% (33%) |
+| Pineapple | 36% (4%) | 42% (7%) | 50% (14%) | 57% (31%) | 52% (17%) | 55% (25%) |
+| Dramaha | 46% (10%) | 49% (27%) | 54% (50%) | 55% (55%) | 56% (55%) | 56% (56%) |
 
 How often the next player folds to a pot-sized bet from the first player:
 
-| Game | no side game | nit 1 | nit 3 | nit 10 | squid 3 |
-|---|---|---|---|---|---|
-| PLO4 | 73% | 65% | 56% | 40% | 52% |
-| PLO + blackjack | 73% | 67% | 60% | 43% | 54% |
-| Pineapple | 72% | 65% | 57% | 41% | 51% |
-| Dramaha | 72% | 66% | 60% | 43% | 55% |
+| Game | no side game | nit 1 | nit 3 | nit 10 | squid 3 | progressive squid 3 |
+|---|---|---|---|---|---|---|
+| PLO4 | 73% | 65% | 56% | 40% | 52% | 47% |
+| PLO + blackjack | 73% | 67% | 60% | 43% | 54% | 50% |
+| Pineapple | 72% | 66% | 57% | 41% | 52% | 46% |
+| Dramaha | 72% | 66% | 60% | 43% | 55% | 51% |
 
 - **The response is nearly the same in all four games.** Folding to a pot-sized bet falls from 72 to 73% with no side game to 56 to 60% at a payout of 3 and 40 to 43% at 10, whatever the cards are doing. The side game acts on the price of the pot, and the price is the same in every game.
-- **Bets get bigger here too.** Pot-sized bets from the button go from almost none to between 12% and 50% of hands at a payout of 3. Dramaha moves first and furthest.
+- **Bets get bigger here too.** Pot-sized bets from the button go from almost none to between 14% and 50% of hands at a payout of 3. Dramaha moves first and furthest.
 - **A squid game at 3 sits between a nit game at 3 and one at 10** on every measure, as it did before the flop.
 
 ### 5.2 What position is worth
@@ -190,11 +191,11 @@ The button's result per hand in antes, chips plus the change in its side-game pr
 | Game | no side game | nit 1 | nit 3 | nit 10 |
 |---|---|---|---|---|
 | PLO4 | +0.12 | +0.18 | +0.26 | +0.36 |
-| Pineapple | +0.12 | +0.17 | +0.25 | +0.35 |
+| Pineapple | +0.12 | +0.17 | +0.25 | +0.34 |
 | Dramaha | +0.11 | +0.15 | +0.19 | +0.13 |
 | PLO + blackjack | +0.09 | +0.10 | +0.07 | −0.02 |
 
-- **In the single-pot games the side game triples the value of the button** (+0.12 to about +0.36 at a payout of 10), and the first player loses the same amount more.
+- **In the single-pot games the side game triples the value of the button** (+0.12 to about +0.35 at a payout of 10), and the first player loses the same amount more.
 - **In the split-pot games it does not.** A pot only counts when it is won outright, and in dramaha and the blackjack game half the pot is decided by cards the betting cannot move. In the blackjack game the button, which acts last in the betting but first when hitting or standing, ends up slightly behind at a payout of 10.
 
 ### 5.3 When one player is already safe
@@ -205,15 +206,42 @@ Nit game at 3 antes, averages of two flops:
 |---|---|---|---|---|
 | PLO4 | first to act | 0% | 61% | +0.12 / −0.25 / +0.13 |
 | PLO4 | button | 27% | 11% | −0.35 / +0.02 / +0.33 |
-| Pineapple | first to act | 0% | 63% | +0.10 / −0.29 / +0.19 |
-| Pineapple | button | 24% | 11% | −0.33 / +0.03 / +0.30 |
+| Pineapple | first to act | 0% | 63% | +0.10 / −0.27 / +0.17 |
+| Pineapple | button | 25% | 11% | −0.35 / +0.03 / +0.32 |
 | PLO + blackjack | first to act | 0% | 67% | +0.20 / −0.01 / −0.18 |
 | PLO + blackjack | button | 47% | 21% | −0.24 / −0.06 / +0.29 |
 | Dramaha | first to act | 0% | 52% | +0.19 / −0.07 / −0.12 |
 | Dramaha | button | 32% | 47% | −0.21 / −0.13 / +0.34 |
 
-- **A safe player stops betting.** Safe and first to act, the lead rate is 0% in all four games. A safe button in PLO4 or pineapple bets 11% when checked to, against 35 to 37% in a normal game.
+- **A safe player stops betting.** Safe and first to act, the lead rate is 0% in all four games. A safe button in PLO4 or pineapple bets 11% when checked to, against 36 to 37% in a normal game.
 - **Being safe is worth chips.** For a safe player the result is chips alone, and it is positive from the worst seat at the table: +0.10 to +0.20 antes per hand from first position, where the same seat loses about 0.10 in a normal game. The two players still at risk are paying too much to each other to win the pot, and the safe player collects when it holds a real hand.
+
+### 5.4 Progressive squid, and holding squids
+
+In a progressive squid game each squid in a stack is worth one more than the last, so stacks of 1, 2, 3, 4 are worth 1, 3, 6, 10 payouts (`--squid-scoring rising`). Under the random-winner model of section 2 the first scoop of a fresh three-handed round is worth, on top of the chips:
+
+| | nit 3 | squid 3 | progressive squid 3 | nit 10 |
+|---|---|---|---|---|
+| Worth of the first scoop to its winner (antes) | 3.0 | 4.5 | 6.75 | 10.0 |
+| Folds to a pot-sized bet, average of the four games | 58% | 53% | 48% | 42% |
+
+- **Strategy follows the price.** The progressive column in the 5.1 tables sits between the flat squid game and the nit game at 10 in the same order as the worth of a scoop, in every game (dramaha's button is already betting pot with every hand it bets, so it has nowhere left to move).
+- **Nobody is safe in a squid game.** A nit-game player who has won a pot gains nothing more from the side game. A squid-game player gains one more payout for every further pot, from the same loser. Squid game at 3 antes on T♥9♥2♣, one solve per row:
+
+| Game | State | First to act bets | Button bets when checked to | Next seat folds to a pot bet |
+|---|---|---|---|---|
+| PLO4 | nobody has one | 18% | 45% | 52% |
+| PLO4 | first to act has 1 | 1% | 49% | 49% |
+| PLO4 | button has 1 | 19% | 39% | 45% |
+| PLO4 | button has 3 | 27% | 36% | 30% |
+| Pineapple | nobody has one | 23% | 51% | 52% |
+| Pineapple | first to act has 1 | 5% | 50% | 49% |
+| Pineapple | button has 1 | 17% | 41% | 44% |
+| Pineapple | button has 3 | 27% | 36% | 38% |
+
+- **A button holding a squid keeps betting**: 39 to 41% when checked to, against 11% for a safe button in the nit game (5.3). Its bets still carry 3 antes of side-game value, where the nit-game button's carry none.
+- **The more squids one player holds, the less the others fold.** With three squids on the button, each of the other two is facing a bill of 9 antes and rising, and folding to a pot-sized bet drops to 30 to 38%. Out of position, a holder still stops leading (1 to 5%), as in the nit game.
+- These are single solves on one flop, so read the direction and not the last digit. The other two games are in `results/RESULTS.md`.
 
 ## 6. Limits
 
@@ -235,7 +263,7 @@ Nit game at 3 antes, averages of two flops:
 
 ```
 make
-python3 tools/sweep.py all        # about two and a half hours on two cores; skips what is already done
+python3 tools/sweep.py all        # about three hours on two cores; skips what is already done
 python3 tools/summarize.py        # rewrites results/RESULTS.md from the CSV files
 ```
 

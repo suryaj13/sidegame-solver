@@ -66,7 +66,9 @@ std::string sideDescribe(const SideGame& g, int n) {
     for (int i = 0; i < nt; i++) { won += (i == n ? " | " : i ? "," : "") + std::to_string(g.won[i]); any = any || g.won[i]; }
     if (nt > n) won += " (players in the hand | others at the table)";
     if (g.kind == SIDE_NIT) snprintf(b, sizeof b, "nit game (last chip pays %.4g antes to each player; pots won so far by seat: %s)", g.val, any ? won.c_str() : "none");
-    else snprintf(b, sizeof b, "squid game (the player with none pays %.4g antes per squid; squids by seat: %s)", g.val, any ? won.c_str() : "none");
+    else snprintf(b, sizeof b, "squid game (the player with none pays %.4g antes per squid%s; squids by seat: %s)", g.val,
+                  g.scoring == SQUID_RISING ? ", each squid in a stack worth one more than the last" : g.scoring == SQUID_DOUBLING ? ", each squid in a stack worth double the last" : "",
+                  any ? won.c_str() : "none");
     return b;
 }
 
@@ -83,6 +85,11 @@ bool sideFromArgs(const Args& a, int players, SideGame& g, std::string* err) {
     g.val = std::round(v * 4) / 4;  // kept in quarter antes
     if (!(g.val > 0) || g.val > 1000) { *err = "the side-game payout must be between 0.25 and 1000 antes, e.g. --nit 3"; return false; }
     if (players > SIDE_MAX_PLAYERS) { *err = "side games cover up to 6 players"; return false; }
+    const std::string sc = a.str("squid-scoring", "flat");
+    if (sc == "rising" || sc == "progressive") g.scoring = SQUID_RISING;
+    else if (sc == "doubling" || sc == "double") g.scoring = SQUID_DOUBLING;
+    else if (sc != "flat") { *err = "--squid-scoring is flat (every squid worth one), rising (each worth one more than the last) or doubling"; return false; }
+    if (g.kind != SIDE_SQUID) g.scoring = SQUID_FLAT;
     const int table = (int)a.integer("table", players);
     if (table < players || table > SIDE_MAX_PLAYERS) { *err = "--table is the number of players in the side game: at least the players in the hand, at most 6"; return false; }
     g.table = table > players ? table : 0;
@@ -226,7 +233,7 @@ static void writeSolveCsv(const Args& a, const Engine& e, const Strategy& st, ui
         noise = 2 * cr.worstSE;
     }
     fprintf(f, "%s,%s,%s,%d,%g,%g,%s,%s,%g,%d,%s,%llu,%.4f,%.4f,%.4f,", a.str("tag", "").c_str(), gameName(sp.game), cardsStr(sp.flop, 3).c_str(), n, sp.tree.ante,
-            sp.tree.stack, ranges.c_str(), sp.side.on() ? (sp.side.kind == SIDE_NIT ? "nit" : "squid") : "none", sp.side.on() ? sp.side.val : 0.0, nt, won.c_str(),
+            sp.tree.stack, ranges.c_str(), sp.side.on() ? (sp.side.kind == SIDE_NIT ? "nit" : sp.side.scoring == SQUID_RISING ? "squid-rising" : sp.side.scoring == SQUID_DOUBLING ? "squid-doubling" : "squid") : "none", sp.side.on() ? sp.side.val : 0.0, nt, won.c_str(),
             (unsigned long long)iters, root[0], root[2], root[3]);
     if (haveLast) fprintf(f, "%.4f,%.4f,%.4f,", last[0], last[2], last[3]); else fprintf(f, ",,,");
     if (haveVs) fprintf(f, "%.4f,%.4f,%.4f,", vs[1], vs[0], vs[2] + vs[3]); else fprintf(f, ",,,");

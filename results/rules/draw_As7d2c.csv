@@ -1,0 +1,301 @@
+hand,rule,best_dealt_out,pot_given_up,noise
+5s6h7hQdQh,keep 5s7hQdQh,keep 7hQdQh,0.03524,0.00829
+2d6h6sQcAc,keep 6h6sAc,keep QcAc,0.02132,0.00859
+3d3sQcQhAc,keep 3d3sQcQh,stand pat,0.01425,0.00741
+4c5s8hKdKs,keep 5sKdKs,keep 4c5sKdKs,0.01282,0.00839
+3h5d6cAcAd,keep AcAd,keep 5d6cAcAd,0.01039,0.00758
+5c6h6s8dAc,keep 6h6sAc,keep Ac,0.01031,0.00862
+7hJsQcKcAc,keep KcAc,keep 7hKcAc,0.00989,0.00869
+7c9cQcAdAh,keep QcAdAh,keep AdAh,0.00957,0.00781
+3c6c6hTcAd,keep 6c6hAd,keep Ad,0.00939,0.00877
+3s5s6c9sQs,keep Qs,keep 3s5s9sQs,0.00850,0.00758
+3d3s5h8cKd,keep 3d3s,keep 3d3s5h,0.00732,0.00768
+9h9sTdTsAh,keep 9h9sTdTs,stand pat,0.00692,0.00775
+4cThQsAdAh,keep QsAdAh,keep AdAh,0.00607,0.00771
+2s7h9cKdKs,keep KdKs,keep 2sKdKs,0.00571,0.00842
+5h5s9hTsAc,keep 5h5sAc,keep Ac,0.00557,0.00865
+4h7cQcKdAh,keep 7cAh,keep 7cKdAh,0.00538,0.00842
+2s6c8sTcTd,keep 2sTcTd,keep TcTd,0.00485,0.00839
+3h6d6s8hAc,keep 6d6sAc,keep Ac,0.00293,0.00874
+4s6s7hThKc,keep 7h,keep Kc,0.00264,0.00777
+5s7hJcAcAd,keep JcAcAd,keep AcAd,0.00206,0.00749
+3h4c9sJcQh,draw five,keep Jc,0.00150,0.00766
+2d4s5c6sJd,draw five,keep Jd,0.00146,0.00760
+9dQdKdAdAh,keep KdAdAh,keep AdAh,0.00143,0.00783
+5d7h9cTdKd,keep 7h,keep 7hKd,0.00142,0.00787
+2d5c7cThKd,keep 7c,keep 7cKd,0.00132,0.00773
+2s3c4d4s7h,keep 4d4s,keep 3c4d4s,0.00129,0.00768
+2d4s5s8d9c,draw five,keep 4s5s,0.00049,0.00758
+2s3h6s8dJd,draw five,keep 2s,0.00019,0.00757
+4c5h6c8hJc,draw five,keep Jc,0.00014,0.00753
+3d4s5c5sTc,keep 4s5c5s,-,0.00000,0.00769
+5d8s9cThKh,keep Kh,-,0.00000,0.00780
+5d8c9cTdAh,keep Ah,-,0.00000,0.00872
+4d5d9dQdKc,keep Kc,-,0.00000,0.00786
+3s6sThJdJs,keep JdJs,-,0.00000,0.00825
+5s7c9sQcAh,keep 7cAh,-,0.00000,0.00831
+5h9c9dJhAc,keep 9c9dAc,-,0.00000,0.00893
+3c3s6dJsAd,keep Ad,-,0.00000,0.00874
+2h3s8c8dTh,keep 8c8d,-,0.00000,0.00809
+3d8c8dJcAh,keep 8c8dAh,-,0.00000,0.00871
+3c8cTsKhAd,keep KhAd,-,0.00000,0.00881
+2d3s4s8d9d,draw five,-,0.00000,0.00738
+2d4s8hKcAc,keep KcAc,-,0.00000,0.00854
+3d4cTdThJd,keep TdTh,-,0.00000,0.00826
+6h8s9dTdTs,keep TdTs,-,0.00000,0.00816
+4h5d8h9sQc,keep Qc,-,0.00000,0.00773
+5s6d9sJcKs,keep Ks,-,0.00000,0.00782
+5s6d8hJhKc,keep Kc,-,0.00000,0.00788
+3c4c6dJcJh,keep JcJh,-,0.00000,0.00822
+6s8s9cJdJh,keep JdJh,-,0.00000,0.00829
+5d6d7sTdAc,keep 7sAc,-,0.00000,0.00824
+2d3h4d9dKh,keep Kh,-,0.00000,0.00777
+4c4sTcKhAh,keep KhAh,-,0.00000,0.00877
+4h8d8sQcKs,keep 8d8s,-,0.00000,0.00812
+2h5c7c9hAh,keep 7cAh,-,0.00000,0.00820
+7hThTsJsQd,keep 7hThTs,-,0.00000,0.00853
+2h8s9cTcJh,draw five,-,0.00000,0.00749
+3c3s6c9dQs,keep 3c3s,-,0.00000,0.00766
+2d5s9sKhAh,keep KhAh,-,0.00000,0.00863
+3d4d7hTcAd,keep 7hAd,-,0.00000,0.00818
+6c6h8hQcKc,keep 6c6h,-,0.00000,0.00780
+4s5d8d8s9s,keep 8d8s,-,0.00000,0.00800
+2d5h6c7cJd,keep 7c,-,0.00000,0.00762
+2h3hThJhAh,stand pat,-,0.00000,0.00625
+5c8hTcJsQh,keep Js,-,0.00000,0.00756
+5h7c9dTdAh,keep 7cAh,-,0.00000,0.00828
+5h9cQsKhAh,keep KhAh,-,0.00000,0.00863
+3c4s7hThAd,keep 7hAd,-,0.00000,0.00820
+4d4sTdQdKs,keep 4d4s,-,0.00000,0.00786
+2s4c4s9hAd,keep Ad,-,0.00000,0.00858
+2s5s6cJhAc,keep Ac,-,0.00000,0.00863
+8d9c9hJhKh,keep 9c9h,-,0.00000,0.00808
+3c5c8sThTs,keep ThTs,-,0.00000,0.00810
+5c5hTcAdAh,keep 5c5hAdAh,-,0.00000,0.00668
+3h7c9sJhKh,keep 7c,-,0.00000,0.00784
+5s6d9dJcAd,keep Ad,-,0.00000,0.00869
+2h4s7cQdAd,keep 7cAd,-,0.00000,0.00820
+3s4s8s9d9h,keep 9d9h,-,0.00000,0.00812
+4h5d7c9dAh,keep 7cAh,-,0.00000,0.00813
+4h6h7cKdKs,keep 7cKdKs,-,0.00000,0.00871
+2s5h7s8sTs,keep 2s7s8sTs,-,0.00000,0.00766
+4cThQdQsKh,keep QdQs,-,0.00000,0.00826
+4s5s6hThKh,keep Kh,-,0.00000,0.00773
+4d6s8dJsKc,keep Kc,-,0.00000,0.00785
+2d7c7hJhJs,keep 7c7hJhJs,-,0.00000,0.00877
+3h4sJcJdAd,keep JcJdAd,-,0.00000,0.00884
+4c9sQhKdKh,keep KdKh,-,0.00000,0.00831
+3c4d9d9sAc,keep 9d9sAc,-,0.00000,0.00874
+3h5h8cJsKh,keep Kh,-,0.00000,0.00777
+5d8dQhKdAd,keep KdAd,-,0.00000,0.00867
+5c8dJcJhKs,keep JcJh,-,0.00000,0.00826
+2d4c8sKsAh,keep KsAh,-,0.00000,0.00860
+2h3c3hTsJh,keep 3c3h,-,0.00000,0.00764
+4c8dTcTdQh,keep TcTd,-,0.00000,0.00819
+8d9sJhJsQs,keep JhJs,-,0.00000,0.00813
+3d7s9hQsKh,keep 7s,-,0.00000,0.00792
+3h5c8c8sAc,keep 8c8sAc,-,0.00000,0.00874
+8d9c9hTsJh,keep 9c9h,-,0.00000,0.00798
+2s6s7cTdQs,keep 7c,-,0.00000,0.00765
+2s3s6c8hTs,draw five,-,0.00000,0.00749
+3c5s6h6sTh,keep 6h6s,-,0.00000,0.00768
+2h3c4c9hQc,keep Qc,-,0.00000,0.00760
+5d7s8sJcJh,keep 7sJcJh,-,0.00000,0.00866
+5d6h9cQhKc,keep Kc,-,0.00000,0.00777
+4d6c6s7cQs,keep 6c6s7c,-,0.00000,0.00808
+4h9cThJhAc,keep Ac,-,0.00000,0.00863
+3d4h4s9dJs,keep 4h4s,-,0.00000,0.00766
+5c5d5hKhAh,keep 5c5d5hAh,-,0.00000,0.00704
+5h5sTdQhKh,keep 5h5s,-,0.00000,0.00796
+6d6h7c8hKs,keep 6d6h7c,-,0.00000,0.00812
+6dTcTdJsQc,keep TcTd,-,0.00000,0.00827
+3d3h9d9hQd,keep 3d3h9d9h,-,0.00000,0.00754
+8h9hTsQhKh,keep Kh,-,0.00000,0.00775
+5d9hJhJsAc,keep JhJsAc,-,0.00000,0.00893
+4d4h8hTsAc,keep Ac,-,0.00000,0.00873
+3d8hTcTdJd,keep TcTd,-,0.00000,0.00818
+2h6d8hJsKd,keep Kd,-,0.00000,0.00775
+2s5h7cQcQh,keep 7cQcQh,-,0.00000,0.00876
+4c5d5h5sKh,keep 4c5d5h5s,-,0.00000,0.00675
+4c6cTcThJc,keep TcTh,-,0.00000,0.00813
+5h7c7s8s9h,keep 7c7s,-,0.00000,0.00876
+6h8dJcKsAc,keep KsAc,-,0.00000,0.00862
+7s8dTsKsAc,keep 7sKsAc,-,0.00000,0.00812
+3d6d7h9cTs,keep 7h,-,0.00000,0.00777
+3s5h6dJdQs,keep Qs,-,0.00000,0.00762
+3d5s8dKsAd,keep KsAd,-,0.00000,0.00859
+2s6s7s9hJc,keep 7s,-,0.00000,0.00770
+6c6h7cTcKh,keep 6c6h7c,-,0.00000,0.00834
+2d5h6s7cQc,keep 7c,-,0.00000,0.00774
+3c3hJdAcAd,keep 3c3hAcAd,-,0.00000,0.00674
+3c3sQsKsAd,keep KsAd,-,0.00000,0.00874
+3c3d7hTcTs,keep 3c3dTcTs,-,0.00000,0.00764
+5s8cTdJcJs,keep JcJs,-,0.00000,0.00811
+5c8s9hQhKh,keep Kh,-,0.00000,0.00773
+3s5s6c9h9s,keep 9h9s,-,0.00000,0.00802
+6c7s8d9hQd,keep 7s,-,0.00000,0.00770
+6c7c9cJsAc,keep 6c7c9cAc,-,0.00000,0.00826
+5h5s9hJcKh,keep 5h5s,-,0.00000,0.00786
+4d6c7hQcKc,keep 7h,-,0.00000,0.00782
+9d9sJhQcQh,keep 9d9sQcQh,-,0.00000,0.00733
+3d4c9sTdKs,keep Ks,-,0.00000,0.00782
+2h5c5d6dQd,keep 5c5d,-,0.00000,0.00789
+3c3s5h6hJd,keep 3c3s5h,-,0.00000,0.00782
+6h7sTcJcQd,keep 7s,-,0.00000,0.00777
+5s9sTcJsQc,keep 9sTcJsQc,-,0.00000,0.00743
+3s4h5h8dAh,keep Ah,-,0.00000,0.00884
+3d7h8c9cTd,keep 7h8c9cTd,-,0.00000,0.00762
+2s8cTsKsAd,keep KsAd,-,0.00000,0.00867
+4c4s5s6dQd,keep 4c4s5s,-,0.00000,0.00790
+7s8c8dKsAc,keep 7s8c8dAc,-,0.00000,0.00870
+3s4sTsQhKc,keep Kc,-,0.00000,0.00789
+3c6hJsQdAh,keep Ah,-,0.00000,0.00870
+4d9sThJhKc,keep Kc,-,0.00000,0.00770
+9d9sTsJdAh,keep 9d9sAh,-,0.00000,0.00880
+2h4d6c6hKc,keep 6c6h,-,0.00000,0.00785
+5h6s7c9sQc,keep 7c,-,0.00000,0.00780
+3c6hTcJcQh,draw five,-,0.00000,0.00750
+3d3s7s8d8h,keep 3d3s8d8h,-,0.00000,0.00755
+4c4d4s6s8d,keep 4c4d4s,-,0.00000,0.00629
+5c6h6s7cKc,keep 6h6s7c,-,0.00000,0.00813
+4s6d8dTsAd,keep Ad,-,0.00000,0.00865
+4c8c8hTcKs,keep 8c8h,-,0.00000,0.00797
+ThJcQhKcKd,keep KcKd,-,0.00000,0.00821
+3d5cTdKcKd,keep KcKd,-,0.00000,0.00825
+2d7hTsQhKs,keep 7h,-,0.00000,0.00779
+2s4h5d6c9h,draw five,-,0.00000,0.00761
+4h7c8cTsJc,keep 7c,-,0.00000,0.00769
+2s8d8hJsKh,keep 8d8h,-,0.00000,0.00796
+3s6d9sTsAh,keep Ah,-,0.00000,0.00864
+4s6h7sQhKd,keep 7s,-,0.00000,0.00778
+3h6hJsKhAd,keep KhAd,-,0.00000,0.00873
+2d8cJcQcAc,keep 8cJcQcAc,-,0.00000,0.00846
+4s5s7cTdJh,keep 7c,-,0.00000,0.00787
+2s3c4s7hTc,keep 7h,-,0.00000,0.00765
+3s4h7c7hTc,keep 7c7h,-,0.00000,0.00882
+2d4d9sJhQc,keep Qc,-,0.00000,0.00751
+5s7sTdQhAd,keep 7sAd,-,0.00000,0.00808
+2h2s7c8d8s,keep 2h2s8d8s,-,0.00000,0.00893
+3h4s5s6dTd,keep 3h4s5s6d,-,0.00000,0.00745
+5h6c7cThAd,keep 7cAd,-,0.00000,0.00825
+2h3s4c8d9h,draw five,-,0.00000,0.00758
+4h5h6h8dKd,keep Kd,-,0.00000,0.00776
+6c6s8c9dJc,keep 6c6s,-,0.00000,0.00791
+3c5h7s8sKs,keep 7sKs,-,0.00000,0.00799
+4c6d8d8hQh,keep 8d8h,-,0.00000,0.00795
+6sJdJhKdAd,keep JdJhAd,-,0.00000,0.00878
+4c4h6dJcJh,keep 4c4hJcJh,-,0.00000,0.00745
+5c6dTdJdQs,keep Qs,-,0.00000,0.00765
+4s6c9sJcAh,keep Ah,-,0.00000,0.00875
+4h7s9c9d9s,keep 7s9c9d9s,-,0.00000,0.00650
+5hThJsKcKh,keep KcKh,-,0.00000,0.00812
+2s5s9cThKd,keep Kd,-,0.00000,0.00783
+4h7sThQdAc,keep 7sAc,-,0.00000,0.00827
+3c5d5s8sTc,keep 5d5s,-,0.00000,0.00790
+3c5d6d8sAc,keep Ac,-,0.00000,0.00874
+7s8sTcTsJs,keep 7sTcTs,-,0.00000,0.00867
+4s5s8h9hAh,keep Ah,-,0.00000,0.00871
+3h5c9hTdJd,draw five,-,0.00000,0.00758
+2s4s9dTdKh,keep Kh,-,0.00000,0.00767
+5d5hTcThKd,keep 5d5hTcTh,-,0.00000,0.00736
+2d8s9dJcAh,keep Ah,-,0.00000,0.00863
+4d7c7h8d9c,keep 7c7h,-,0.00000,0.00886
+5d8c9dJdJh,keep JdJh,-,0.00000,0.00811
+3c7s8hJhAc,keep 7sAc,-,0.00000,0.00822
+3s5cTcJdKd,keep Kd,-,0.00000,0.00776
+5d6c7s8c9d,stand pat,-,0.00000,0.00604
+3c3h6cQhAc,keep Ac,-,0.00000,0.00870
+3s4c7s8d9d,keep 7s,-,0.00000,0.00786
+4d7hJsQsAh,keep 7hAh,-,0.00000,0.00832
+8cJcQcKsAd,keep KsAd,-,0.00000,0.00861
+3s6h9hJhQs,keep Qs,-,0.00000,0.00768
+2d3d5c6sKh,keep Kh,-,0.00000,0.00772
+8c9cJhQdQs,keep QdQs,-,0.00000,0.00832
+5c9cJcQsKc,keep Kc,-,0.00000,0.00768
+3d5h7h8cQd,keep 7h,-,0.00000,0.00785
+6d7hQdKhAc,keep 7hAc,-,0.00000,0.00824
+4c7sJcAdAh,keep AdAh,-,0.00000,0.00764
+4h5c9hTdKd,keep Kd,-,0.00000,0.00773
+4c5c5d5h7s,keep 4c5c5d5h,-,0.00000,0.00684
+6s7c8cThAh,keep 7cAh,-,0.00000,0.00825
+3h8sJsKsAd,keep KsAd,-,0.00000,0.00873
+3s8hTdQdKc,keep Kc,-,0.00000,0.00784
+3h4dQsKsAd,keep KsAd,-,0.00000,0.00860
+4s8sJdJsAh,keep JdJsAh,-,0.00000,0.00886
+9cTcJdJhQd,keep JdJh,-,0.00000,0.00819
+4c4h8cTdAh,keep Ah,-,0.00000,0.00867
+7h8d8h8sKd,keep 7h8d8h8s,-,0.00000,0.00623
+4h6cTdJhKh,keep Kh,-,0.00000,0.00776
+3d5h9sTsKs,keep Ks,-,0.00000,0.00787
+4h5dQdKdAc,keep KdAc,-,0.00000,0.00869
+3c4h6s8sJh,draw five,-,0.00000,0.00756
+4d4s6c7sAh,keep 7sAh,-,0.00000,0.00808
+6c6dQcKdAd,keep KdAd,-,0.00000,0.00865
+4cThJhKsAd,keep KsAd,-,0.00000,0.00868
+4d7h8cQdQh,keep 7hQdQh,-,0.00000,0.00863
+2h8s9sJcAc,keep Ac,-,0.00000,0.00860
+2d5d8s9hTd,draw five,-,0.00000,0.00760
+3c5s7cKcAh,keep 7cKcAh,-,0.00000,0.00823
+4h5c6sJhAh,keep Ah,-,0.00000,0.00873
+2s6s9hTsAc,keep Ac,-,0.00000,0.00862
+2d5s8h9dKs,keep Ks,-,0.00000,0.00782
+6h6s7h8hJd,keep 6h6s7h,-,0.00000,0.00821
+3hTcThJdQh,keep TcTh,-,0.00000,0.00826
+3h5c7c8dQs,keep 7c,-,0.00000,0.00782
+3s4s8s9c9h,keep 9c9h,-,0.00000,0.00808
+2s4s6d7sTc,keep 7s,-,0.00000,0.00771
+6c8dTsKsAh,keep KsAh,-,0.00000,0.00873
+3h9cJcJdQd,keep JcJd,-,0.00000,0.00820
+3s4c5hQdKc,keep Kc,-,0.00000,0.00789
+3s8sKcKdAh,keep KcKdAh,-,0.00000,0.00869
+2d8c9dQdKd,keep Kd,-,0.00000,0.00772
+8sThQcQsKd,keep QcQs,-,0.00000,0.00827
+2s9dTsJsAc,keep Ac,-,0.00000,0.00861
+3d6s7cThQs,keep 7c,-,0.00000,0.00779
+2d6d8sJcKc,keep Kc,-,0.00000,0.00766
+4c4h9dTdQc,keep 4c4h,-,0.00000,0.00777
+5h6d6s9sJc,keep 6d6s,-,0.00000,0.00789
+2s4c5h6c6h,keep 6c6h,-,0.00000,0.00766
+4c5s7sKcAd,keep 7sKcAd,-,0.00000,0.00821
+3h5s8s9dJh,draw five,-,0.00000,0.00752
+3h7cJhQdQs,keep 7cQdQs,-,0.00000,0.00870
+4h5c7s8cQh,keep 7s,-,0.00000,0.00779
+6d7c7s8hAc,keep 7c7sAc,-,0.00000,0.00834
+6c8c9hJcQs,keep Qs,-,0.00000,0.00757
+6cTdQcKdKs,keep KdKs,-,0.00000,0.00826
+2s7c9hJdKs,keep 7cKs,-,0.00000,0.00804
+2s6s7sThQs,keep 2s6s7sQs,-,0.00000,0.00772
+3h5s6cQsAd,keep Ad,-,0.00000,0.00869
+3s4s6cQdKc,keep Kc,-,0.00000,0.00795
+2d7s9cQhAc,keep 7sAc,-,0.00000,0.00815
+3s7sTcJdKh,keep 7s,-,0.00000,0.00798
+2s4h5dKsAd,keep KsAd,-,0.00000,0.00863
+5c5h9dQhQs,keep 5c5hQhQs,-,0.00000,0.00736
+7h8s9hJdJs,keep 7hJdJs,-,0.00000,0.00862
+4h6hJhQhAh,stand pat,-,0.00000,0.00590
+4s5sJhKdAd,keep KdAd,-,0.00000,0.00876
+3hThJcQcQh,keep QcQh,-,0.00000,0.00815
+2d5h6hKcAd,keep KcAd,-,0.00000,0.00868
+2s7s8sTdQh,keep 7s,-,0.00000,0.00792
+2d4d7c8c8d,keep 8c8d,keep 7c8c8d,-0.00033,0.00792
+3h4h5c8dQh,draw five,keep Qh,-0.00046,0.00752
+3c7hTsKcAc,keep KcAc,keep 7hKcAc,-0.00062,0.00864
+4c5d7cTsKs,keep 7cKs,keep Ks,-0.00076,0.00805
+9sTdQcKhAd,keep KhAd,keep Ad,-0.00154,0.00868
+4s6s9dThJh,draw five,keep Jh,-0.00317,0.00749
+2h4c7sTdKd,keep 7s,keep 7sKd,-0.00319,0.00787
+2d2s3c5h5s,keep 2d2s5h5s,stand pat,-0.00349,0.00896
+4s5s8cJdQd,keep Qd,keep JdQd,-0.00350,0.00764
+2d4sTsJcJs,keep JcJs,keep 2dJcJs,-0.00365,0.00831
+4d4s9cAcAd,keep 4d4sAcAd,stand pat,-0.00371,0.00655
+2s3d5c9hQh,draw five,keep Qh,-0.00506,0.00754
+2d4c5dJsQh,keep Js,keep Qh,-0.00508,0.00753
+3s7h7sQcKs,keep 7h7sKs,keep 7h7s,-0.00514,0.00902
+3d5h8d9dTs,draw five,keep Ts,-0.00525,0.00765
+2d5c5d6cTh,keep 5c5d,keep 2d5c5d,-0.00556,0.00784
+4h5s7hTdKh,keep 7h,keep Kh,-0.00575,0.00780
+6c9hQdKhAc,keep KhAc,keep QdAc,-0.00597,0.00873
+2h5d6dQcQd,keep QcQd,keep 2hQcQd,-0.00763,0.00811
+3c6h7sTdKc,keep 7s,keep Kc,-0.00785,0.00788
+5d9dThKdKh,keep KdKh,keep 5dKdKh,-0.00922,0.00812
+2h4s6c9dTh,draw five,keep 9d,-0.01051,0.00762

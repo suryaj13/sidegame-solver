@@ -1140,7 +1140,8 @@ bool Engine::save(const Strategy& st, const std::string& path, SolveFormat forma
     h.raiseSize = spec.tree.raiseSize;
     for (int i = 0; i < 3; i++) h.flop[i] = spec.flop[i];
     // The spare byte, 0 in every older file: bits 0-1 the pineapple discard rule, bits 2-3 the side game.
-    h.flop[3] = (uint8_t)((spec.game == PINEAPPLE ? spec.pineMode : 0) | ((spec.side.on() ? spec.side.kind : 0) << 2));
+    h.flop[3] = (uint8_t)((spec.game == PINEAPPLE ? spec.pineMode : 0) | ((spec.side.on() ? spec.side.kind : 0) << 2) |
+                          ((spec.side.on() && spec.side.kind == SIDE_SQUID ? spec.side.scoring : 0) << 4));  // bits 4-5: squid scoring
     h.iterations = st.iterations;
     h.entries = entries;
     h.rows = rows;
@@ -1201,13 +1202,14 @@ bool Engine::loadSpec(const std::string& path, SolveSpec& spec) {
     bool known = false;
     for (const char* m : SOLVE_MAGICS) known = known || memcmp(h.magic, m, 8) == 0;
     if (!ok || !known) return false;
-    if (h.game < 0 || h.game > (int)DRAMAHA || (h.flop[3] & 3) > PINE_PRE || (h.flop[3] >> 2) > SIDE_SQUID) return false;
+    if (h.game < 0 || h.game > (int)DRAMAHA || (h.flop[3] & 3) > PINE_PRE || ((h.flop[3] >> 2) & 3) > SIDE_SQUID || (h.flop[3] >> 4) > SQUID_DOUBLING) return false;
     spec.game = (Game)h.game;
     spec.pineMode = h.flop[3] & 3;
     spec.tree.players = h.players;
     spec.bjButtonFirst = (h.bjButtonFirst & 1) != 0;
     spec.side = SideGame();
-    spec.side.kind = h.flop[3] >> 2;
+    spec.side.kind = (h.flop[3] >> 2) & 3;
+    spec.side.scoring = h.flop[3] >> 4;
     if (spec.side.kind != SIDE_NONE) {
         for (int i = 0; i < SIDE_MAX_PLAYERS; i++) spec.side.won[i] = (h.bjButtonFirst >> (1 + 3 * i)) & 7;
         spec.side.val = ((h.bjButtonFirst >> 19) & 0x1FF) / 4.0;

@@ -61,7 +61,10 @@ the library changes (CI fails if it is out of step with the manifest).
 WebAssembly and writes `web/sgs/`, together with a copy of the library, the stored solves and the hit/stand
 policy. The viewer's "Ask the solver" tab then runs `sgs` in the page: hit or stand from your cards or your total,
 a betting spot, a starting hand, equity, or any command typed as in a terminal. Files a command writes (`--out`,
-`--json`, `--tsv`) come back as downloads. `.github/workflows/pages.yml` does this build and publishes `web/` to
+`--json`, `--tsv`) come back as downloads. The "Side games" tab needs no build: it has the rules of the nit
+game and the three squid scorings, a calculator for what the next pot is worth to each seat (`web/sidegames.js`,
+the same arithmetic as `src/side.h`; `python3 tools/check_sidegames_js.py` compares the two), and the headline
+numbers from the sweeps. `.github/workflows/pages.yml` does this build and publishes `web/` to
 GitHub Pages on every push to `main`.
 
 - It is the same code as the binary, called once per question. Checked on 2026-12-30: `equity --game plo4 --hands
@@ -113,13 +116,37 @@ cards you keep. `--discard` says when the third card goes:
 solved around that:
 
 - `flop`: keep the pair with the best chance of beating the other players by the river, averaged over every
-  turn and river, as if the others held random two-card hands.
-- `pre`: keep the pair that is the better hold'em starting hand against that many random hands (a table of 169
-  kinds of hand, 4,000 deals each, fixed seeds).
+  turn and river. The other players are not random two-card hands: each was dealt three cards and kept the best
+  two. So the rule is built in three passes. The first measures every pair against random hands; the next two
+  measure it against the hands people hold after the previous pass's discards.
+- `pre`: keep the pair that is the better hold'em starting hand against that many opponents who each kept the
+  best two of three (a table of 169 kinds of hand, 12,000 deals each, two passes, fixed seeds).
 
 `sgs discard` prints the rule's number for each of your three cards and deals all three choices out against
-opponents who discard by the rule. On the four test hands in the self-test the rule's card is within 1% of the pot
-of the best one dealt out. The discard is face down, so there is nothing to gain by throwing a card to mislead.
+opponents who discard by the rule. The discard is face down, so there is nothing to gain by throwing a card to
+mislead.
+
+**How good the rule is** (`sgs discard --study`, 1,500 random hands per line, three players, each hand dealt out
+twice with 20,000 deals: one set picks the best discard, the other measures it; run 2026-12-31; every hand is in
+`results/rules/`):
+
+| | Rule picks the best discard | Pot given up on average | Hands giving up more than 1% of the pot |
+|---|---|---|---|
+| T♥9♥2♣, measured against random hands (the rule before 2026-12-31) | 94.1% | 0.07% | 1.9% |
+| T♥9♥2♣, measured against kept hands (now) | 96.2% | 0.00% | 0.1% |
+| A♠7♦2♣, before | 88.6% | 0.16% | 5.3% |
+| A♠7♦2♣, now | 95.4% | 0.01% | 0.5% |
+| 8♠8♦3♥, before | 93.5% | 0.06% | 2.2% |
+| 8♠8♦3♥, now | 97.1% | 0.01% | 0.0% |
+| Before the flop, before | 90.7% | 0.09% | 4.3% |
+| Before the flop, now | 94.8% | 0.03% | 1.3% |
+
+What the old rule got wrong, and the study found: it kept a small pair or a big card with a bad kicker where a
+draw was better. On T♥9♥2♣ with 4♥7♦7♥ it kept the sevens; keeping 4♥7♥ for the flush draw does 9.4% of the pot
+better, because two opponents who each kept their best two cards beat a pair of sevens far more often than two
+random hands do. On A♠7♦2♣ with 3♦4♣K♥ it kept K-4; keeping 3-4 for the wheel draw does 8.4% better. The worst
+hand left on those three flops gives up 2.4%. "Dealt out" is showdown value with no betting, so this says the rule
+is close to the best showdown discard, not that a discard solved together with the betting would agree with it.
 
 Hand groups: 24 on the flop (by the three-card hand, after its discard), 24 on the turn, 15 on the river, cut
 from the hands people actually hold after the rule. A thrown card cannot come on the turn or river, and the
@@ -166,6 +193,8 @@ more than the chips in it. Add one to `sgs solve` or `sgs advise` for any game:
 |---|---|---|
 | `--nit X` | Nit game, also called the stand-up game | Everyone starts with a nit chip. Scooping a pot clears yours. The round ends when one player still holds a chip; that player pays every other player X antes |
 | `--squid X` | Squid game | Every pot scooped earns a squid, and a player can hold several. The round ends when one player has none; that player pays every other player X antes for each squid that player holds |
+| `--squid X --squid-scoring rising` | Progressive squid | The same round, but each squid in a stack is worth one more than the last: stacks of 1, 2, 3, 4 are worth 1, 3, 6, 10 times X |
+| `--squid X --squid-scoring doubling` | Doubling squid | Each squid is worth twice the last: stacks are worth 1, 3, 7, 15 times X |
 
 `--won 0,1,0` says how many pots each seat has scooped this round, in betting order (first to act first, button
 last); leave it out for a fresh round.
@@ -176,14 +205,18 @@ last); leave it out for a fresh round.
   round is worth to it. That is per seat: the seat that scoops gains, and every seat still without a win loses
   a little, because one fewer player stands between it and paying. `sgs side` prints the whole table.
 - **What a round is worth** is reckoned with one assumption: every later pot goes to one of the players at
-  random, all equally likely. Under it the numbers are exact (self-test 41 plays 400,000 rounds out per state and
-  agrees to 0.03 antes at a payout of 2). For the nit game it gives the published formula: in a fresh six-handed
+  random, all equally likely. Under it the numbers are exact for every scoring: the solver works out the chance of
+  each final stack size and prices it (self-test 41 plays 400,000 rounds out per state, flat and rising scoring,
+  and agrees to 0.06 antes at a payout of 2; doubling scoring has too long a tail to check that way and is checked
+  against a case worked by hand). For the nit game it gives the published formula: in a fresh six-handed
   round at a payout of 3, winning the pot instead of another chip-holder winning it is worth 6 × 3 / 5 = 3.6.
 - **What that assumption misses.** Players still holding a chip play more hands and win more pots than players
   who are safe, so the real value of a pot is somewhat different, most of all late in a round. Solving the round
   as a whole is on the roadmap.
-- Not implemented: squids that are worth more the more you hold, and multiplying the settlement by the number
-  of players with none.
+- With rising or doubling scoring a player who already has a squid still gains a lot from the next one (fresh
+  six-handed round at a payout of 3, rising: the first squid is worth 13.9 antes to its winner and a second one 9.9),
+  so nobody is "safe and done" the way they are in the nit game.
+- Not implemented: multiplying the settlement by the number of players with none, and a cap on squids.
 
 ## No-limit hold'em, as implemented
 
@@ -217,7 +250,7 @@ starting hand are solved separately, with no grouping.
   first, then the ones who folded. Who scoops this pot changes what the round is worth to the two in the hand,
   and the solver counts exactly that.
 
-`tools/sweep.py` runs both, and the four bomb-pot games, over 270 configurations; `results/` holds what came out
+`tools/sweep.py` runs both, and the four bomb-pot games, over 302 configurations; `results/` holds what came out
 (one line per solve in the CSV files, the setup in the columns), and [PAPER.md](PAPER.md) is the write-up: what
 the nit game and the squid game do to strategy, with the method and the limits.
 
@@ -279,7 +312,7 @@ the check are from `sgs check --iters 10000000 --sim 4000000`.
 | Solve | Solve time | Result by seat, first to act → button (antes per hand) | Most a seat gains by deviating | First to act checks | Button bets when checked to |
 |---|---|---|---|---|---|
 | PLO4 | | −0.11, −0.04, +0.15 | 0.016 antes | 90% | 38% (36% half pot, 2% pot) |
-| Pineapple, discard after the flop betting | 72 s | −0.12, −0.03, +0.15 | 0.012 antes (+/- 0.006) | 86% | 41% (33% half pot, 7% pot) |
+| Pineapple, discard after the flop betting (solved again 2026-12-31 with the better discard rule) | 72 s | −0.12, −0.03, +0.15 | 0.021 antes (+/- 0.005) | 87% | 39% (30% half pot, 9% pot) |
 | Dramaha | 131 s | −0.09, −0.03, +0.12 | 0.005 antes (+/- 0.004) | 80% | 48% (44% half pot, 4% pot) |
 | PLO4 with a nit game at 3 antes, fresh round | 77 s | −0.23, −0.06, +0.28 | 0.016 antes (+/- 0.007) | 89% | 41% (6% half pot, 34% pot) |
 
@@ -392,7 +425,7 @@ Each check compares the fast code with something computed a second, slower way.
 | Dramaha: solver | Learns a heads-up pot: a re-trained seat gains little against it and a lot against coin flips |
 | Hold'em before the flop | Heads-up: results sum to zero, a re-trained seat gains under 0.02 big blinds, the small blind plays most hands and the big blind earns more; three-handed with and without a nit game at 3: the check finds under 0.03 and the nit game loosens the button and the small blind |
 | Hold'em from the flop | The top-X% ranges hold the right number of combinations, aces and no seven-deuce; a checked-down heads-up pot, one seat on the top 40%, at a six-handed nit table with one folded player already safe, matches a separate deal-out with brute-force ranks; five chips left at a payout of 3 makes the pot worth 3.6 to the winner and −0.9 to the loser |
-| Nit game and squid game | What a round is worth, for three states of each game, against 400,000 rounds played out; values sum to zero; the published 3.6 for a fresh six-handed nit game at 3; on top of pineapple, each seat's result matches a separate deal-out that adds the change in the round's value, a folded-out pot pays exactly the chips plus that change, and solve files remember the side game |
+| Nit game and squid game | What a round is worth, for three states of each game and two of the progressive squid game, against 400,000 rounds played out; doubling squids against a case worked by hand; values sum to zero; the published 3.6 for a fresh six-handed nit game at 3; on top of pineapple, each seat's result matches a separate deal-out that adds the change in the round's value, a folded-out pot pays exactly the chips plus that change, and solve files remember the side game |
 
 Tied PLO pairs that leave different blackjack hands (assumption 3 above) came up in 999 of 200,000 random
 river hands, 0.50%.
@@ -706,7 +739,12 @@ for hands after the draw, and `sgs draw` for the decision before it.
   against opponents who draw by the rule. It tells you when another play beats the rule's.
 - `sgs discard --flop F --hand H [--players 3] [--iters 200000]`: pineapple, the same for the three discards.
   `--discard pre --hand H` answers for a discard before the flop.
-- `sgs side --nit X | --squid X --players N [--won a,b,...]`: what each seat's round is worth and what every
+- `sgs discard --flop F --study 2000` and `sgs draw --flop F --study 300` (`--iters`, `--top`, `--worst 8`,
+  `--csv file`): how good the rule is over that many random hands. Each hand is dealt out twice; the first deals
+  pick the best choice and the second measure how much better it is than the rule's, so luck in the picking does
+  not count against the rule. Prints how often the rule picks the best choice, the pot it gives up on average, and
+  the hands where it did worst.
+- `sgs side --nit X | --squid X [--squid-scoring flat|rising|doubling] --players N [--won a,b,...]`: what each seat's round is worth and what every
   seat gains or loses when a given seat scoops the pot. These are the numbers the solver adds at the end of a hand.
 
 "Dealt out" means everyone goes to showdown: no betting, no folding. The example is three players, 40,000 deals
