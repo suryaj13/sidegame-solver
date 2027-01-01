@@ -25,12 +25,13 @@ static const int SIDE_MAX_WON = 7;  // pots already won this round, per seat, as
 struct SideGame {
     int kind = SIDE_NONE;
     double val = 0;                            // antes
-    int won[SIDE_MAX_PLAYERS] = {0, 0, 0, 0, 0, 0};  // pots each seat has scooped this round (betting order)
+    int won[SIDE_MAX_PLAYERS] = {0, 0, 0, 0, 0, 0};  // pots each seat has scooped this round: the seats in the hand first (betting order), then the rest of the table
+    int table = 0;                             // players in the side game; 0 = just the players in the hand
     bool on() const { return kind != SIDE_NONE && val > 0; }
     bool operator==(const SideGame& o) const {
         if (on() != o.on()) return false;
         if (!on()) return true;
-        if (kind != o.kind || val != o.val) return false;
+        if (kind != o.kind || val != o.val || table != o.table) return false;
         for (int i = 0; i < SIDE_MAX_PLAYERS; i++) if (won[i] != o.won[i]) return false;
         return true;
     }

@@ -27,6 +27,9 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
   - measured once: the rule's choice is within 1.5% of the pot of the best option dealt out on five test hands. Not measured: how often over random hands, and how much a drawing player could gain against the solved betting
 - [x] Nit game and squid game on top of any game (`--nit`, `--squid`, `--won`), `sgs side`, self-tests 41 and 42
   - not done: the rest of the round modelled from solved play instead of "a random player wins the next pot" (players still holding a chip win more pots); progressive squid scoring; the multiply-by-losers setting; library solves
+- [x] No-limit hold'em with the nit game: `sgs preflop` (2 to 6 players, all 169 hands, no play after the flop), `--game holdem` from the flop with `--range`, `--ante`, `--table`, `--out-won`; self-tests 43 and 44; `tools/sweep.py` and `results/`
+  - not done, in order: feed the preflop solver's ranges into the flop solves instead of "top X%"; feed flop values back so preflop calling is not worth full showdown value; more than three raise levels five- and six-handed; rake; antes and straddles in the sweeps
+  - the goal is a full-hand nit-game answer good enough to sit in Exploit Wizard
 - [ ] Two-board bomb pot betting (equity exists)
 - not checked: the web viewer's new forms and the WebAssembly build of these commands were not run in a browser when they were written (no Emscripten on the build machine); the page's script parses and the native binary passes its tests
 

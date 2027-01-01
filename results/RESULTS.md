@@ -1,0 +1,149 @@
+# Nit game sweeps
+
+Made by `python3 tools/summarize.py` from the CSV files in this folder, which `python3 tools/sweep.py all` fills (2 cores, x86-64). One line per solve in the CSVs, with the setup in the columns. Nit-game values assume every later pot of the round goes to a random player (README, "Nit game and squid game, as implemented").
+
+## No-limit hold'em before the flop
+
+50 solves. 100 big blinds each, open to 2.5, limping allowed, payouts in big blinds. **Hands that see a flop are dealt to showdown with no more betting**, so these are a model's frequencies: compare rows, do not use them as charts. "Plays" is the share of hands a seat puts chips in with by choice. In the check that follows every solve, the most any seat gained by re-learning its play was 0.030 big blinds per hand (median over solves 0.000).
+
+### Six-handed, fresh round: hands played by seat as the nit payout grows
+
+| Nit payout | UTG plays | HJ plays | CO plays | BTN plays | SB plays | BB plays | Table average | Hands ending before the flop | Average pot |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | 13% | 15% | 20% | 24% | 45% | 60% | 29% | 16% | 10.2 |
+| 1 | 21% | 25% | 29% | 29% | 59% | 56% | 36% | 4% | 13.6 |
+| 2 | 27% | 30% | 34% | 33% | 64% | 49% | 40% | 2% | 16.9 |
+| 3 | 33% | 38% | 37% | 39% | 64% | 43% | 42% | 2% | 20.3 |
+| 5 | 44% | 45% | 42% | 47% | 64% | 43% | 48% | 2% | 27.7 |
+| 10 | 63% | 55% | 52% | 51% | 64% | 46% | 55% | 2% | 45.0 |
+
+### Six-handed, fresh round: first in (everyone before folded), limp and raise
+
+| Nit payout | UTG limp / raise | HJ limp / raise | CO limp / raise | BTN limp / raise | SB limp / raise |
+|---|---|---|---|---|---|
+| 0 | 6% / 8% | 4% / 11% | 5% / 18% | 7% / 26% | 42% / 38% |
+| 1 | 9% / 12% | 11% / 16% | 18% / 22% | 25% / 28% | 70% / 28% |
+| 2 | 13% / 14% | 19% / 17% | 35% / 19% | 42% / 28% | 57% / 43% |
+| 3 | 21% / 12% | 33% / 15% | 47% / 18% | 54% / 29% | 64% / 36% |
+| 5 | 30% / 14% | 47% / 15% | 59% / 19% | 64% / 30% | 64% / 36% |
+| 10 | 46% / 16% | 59% / 18% | 66% / 24% | 66% / 31% | 59% / 41% |
+
+### Every table size, fresh round: average share of hands played
+
+| Table | payout 0 | payout 1 | payout 2 | payout 3 | payout 5 | payout 10 |
+|---|---|---|---|---|---|---|
+| 2 players | 69% | 79% | 79% | 79% | 78% | 79% |
+| 3 players | 54% | 69% | 78% | 84% | 90% | 92% |
+| 4 players | 43% | 54% | 62% | 68% | 78% | 89% |
+| 5 players | 35% | 44% | 48% | 53% | 60% | 73% |
+| 6 players | 29% | 36% | 40% | 42% | 48% | 55% |
+
+### Six-handed, by who still holds a chip
+
+Seats marked * have already cleared their chip. Cells are the share of hands played.
+
+| State | Payout | UTG | HJ | CO | BTN | SB | BB | Chip-holders, average | Safe seats, average |
+|---|---|---|---|---|---|---|---|---|---|
+| utg safe | 3 | 13%* | 52% | 46% | 46% | 66% | 46% | 51% | 13% |
+| btn safe | 3 | 40% | 43% | 40% | 16%* | 70% | 44% | 48% | 16% |
+| bb safe | 3 | 39% | 43% | 39% | 42% | 62% | 34%* | 45% | 34% |
+| early three safe | 3 | 13%* | 13%* | 15%* | 79% | 90% | 64% | 78% | 14% |
+| late three safe | 3 | 78% | 56% | 47% | 17%* | 27%* | 37%* | 60% | 27% |
+| only btn bb hold | 3 | 13%* | 14%* | 18%* | 92% | 41%* | 69% | 81% | 22% |
+| only sb bb hold | 3 | 13%* | 13%* | 16%* | 19%* | 95% | 70% | 83% | 16% |
+| only utg bb hold | 3 | 98% | 15%* | 16%* | 18%* | 40%* | 66% | 82% | 22% |
+| only co btn hold | 3 | 14%* | 15%* | 85% | 86% | 37%* | 43%* | 85% | 27% |
+| utg safe | 10 | 15%* | 82% | 70% | 67% | 75% | 53% | 69% | 15% |
+| btn safe | 10 | 78% | 62% | 57% | 18%* | 73% | 50% | 64% | 18% |
+| bb safe | 10 | 76% | 62% | 54% | 52% | 67% | 31%* | 62% | 31% |
+| early three safe | 10 | 15%* | 16%* | 17%* | 96% | 93% | 68% | 86% | 16% |
+| late three safe | 10 | 98% | 92% | 84% | 20%* | 25%* | 39%* | 91% | 28% |
+| only btn bb hold | 10 | 15%* | 15%* | 18%* | 98% | 39%* | 76% | 87% | 21% |
+| only sb bb hold | 10 | 13%* | 14%* | 16%* | 20%* | 97% | 77% | 87% | 16% |
+| only utg bb hold | 10 | 100% | 14%* | 15%* | 17%* | 40%* | 81% | 90% | 21% |
+| only co btn hold | 10 | 18%* | 19%* | 97% | 95% | 31%* | 43%* | 96% | 28% |
+
+### Six-handed squid game, fresh round
+
+| Payout per squid | UTG plays | HJ plays | CO plays | BTN plays | SB plays | BB plays |
+|---|---|---|---|---|---|---|
+| 1 | 29% | 33% | 34% | 35% | 64% | 48% |
+| 3 | 53% | 49% | 48% | 47% | 63% | 43% |
+
+## Heads-up hold'em pots from the flop
+
+96 solves. A 2.5 open called by the big blind at a six-handed table: 5.5 big blinds in the pot, 97.5 behind, bets of half pot or pot and one pot-sized raise per street. The big blind acts first with the top 55% of hands, the opener has the top 40%; **the ranges are the same in every row**, so only the side game changes. In the quick check after each solve the most a seat gained by deviating was 0.243 big blinds (median 0.088); those checks are short (1.5M deals a seat).
+
+### Fresh round: how often the opener bets when checked to
+
+| Flop | payout 0 | payout 1 | payout 2 | payout 3 | payout 5 | payout 10 |
+|---|---|---|---|---|---|---|
+| Ks7d2c | 45% | 50% | 54% | 58% | 63% | 68% |
+| As8d3c | 42% | 47% | 57% | 63% | 64% | 66% |
+| 7s3d2c | 61% | 61% | 63% | 63% | 64% | 63% |
+| Th9h8c | 45% | 51% | 55% | 54% | 62% | 65% |
+| 6s5d4c | 53% | 53% | 54% | 57% | 61% | 59% |
+| QsQd5c | 47% | 55% | 63% | 68% | 70% | 69% |
+| Jh8h4h | 51% | 58% | 60% | 60% | 61% | 76% |
+| AhKhQc | 61% | 65% | 66% | 66% | 72% | 72% |
+| average | 51% | 55% | 59% | 61% | 65% | 67% |
+
+### Fresh round: how often that bet is pot-sized rather than half pot (share of all hands)
+
+| Flop | payout 0 | payout 1 | payout 2 | payout 3 | payout 5 | payout 10 |
+|---|---|---|---|---|---|---|
+| Ks7d2c | 5% | 7% | 13% | 18% | 28% | 58% |
+| As8d3c | 6% | 8% | 11% | 16% | 29% | 55% |
+| 7s3d2c | 22% | 36% | 43% | 53% | 59% | 61% |
+| Th9h8c | 17% | 20% | 24% | 38% | 40% | 62% |
+| 6s5d4c | 28% | 35% | 44% | 51% | 59% | 58% |
+| QsQd5c | 1% | 2% | 4% | 8% | 22% | 61% |
+| Jh8h4h | 10% | 13% | 17% | 24% | 41% | 54% |
+| AhKhQc | 26% | 29% | 45% | 47% | 56% | 69% |
+| average | 14% | 19% | 25% | 32% | 42% | 60% |
+
+### Fresh round: how often the big blind leads into the opener
+
+| Flop | payout 0 | payout 1 | payout 2 | payout 3 | payout 5 | payout 10 |
+|---|---|---|---|---|---|---|
+| Ks7d2c | 11% | 15% | 17% | 18% | 19% | 27% |
+| As8d3c | 4% | 5% | 4% | 6% | 7% | 6% |
+| 7s3d2c | 21% | 20% | 23% | 21% | 23% | 23% |
+| Th9h8c | 18% | 18% | 24% | 26% | 26% | 28% |
+| 6s5d4c | 19% | 18% | 17% | 19% | 18% | 22% |
+| QsQd5c | 28% | 34% | 40% | 42% | 47% | 52% |
+| Jh8h4h | 9% | 11% | 14% | 16% | 18% | 31% |
+| AhKhQc | 4% | 6% | 6% | 7% | 8% | 9% |
+| average | 14% | 16% | 18% | 19% | 21% | 25% |
+
+### Fresh round: how often the opener folds to a pot-sized lead
+
+| Flop | payout 0 | payout 1 | payout 2 | payout 3 | payout 5 | payout 10 |
+|---|---|---|---|---|---|---|
+| Ks7d2c | 47% | 40% | 36% | 32% | 24% | 14% |
+| As8d3c | 47% | 42% | 36% | 31% | 25% | 16% |
+| 7s3d2c | 39% | 33% | 28% | 26% | 19% | 11% |
+| Th9h8c | 47% | 41% | 36% | 32% | 24% | 17% |
+| 6s5d4c | 45% | 39% | 36% | 31% | 22% | 18% |
+| QsQd5c | 46% | 40% | 35% | 30% | 25% | 15% |
+| Jh8h4h | 50% | 42% | 39% | 35% | 30% | 18% |
+| AhKhQc | 43% | 36% | 32% | 29% | 21% | 11% |
+| average | 45% | 39% | 35% | 31% | 24% | 15% |
+
+### By who still holds a chip (averages over the 8 flops)
+
+"Only these two hold": the four players who folded are already safe, so whoever loses this pot pays the table.
+
+| State | Payout | Flops | Big blind leads | Opener bets when checked to | of which pot-sized (share of hands) | Opener folds to a pot lead |
+|---|---|---|---|---|---|---|
+| fresh | 1 | 8 | 16% | 55% | 19% | 39% |
+| fresh | 2 | 8 | 18% | 59% | 25% | 35% |
+| fresh | 3 | 8 | 19% | 61% | 32% | 31% |
+| fresh | 5 | 8 | 21% | 65% | 42% | 24% |
+| fresh | 10 | 8 | 25% | 67% | 60% | 15% |
+| only these two hold | 3 | 8 | 26% | 69% | 66% | 10% |
+| only these two hold | 10 | 8 | 31% | 70% | 70% | 0% |
+| caller safe | 3 | 8 | 2% | 72% | 33% | 41% |
+| caller safe | 10 | 8 | 0% | 90% | 72% | 36% |
+| opener safe | 3 | 8 | 45% | 45% | 22% | 35% |
+| opener safe | 10 | 8 | 77% | 33% | 22% | 30% |

@@ -29,17 +29,30 @@ bool sideFromArgs(const Args& a, int players, SideGame& g, std::string* err);
 bool handSizeFits(const SolveSpec& spec, size_t n) {
     if (n == 0) return true;
     if (spec.game == DRAMAHA) return n == 5;
+    if (spec.game == HOLDEM) return n == 2;
     if (spec.game == PINEAPPLE) return n == 3 || (n == 2 && spec.pineMode != PINE_LAZY);
     return n == 4;
 }
 const char* handSizeHelp(const SolveSpec& spec) {
     if (spec.game == DRAMAHA) return "--hand needs five different cards in dramaha (on the turn and river: the hand you hold after the draw), e.g. AhAdKh7s2c";
+    if (spec.game == HOLDEM) return "--hand needs two different cards in hold'em, e.g. AhKh";
     if (spec.game == PINEAPPLE) return "--hand needs three different cards in pineapple, e.g. AhKh7s (two on the turn or river once the third is gone)";
     return "--hand needs four different cards, e.g. AhKhQsJs";
 }
 std::string gameTitle(const SolveSpec& spec) {
     std::string s = gameName(spec.game);
     if (spec.game == PINEAPPLE) s += std::string(" (") + pineModeText(spec.pineMode) + ")";
+    if (spec.game == HOLDEM) {
+        bool any = false;
+        std::string r;
+        for (int p = 0; p < spec.tree.players; p++) {
+            char b[32];
+            snprintf(b, sizeof b, "%s%.4g%%", p ? ", " : "", spec.rangePct[p]);
+            r += b;
+            any = any || !spec.range[p].empty();
+        }
+        if (any) s += " (ranges by seat: top " + r + " of starting hands)";
+    }
     if (spec.side.on()) s += " with the " + sideDescribe(spec.side, spec.tree.players);
     return s;
 }
@@ -49,7 +62,9 @@ std::string sideDescribe(const SideGame& g, int n) {
     char b[160];
     std::string won;
     bool any = false;
-    for (int i = 0; i < n; i++) { won += (i ? "," : "") + std::to_string(g.won[i]); any = any || g.won[i]; }
+    const int nt = g.table > n ? g.table : n;
+    for (int i = 0; i < nt; i++) { won += (i == n ? " | " : i ? "," : "") + std::to_string(g.won[i]); any = any || g.won[i]; }
+    if (nt > n) won += " (players in the hand | others at the table)";
     if (g.kind == SIDE_NIT) snprintf(b, sizeof b, "nit game (last chip pays %.4g antes to each player; pots won so far by seat: %s)", g.val, any ? won.c_str() : "none");
     else snprintf(b, sizeof b, "squid game (the player with none pays %.4g antes per squid; squids by seat: %s)", g.val, any ? won.c_str() : "none");
     return b;
@@ -68,7 +83,20 @@ bool sideFromArgs(const Args& a, int players, SideGame& g, std::string* err) {
     g.val = std::round(v * 4) / 4;  // kept in quarter antes
     if (!(g.val > 0) || g.val > 1000) { *err = "the side-game payout must be between 0.25 and 1000 antes, e.g. --nit 3"; return false; }
     if (players > SIDE_MAX_PLAYERS) { *err = "side games cover up to 6 players"; return false; }
-    if (a.has("won")) {
+    const int table = (int)a.integer("table", players);
+    if (table < players || table > SIDE_MAX_PLAYERS) { *err = "--table is the number of players in the side game: at least the players in the hand, at most 6"; return false; }
+    g.table = table > players ? table : 0;
+    if (a.has("out-won") || table > players) {
+        const std::vector<std::string> w = a.has("out-won") ? splitStr(a.str("out-won"), ',') : std::vector<std::string>((size_t)(table - players), "0");
+        if ((int)w.size() != table - players) { *err = "--out-won needs one number for each player at the table who is not in the hand"; return false; }
+        for (int i = 0; i < table - players; i++) {
+            const int k = atoi(w[(size_t)i].c_str());
+            if (k < 0 || k > SIDE_MAX_WON) { *err = "--out-won takes numbers from 0 to 7"; return false; }
+            g.won[players + i] = g.kind == SIDE_NIT ? (k > 0 ? 1 : 0) : k;
+        }
+    }
+    if (a.has("won") || table > players) {
+        if (!a.has("won")) { *err = "with --table give --won for the players in the hand as well"; return false; }
         const std::vector<std::string> w = splitStr(a.str("won"), ',');
         if ((int)w.size() != players) { *err = "--won needs one number per seat in betting order (first to act first, button last), e.g. --won 0,1,0"; return false; }
         int none = 0;
@@ -78,6 +106,7 @@ bool sideFromArgs(const Args& a, int players, SideGame& g, std::string* err) {
             g.won[i] = g.kind == SIDE_NIT ? (k > 0 ? 1 : 0) : k;
             if (!k) none++;
         }
+        for (int i = players; i < table; i++) if (!g.won[i]) none++;
         if (none < 2) { *err = "with fewer than two players still without a win the round is over: there is nothing left to play for"; return false; }
     }
     return true;
@@ -95,6 +124,21 @@ bool solveSpecFromArgs(const Args& a, SolveSpec& spec, std::string* err) {
     spec.tree.players = (int)a.integer("players", 3);
     spec.tree.stack = a.num("stack", 20);
     if (spec.tree.stack <= 0) { *err = "--stack must be positive (antes behind)"; return false; }
+    // --ante: what each player has in the pot when the flop comes, in whatever unit --stack and the
+    // side-game payout use (big blinds for hold'em: a 2.5 open called by the big blind is --ante 2.75).
+    spec.tree.ante = a.num("ante", 1);
+    if (spec.tree.ante <= 0) { *err = "--ante must be positive"; return false; }
+    if (a.has("range")) {
+        if (spec.game != HOLDEM) { *err = "--range is for --game holdem"; return false; }
+        const std::vector<std::string> r = splitStr(a.str("range"), ',');
+        if ((int)r.size() != spec.tree.players) { *err = "--range needs one percentage per seat in betting order, e.g. --range 60,35"; return false; }
+        for (int p = 0; p < spec.tree.players && p < MAX_PLAYERS; p++) {
+            const double pct = atof(r[(size_t)p].c_str());
+            if (pct < 1 || pct > 100) { *err = "--range percentages run from 1 to 100"; return false; }
+            spec.rangePct[p] = pct;
+            if (pct < 100) spec.range[p] = topRange(pct);
+        }
+    }
     spec.bjButtonFirst = a.str("bj-first", "button") == "button";
     // Five and six players default to one pot-sized bet per street.  With two sizes the tree has
     // 4.0 million (five players) or 13.3 million (six) strategy numbers, far too many to solve in
@@ -123,6 +167,72 @@ static bool useShowdownPolicy(const Args& a, Engine& e, std::unique_ptr<BJLinePo
     printf("showdowns are played on the re-solved hit/stand charts in %s (they were solved for one table size: use the one that matches)\n",
            a.str("showdown-policy").c_str());
     return true;
+}
+
+// Share of hands taking each kind of action at a node, by how often each hand group gets there:
+// out = {check or call, fold, smaller bets or raises (under pot), pot-sized and larger}.  Returns false if never reached.
+static bool nodeMix(const Engine& e, const Strategy& st, int node, double* out) {
+    const Node& nd = e.tree.nodes[(size_t)node];
+    double w = 0;
+    for (int k = 0; k < 4; k++) out[k] = 0;
+    if (nd.type != DECISION) return false;
+    for (int b = 0; b < e.nb[nd.street]; b++) {
+        const double rw = st.rowWeight[e.rowBase[(size_t)node] + (uint64_t)b];
+        w += rw;
+        for (int x = 0; x < nd.nact; x++) {
+            const char* l = nd.label[x];
+            const int kind = l[0] == 'x' || l[0] == 'c' ? 0 : l[0] == 'f' ? 1 : (l[0] == 'a' || atoi(l + 1) >= 100) ? 3 : 2;
+            out[kind] += rw * st.prob[nd.offset + (uint64_t)b * nd.nact + (uint64_t)x];
+        }
+    }
+    if (w <= 0) return false;
+    for (int k = 0; k < 4; k++) out[k] /= w;
+    return true;
+}
+
+// --csv file: one line per solve with the numbers a sweep compares (tools/sweep.py reads them).
+static void writeSolveCsv(const Args& a, const Engine& e, const Strategy& st, uint64_t iters, int threads) {
+    const std::string path = a.str("csv");
+    bool fresh = true;
+    { std::ifstream in(path); fresh = !in.good() || in.peek() == EOF; }
+    FILE* f = fopen(path.c_str(), "a");
+    if (!f) { printf("cannot write %s\n", path.c_str()); return; }
+    if (fresh)
+        fprintf(f, "tag,game,flop,players,each_in_pot,behind,ranges_pct,side,payout,table,won,deals,"
+                   "first_check,first_bet_small,first_bet_pot,last_check,last_bet_small,last_bet_pot,"
+                   "vs_pot_bet_fold,vs_pot_bet_call,vs_pot_bet_raise,result_by_seat,largest_gain,gain_noise\n");
+    const SolveSpec& sp = e.spec;
+    const int n = sp.tree.players;
+    std::string ranges, won, evs, checks;
+    char b[64];
+    for (int p = 0; p < n; p++) { snprintf(b, sizeof b, "%s%.4g", p ? " " : "", sp.rangePct[p]); ranges += b; }
+    const int nt = sp.side.table > n ? sp.side.table : n;
+    for (int i = 0; i < nt; i++) won += (i == n ? " | " : i ? " " : "") + std::to_string(sp.side.won[i]);
+    double root[4], last[4] = {0, 0, 0, 0}, vs[4] = {0, 0, 0, 0};
+    nodeMix(e, st, 0, root);
+    for (int i = 0; i < n - 1; i++) checks += i ? "/x" : "x";  // checked round to the last seat
+    const int lastNode = e.tree.walk(checks), vsNode = e.tree.walk("b100");
+    const bool haveLast = lastNode >= 0 && nodeMix(e, st, lastNode, last), haveVs = vsNode >= 0 && nodeMix(e, st, vsNode, vs);
+    const std::vector<float>* seats[MAX_PLAYERS];
+    for (int p = 0; p < MAX_PLAYERS; p++) seats[p] = &st.prob;
+    double ev[MAX_PLAYERS] = {0};
+    e.simulate(seats, nullptr, (uint64_t)a.num("csv-sim", 1000000), 9, ev, threads);
+    for (int p = 0; p < n; p++) { snprintf(b, sizeof b, "%s%+.4f", p ? " " : "", ev[p]); evs += b; }
+    double gain = -1, noise = -1;
+    if (a.has("csv-check")) {
+        const uint64_t q = (uint64_t)a.num("csv-check", 1000000);
+        const Engine::CheckResult cr = e.check(st, q, q, threads);
+        gain = cr.worst;
+        noise = 2 * cr.worstSE;
+    }
+    fprintf(f, "%s,%s,%s,%d,%g,%g,%s,%s,%g,%d,%s,%llu,%.4f,%.4f,%.4f,", a.str("tag", "").c_str(), gameName(sp.game), cardsStr(sp.flop, 3).c_str(), n, sp.tree.ante,
+            sp.tree.stack, ranges.c_str(), sp.side.on() ? (sp.side.kind == SIDE_NIT ? "nit" : "squid") : "none", sp.side.on() ? sp.side.val : 0.0, nt, won.c_str(),
+            (unsigned long long)iters, root[0], root[2], root[3]);
+    if (haveLast) fprintf(f, "%.4f,%.4f,%.4f,", last[0], last[2], last[3]); else fprintf(f, ",,,");
+    if (haveVs) fprintf(f, "%.4f,%.4f,%.4f,", vs[1], vs[0], vs[2] + vs[3]); else fprintf(f, ",,,");
+    fprintf(f, "%s,%.4f,%.4f\n", evs.c_str(), gain, noise);
+    fclose(f);
+    printf("added a line to %s\n", path.c_str());
 }
 
 int cmdSolve(const Args& a) {
@@ -156,6 +266,7 @@ int cmdSolve(const Args& a) {
     if (!e.save(st, out, fmt)) { printf("cannot write %s\n", out.c_str()); return 1; }
     printf("saved %s\n\n", out.c_str());
     printf("%s", e.describeNode(st, 0, {}, -1, -1).c_str());
+    if (a.has("csv")) writeSolveCsv(a, e, st, iters, threads);
     if (a.has("json")) {
         std::ofstream f(a.str("json"));
         f << e.exportJson(st, a.num("min-reach", 0.002));
@@ -168,6 +279,13 @@ static bool openSolve(const Args& a, Engine& e, Strategy& st) {
     const std::string path = a.str("solve", "out/solve.bin");
     SolveSpec spec;
     if (!Engine::loadSpec(path, spec)) { printf("cannot read %s\n", path.c_str()); return false; }
+    if (spec.game == HOLDEM && a.has("range")) {  // ranges are not stored in the file
+        const std::vector<std::string> r = splitStr(a.str("range"), ',');
+        for (int p = 0; p < spec.tree.players && p < (int)r.size(); p++) {
+            spec.rangePct[p] = atof(r[(size_t)p].c_str());
+            if (spec.rangePct[p] >= 1 && spec.rangePct[p] < 100) spec.range[p] = topRange(spec.rangePct[p]);
+        }
+    }
     // --on-flop plays the stored strategy on another flop: same betting tree, hand groups rebuilt
     // for that flop.  For measuring how well one flop's solution carries over to another.
     if (a.has("on-flop")) {

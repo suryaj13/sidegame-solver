@@ -78,6 +78,24 @@ struct PineAbs {
     }
 };
 
+// ---- hold'em (flop onward) ----
+// Two hole cards.  Each seat can be given a range: a weight from 0 to 1 per two-card combination,
+// the chance that the seat is still holding it when the flop comes.  Hand groups are cut from the
+// average of the seats' ranges.
+struct HoldemAbs {
+    static const int FT_BUCKETS = 24;
+    static const int RIVER_BINS = 15;
+    Card flop[3] = {0, 0, 0};
+    int power = 1;
+    std::vector<uint8_t> flopBucket;  // [1326] by pairId, 255 = shares a card with the flop or is in nobody's range
+    std::vector<uint8_t> turnBucket;  // [52 * 1326]
+    std::vector<uint8_t> riverBin;    // [1326 runouts * 7463]
+    void build(const Card* flop3, const std::vector<float>& weight, int opponents, int threads);
+};
+// A range of the best `percent` of hold'em starting hands (by share of the pot against one random
+// hand), as a weight per two-card combination; the hand that straddles the line gets a part weight.
+std::vector<float> topRange(double percent);
+
 // ---- dramaha ----
 // Five cards each.  Half the pot goes to the best five-card draw hand (the five cards you hold at
 // the end, high only), half to the best Omaha hand (exactly two of your cards with exactly three

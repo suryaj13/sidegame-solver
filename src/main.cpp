@@ -25,6 +25,7 @@ int cmdLibrary(const Args& a);
 int cmdDraw(const Args& a);
 int cmdDiscard(const Args& a);
 int cmdSide(const Args& a);
+int cmdPreflop(const Args& a);
 }
 using namespace sg;
 
@@ -60,6 +61,7 @@ static int usage() {
         "  sgs discard  --flop Th9h2c --hand AhKh7s [--players 3]            pineapple: which card to throw\n"
         "  sgs side     --nit 3 --players 6 [--won 0,0,1,0,0,0]              nit / squid game: what a pot is worth\n"
         "               (add --nit X or --squid X and --won to solve or advise to solve with the side game on)\n"
+        "  sgs preflop  --players 6 [--nit 3 --won 0,0,0,0,0,0] [--show f/f/f]   no-limit hold'em before the flop (no play after it)\n"
         "  sgs library  [--verbose]                                          list the reference library and what is stale\n"
         "  sgs selftest\n\n"
         "Every command uses all CPU cores by default; pass --threads N to change that.\n");
@@ -351,6 +353,7 @@ static int run(int argc, char** argv) {
     if (cmd == "draw") return cmdDraw(a);
     if (cmd == "discard") return cmdDiscard(a);
     if (cmd == "side") return cmdSide(a);
+    if (cmd == "preflop") return cmdPreflop(a);
     return usage();
 }
 

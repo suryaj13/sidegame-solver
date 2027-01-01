@@ -313,6 +313,130 @@ void PineAbs::build(const Card* f, int m, int opponents, int threads) {
 }
 
 // ------------------------------------------------------------------------------------------------
+// Hold'em.
+
+std::vector<float> topRange(double percent) {
+    const std::vector<float>& v = holdemPreflopValue(1);
+    std::vector<int> order(1326);
+    for (int i = 0; i < 1326; i++) order[(size_t)i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return v[(size_t)a] > v[(size_t)b]; });
+    std::vector<float> w(1326, 0.f);
+    const double want = std::max(0.0, std::min(100.0, percent)) / 100.0 * 1326.0;
+    // Whole kinds of hand at a time (all combinations of a kind share a value), the last one in part.
+    double have = 0;
+    for (size_t i = 0; i < 1326;) {
+        size_t j = i;
+        while (j < 1326 && v[(size_t)order[j]] == v[(size_t)order[i]]) j++;
+        const double room = want - have, size = (double)(j - i);
+        const float part = room >= size ? 1.f : room > 0 ? (float)(room / size) : 0.f;
+        for (size_t k = i; k < j; k++) w[(size_t)order[k]] = part;
+        have += size;
+        i = j;
+    }
+    return w;
+}
+
+void HoldemAbs::build(const Card* f, const std::vector<float>& weight, int opponents, int threads) {
+    initEval();
+    power = opponents < 1 ? 1 : opponents;
+    const int K = power;
+    flop[0] = f[0]; flop[1] = f[1]; flop[2] = f[2];
+    flopBucket.assign(1326, 255);
+    turnBucket.assign((size_t)52 * 1326, 255);
+    riverBin.assign((size_t)1326 * 7463, 0);
+    std::vector<Card> live;
+    for (int c = 0; c < 52; c++) if (c != f[0] && c != f[1] && c != f[2]) live.push_back((Card)c);
+    const int L = (int)live.size();
+    struct Rec { uint16_t pid; Card a, b; uint64_t mask; double w; };
+    std::vector<Rec> hands;
+    for (int a = 0; a < L; a++) for (int b = a + 1; b < L; b++) {
+        const int pid = pairId(live[a], live[b]);
+        if (weight[(size_t)pid] <= 0) continue;
+        hands.push_back({(uint16_t)pid, live[a], live[b], (1ULL << live[a]) | (1ULL << live[b]), weight[(size_t)pid]});
+    }
+    const size_t N = hands.size();
+    if (!N) return;
+    // Percentile of each rank by weight: (weight below + half the ties) / total.
+    auto pctW = [](const std::vector<double>& hist, double total, float* pct) {
+        double below = 0;
+        const double inv = total > 0 ? 1.0 / total : 0;
+        for (int v = 0; v < 7463; v++) { pct[v] = (float)((below + 0.5 * hist[(size_t)v]) * inv); below += hist[(size_t)v]; }
+    };
+    std::vector<float> fCur(N);
+    {
+        std::vector<double> hist(7463, 0.0);
+        std::vector<float> pct(7463);
+        std::vector<uint16_t> rk(N);
+        double total = 0;
+        for (size_t i = 0; i < N; i++) { rk[i] = holdemRank(hands[i].a, hands[i].b, flop, 3); hist[rk[i]] += hands[i].w; total += hands[i].w; }
+        pctW(hist, total, pct.data());
+        for (size_t i = 0; i < N; i++) fCur[i] = powK(pct[rk[i]], K);
+    }
+    std::vector<double> fSum(N, 0.0);
+    std::vector<uint32_t> fCnt(N, 0);
+    std::mutex mu;
+    parallelFor(L, threads, [&](int ti) {
+        const int t = live[ti];
+        std::vector<uint16_t> rk(N);
+        std::vector<double> hist(7463), tSum(N, 0.0);
+        std::vector<float> pct(7463), tCur(N), tEhs(N);
+        std::vector<uint32_t> tCnt(N, 0);
+        std::vector<uint8_t> valid(N), bucket;
+        Card board[5] = {flop[0], flop[1], flop[2], (Card)t, 0};
+        std::fill(hist.begin(), hist.end(), 0.0);
+        double total = 0;
+        for (size_t i = 0; i < N; i++) {
+            valid[i] = !(hands[i].mask >> t & 1);
+            if (!valid[i]) continue;
+            rk[i] = holdemRank(hands[i].a, hands[i].b, board, 4);
+            hist[rk[i]] += hands[i].w;
+            total += hands[i].w;
+        }
+        pctW(hist, total, pct.data());
+        for (size_t i = 0; i < N; i++) tCur[i] = valid[i] ? powK(pct[rk[i]], K) : 0;
+        for (int ri = 0; ri < L; ri++) {
+            const int rv = live[ri];
+            if (rv == t) continue;
+            board[4] = (Card)rv;
+            const uint64_t dead = (1ULL << t) | (1ULL << rv);
+            std::fill(hist.begin(), hist.end(), 0.0);
+            total = 0;
+            for (size_t i = 0; i < N; i++) {
+                if (hands[i].mask & dead) continue;
+                rk[i] = holdemRank(hands[i].a, hands[i].b, board, 5);
+                hist[rk[i]] += hands[i].w;
+                total += hands[i].w;
+            }
+            pctW(hist, total, pct.data());
+            if (t < rv) {
+                uint8_t* rb = &riverBin[(size_t)runoutId(t, rv) * 7463];
+                int bin = 0;
+                for (int v = 0; v < 7463; v++) {
+                    while (bin + 1 < RIVER_BINS && pct[v] >= Abstraction::RIVER_Q[bin + 1]) bin++;
+                    rb[v] = (uint8_t)bin;
+                }
+            }
+            for (size_t i = 0; i < N; i++) {
+                if (hands[i].mask & dead) continue;
+                tSum[i] += powK(pct[rk[i]], K);
+                tCnt[i]++;
+            }
+        }
+        for (size_t i = 0; i < N; i++) tEhs[i] = valid[i] ? (float)(tSum[i] / tCnt[i]) : 0;
+        assignBuckets(tEhs, tCur, valid, bucket);
+        uint8_t* tb = &turnBucket[(size_t)t * 1326];
+        for (size_t i = 0; i < N; i++) if (valid[i]) tb[hands[i].pid] = bucket[i];
+        std::lock_guard<std::mutex> g(mu);
+        for (size_t i = 0; i < N; i++) { fSum[i] += tSum[i]; fCnt[i] += tCnt[i]; }
+    });
+    std::vector<float> fEhs(N);
+    std::vector<uint8_t> valid(N, 1), bucket;
+    for (size_t i = 0; i < N; i++) fEhs[i] = (float)(fSum[i] / fCnt[i]);
+    assignBuckets(fEhs, fCur, valid, bucket);
+    for (size_t i = 0; i < N; i++) flopBucket[hands[i].pid] = bucket[i];
+}
+
+// ------------------------------------------------------------------------------------------------
 // Dramaha.
 
 const double DramahaAbs::TURN_Q[TURN_OMAHA + 1] = {0, .25, .45, .62, .75, .85, .92, .97, 1.0001};

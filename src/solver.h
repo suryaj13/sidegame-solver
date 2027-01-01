@@ -18,12 +18,16 @@ namespace sg {
 static const int BIG_TABLE_PLAYERS = 5;
 
 struct SolveSpec {
-    Game game = PLO4;  // PLO4, PLOJACK, PINEAPPLE or DRAMAHA
+    Game game = PLO4;  // PLO4, PLOJACK, PINEAPPLE, DRAMAHA or HOLDEM
     int pineMode = PINE_FLOP;  // PINEAPPLE: when the third card goes (PineMode)
     TreeConfig tree;
     Card flop[3] = {0, 0, 0};
     bool bjButtonFirst = true;  // PLOJACK: button hits/stands first, then seats in order
     SideGame side;              // a nit or squid game running on top (any game)
+    // HOLDEM: each seat's range as a weight per two-card combination (empty = any two cards), and
+    // the percentage it was made from, for printing.  Not stored in solve files: give --range again.
+    std::vector<float> range[MAX_PLAYERS];
+    double rangePct[MAX_PLAYERS] = {100, 100, 100, 100, 100, 100};
 };
 
 // A hand-made small game for testing the trainer against exact answers.  Every possible deal is listed
@@ -93,6 +97,7 @@ public:
     Tree tree;
     Abstraction abs;
     PineAbs pine;     // PINEAPPLE: hand groups and the discard rule
+    HoldemAbs hold;   // HOLDEM: hand groups
     DramahaAbs dra;   // DRAMAHA: hand groups and the draw rule
     BJPolicy bj;
     // If set (not owned), showdowns are played on these re-solved charts instead of `bj`: the chart

@@ -18,6 +18,7 @@ What it does today:
 | Pineapple bomb pots (added 2026-12-31) | Betting solver for three-card bomb pots with the discard after the flop betting (crazy pineapple), never (lazy) or before the flop; `sgs discard` for which card to throw | First version: 2 to 6 players, the discard is a fixed rule, not solved with the betting. See "Pineapple, as implemented" |
 | Dramaha bomb pots (added 2026-12-31) | Betting solver for five-card dramaha (half the pot to the best Omaha hand, half to the best five cards in hand, one draw after the flop betting); `sgs draw` for which cards to keep | First version: 2 to 6 players, the draw is a fixed rule, and the betting does not use how many cards the others drew. See "Dramaha, as implemented" |
 | Nit game and squid game (added 2026-12-31) | `--nit X` or `--squid X` on `solve` and `advise`, for any of the games: every hand's result also counts what it does to each seat's side-game prospects; `sgs side` prints what a pot is worth | First version: the rest of the round is reckoned with a simple model. See "Nit game and squid game, as implemented" |
+| No-limit hold'em with the nit game (added 2026-12-31) | `sgs preflop`: the whole preflop betting round for 2 to 6 players, with or without a nit or squid game. `--game holdem` on `solve` and `advise`: a hold'em pot from the flop on, with a range per seat, any starting pot, and a side game that can include players who already folded | First version. The preflop solver deals hands that see a flop straight to showdown (no play after the flop); the flop solver takes ranges as "top X% of hands". See "No-limit hold'em, as implemented" and `results/` |
 | Reference library | Precomputed answers with a manifest; `sgs advise` looks there first and solves live otherwise | 119 entries: hit/stand values for 2 to 6 players (fresh hands, after taking a card, and at the showdowns solved strategies reach), hit/stand charts re-solved for those showdowns with their value tables, a best-response check of the hit/stand chart per table size, 84 solves (twelve flops three-, five- and six-handed, six flops four-handed), starting-hand rankings; see below |
 
 ## Quick start
@@ -38,6 +39,8 @@ make test       # runs the built-in checks, about two minutes on 2 cores
 ./sgs draw --flop Th9h2c --hand AhAdKh7s2d                              # dramaha: which cards to keep
 ./sgs side --nit 3 --players 6                                          # nit game: what a pot is worth
 ./sgs advise --flop Kd7s2h --hand AsAdKsQd --path x/x --nit 3 --won 0,1,0   # PLO4 with a nit game on, seat 2 already safe
+./sgs preflop --players 6 --nit 3 --show f/f/f                           # hold'em preflop with a nit game; the button's first-in range
+./sgs solve --game holdem --flop Ks7d2c --players 2 --ante 2.75 --stack 97.5 --range 55,40 --nit 3 --table 6 --won 0,0 --iters 6000000   # a raised pot from the flop
 ./sgs bj-chart --players 4
 ./sgs query --solve out/plo4_3way.bin
 ./sgs query --solve out/plo4_3way.bin --path x/x/b50/c/c --hand AhKhQsJs --turn 5d
@@ -181,6 +184,41 @@ last); leave it out for a fresh round.
   as a whole is on the roadmap.
 - Not implemented: squids that are worth more the more you hold, and multiplying the settlement by the number
   of players with none.
+
+## No-limit hold'em, as implemented
+
+Two separate solvers, because the bomb pots never needed a preflop round.
+
+**Before the flop: `sgs preflop`.** Blinds of a half and one, 100 big blinds each by default, seats in preflop
+order (UTG, HJ, CO, BTN, SB, BB; fewer players drop seats from the front; heads-up is SB/BTN then BB). Every seat
+can fold, call or limp, or raise: open to 2.5 (plus one per limper), re-raise to 3 times the bet, then 2.3 times,
+and the last raise allowed is all-in (four raises up to four players, three for five and six). All 169 kinds of
+starting hand are solved separately, with no grouping.
+
+- **Nothing after the flop is solved.** When the preflop betting closes, the hand is dealt to showdown with no
+  more betting. Every player who sees the flop therefore gets the full showdown value of the hand: calling and
+  limping are worth more than at a real table, and position after the flop is worth nothing. Treat the ranges
+  as a model's ranges. What carries over is the comparison between runs: the same game with and without the
+  nit game, at different payouts, with different players already safe.
+- `--nit X --won a,b,...` works as everywhere else (amounts in big blinds, `--won` in seat order).
+- Each run prints a check: every seat in turn re-learns its play against the others, and the gain is reported.
+- `--show f/f/f` prints the 13 by 13 grid at a point in the betting; `--csv file --tag name` appends the run's
+  numbers to a file.
+
+**From the flop: `--game holdem` on `sgs solve` and `sgs advise`.** The bomb-pot machinery with two hole cards:
+
+- `--ante X` is what each player has in the pot when the flop comes and `--stack` what is left behind, in big
+  blinds. A 2.5 open called by the big blind is `--ante 2.75 --stack 97.5` (the small blind's half is split).
+- `--range 55,40` gives each seat the best X% of starting hands, in betting order (first to act first). Hands
+  are ranked by their share of the pot against one random hand. This is a stand-in for real preflop ranges,
+  which are not "the top X%": a caller's range has few of the very best hands in it, and this ignores that.
+  Ranges are not stored in solve files; give `--range` again to `sgs query`.
+- `--table 6 --won 0,0 --out-won 1,0,0,1` runs the side game for the whole table: the players in the hand
+  first, then the ones who folded. Who scoops this pot changes what the round is worth to the two in the hand,
+  and the solver counts exactly that.
+
+`tools/sweep.py` runs both over many configurations and `results/` holds what came out (one line per solve in
+the CSV files, the setup in the columns).
 
 ## What the solver found
 
@@ -351,6 +389,8 @@ Each check compares the fast code with something computed a second, slower way.
 | Dramaha: draw rule | A full house, an ace-high flush and a straight stand pat; trips and a pair of aces are kept; two pair draws one; the choice is the best of the rule's own options; dealt out on five hands it is within 2% of the pot of the best of its top seven options |
 | Dramaha: betting engine | With everyone checking to the river and the button betting pot with a top-class draw hand, each seat's result matches a separate deal-out with brute-force ranks (600,000 deals), and that class holds about 5% of hands |
 | Dramaha: solver | Learns a heads-up pot: a re-trained seat gains little against it and a lot against coin flips |
+| Hold'em before the flop | Heads-up: results sum to zero, a re-trained seat gains under 0.02 big blinds, the small blind plays most hands and the big blind earns more; three-handed with and without a nit game at 3: the check finds under 0.03 and the nit game loosens the button and the small blind |
+| Hold'em from the flop | The top-X% ranges hold the right number of combinations, aces and no seven-deuce; a checked-down heads-up pot, one seat on the top 40%, at a six-handed nit table with one folded player already safe, matches a separate deal-out with brute-force ranks; five chips left at a payout of 3 makes the pot worth 3.6 to the winner and −0.9 to the loser |
 | Nit game and squid game | What a round is worth, for three states of each game, against 400,000 rounds played out; values sum to zero; the published 3.6 for a fresh six-handed nit game at 3; on top of pineapple, each seat's result matches a separate deal-out that adds the change in the round's value, a folded-out pot pays exactly the chips plus that change, and solve files remember the side game |
 
 Tied PLO pairs that leave different blackjack hands (assumption 3 above) came up in 999 of 200,000 random
@@ -1101,6 +1141,9 @@ The three older solves in `out/` were trained on two threads and are marked `"re
   the betting ignores how many cards the others drew (see the two "as implemented" sections). Their hand groups
   are rebuilt on every run (about a second for pineapple, four for dramaha on 2 cores); there is no disk cache
   and no library entry for either game yet, so every `advise` for them is a live solve.
+- **Hold'em: preflop and postflop are not solved together.** `sgs preflop` has no play after the flop, and the flop
+  solver's ranges are "top X%" guesses, not the preflop solver's output. Joining them (preflop ranges fed into flop
+  solves, and flop values fed back into preflop) is the next step toward a full-hand answer.
 - **Nit and squid games: the rest of the round is a simple model** (later pots go to a random player). No library
   entries: a side game always means a live solve.
 - **Equal stacks.** Uneven stacks and side pots are not modelled.
@@ -1118,6 +1161,8 @@ src/rangecoder.h    adaptive range coder behind the packed solve files
 src/variants.*      pineapple and dramaha: discard rule, draw rule, hand groups
 src/variant_cmd.cpp draw / discard / side commands
 src/side.h          nit game and squid game: what a round is worth
+src/preflop.cpp     no-limit hold'em before the flop
+tools/sweep.py      the nit-game sweeps behind results/
 src/solve_cmd.cpp   solve / query / check commands
 src/handrank.*      starting-hand classes and rankings
 src/library.*       reference library: manifest, staleness, suit-relabelled lookup

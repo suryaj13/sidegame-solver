@@ -31,7 +31,7 @@ bool Engine::init(const SolveSpec& s, const std::string& cacheDir, const std::st
     spec = s;
     toyDeals.clear();
     toyCdf.clear();
-    if (spec.game != PLO4 && spec.game != PLOJACK && spec.game != PINEAPPLE && spec.game != DRAMAHA) { if (err) *err = "solver games: plo4, plojack, pineapple, dramaha"; return false; }
+    if (spec.game != PLO4 && spec.game != PLOJACK && spec.game != PINEAPPLE && spec.game != DRAMAHA && spec.game != HOLDEM) { if (err) *err = "solver games: plo4, plojack, pineapple, dramaha, holdem"; return false; }
     if (spec.pineMode < PINE_FLOP || spec.pineMode > PINE_PRE) { if (err) *err = "unknown pineapple discard rule"; return false; }
     if (spec.tree.players < 2 || spec.tree.players > MAX_PLAYERS) { if (err) *err = "players must be 2-6"; return false; }
     if (spec.flop[0] == spec.flop[1] || spec.flop[0] == spec.flop[2] || spec.flop[1] == spec.flop[2]) {
@@ -44,6 +44,15 @@ bool Engine::init(const SolveSpec& s, const std::string& cacheDir, const std::st
     }
     tree.build(spec.tree);
     const int opp = spec.tree.players - 1;
+    if (spec.game == HOLDEM) {
+        std::vector<float> avg(1326, 0.f);
+        for (int p = 0; p < spec.tree.players; p++)
+            for (int i = 0; i < 1326; i++) avg[(size_t)i] += (spec.range[p].empty() ? 1.f : spec.range[p][(size_t)i]) / (float)spec.tree.players;
+        hold.build(spec.flop, avg, opp, threads);
+        setBucketCounts();
+        indexTree();
+        return true;
+    }
     if (spec.game == PINEAPPLE || spec.game == DRAMAHA) {
         // These two are rebuilt every time (about a second for pineapple, several for dramaha); no disk cache yet.
         if (verbose) { printf("building hand groups and the %s rule for %s ...\n", spec.game == DRAMAHA ? "draw" : "discard", cardsStr(spec.flop, 3).c_str()); fflush(stdout); }
@@ -69,7 +78,7 @@ bool Engine::initShape(const SolveSpec& s, std::string* err) {
     spec = s;
     toyDeals.clear();
     toyCdf.clear();
-    if (spec.game != PLO4 && spec.game != PLOJACK && spec.game != PINEAPPLE && spec.game != DRAMAHA) { if (err) *err = "solver games: plo4, plojack, pineapple, dramaha"; return false; }
+    if (spec.game != PLO4 && spec.game != PLOJACK && spec.game != PINEAPPLE && spec.game != DRAMAHA && spec.game != HOLDEM) { if (err) *err = "solver games: plo4, plojack, pineapple, dramaha, holdem"; return false; }
     if (spec.pineMode < PINE_FLOP || spec.pineMode > PINE_PRE) { if (err) *err = "unknown pineapple discard rule"; return false; }
     if (spec.tree.players < 2 || spec.tree.players > MAX_PLAYERS) { if (err) *err = "players must be 2-6"; return false; }
     tree.build(spec.tree);
@@ -82,7 +91,7 @@ void Engine::setBucketCounts() {
     sideOn = spec.side.on();
     for (int w = 0; w < MAX_PLAYERS; w++) {
         double d[SIDE_MAX_PLAYERS] = {0};
-        if (sideOn && w < spec.tree.players) sideDelta(spec.side, spec.tree.players, w, d);
+        if (sideOn && w < spec.tree.players) sideDelta(spec.side, spec.side.table > spec.tree.players ? spec.side.table : spec.tree.players, w, d);
         for (int p = 0; p < MAX_PLAYERS; p++) sideD[w][p] = (float)d[p];
     }
     nb[0] = nb[1] = Abstraction::FT_BUCKETS;
@@ -198,6 +207,32 @@ struct Dealer {
             const ToyDeal& d = e.toyDeals[(size_t)(std::upper_bound(e.toyCdf.begin(), e.toyCdf.end(), u) - e.toyCdf.begin())];
             memcpy(it.bucket, d.bucket, sizeof it.bucket);
             memcpy(it.rank, d.rank, sizeof it.rank);
+            it.nstub = 0;
+            return;
+        }
+        if (e.spec.game == HOLDEM) {
+            const HoldemAbs& ha = e.hold;
+            int turn, river;
+            for (;;) {  // deal until every seat holds a hand its range accepts
+                dealFront(live, 49, 2 * n + 2, *it.rng);
+                bool ok = true;
+                for (int p = 0; p < n && ok; p++) {
+                    const std::vector<float>& w = e.spec.range[p];
+                    if (!w.empty()) { const float x = w[(size_t)pairId(live[2 * p], live[2 * p + 1])]; ok = x >= 1.f || it.rng->uniform() < x; }
+                }
+                if (ok) break;
+            }
+            turn = live[2 * n];
+            river = live[2 * n + 1];
+            const Card board[5] = {e.spec.flop[0], e.spec.flop[1], e.spec.flop[2], (Card)turn, (Card)river};
+            const uint8_t* rb = &ha.riverBin[(size_t)runoutId(turn, river) * 7463];
+            for (int p = 0; p < n; p++) {
+                const int pid = pairId(live[2 * p], live[2 * p + 1]);
+                it.bucket[0][p] = ha.flopBucket[(size_t)pid];
+                it.bucket[1][p] = ha.turnBucket[(size_t)turn * 1326 + (size_t)pid];
+                it.rank[p] = holdemRank(live[2 * p], live[2 * p + 1], board, 5);
+                it.bucket[2][p] = rb[it.rank[p]];
+            }
             it.nstub = 0;
             return;
         }
@@ -1088,11 +1123,12 @@ bool Engine::save(const Strategy& st, const std::string& path, SolveFormat forma
     h.game = spec.game;
     h.players = spec.tree.players;
     // Bit 0: the hit/stand order.  With a side game on: bits 1-18 the pots each seat has won this
-    // round (three bits a seat), bits 19-30 the payout in quarter antes.  Zero in every older file.
+    // round (three bits a seat), bits 19-27 the payout in quarter antes, bits 28-30 the table size.  Zero in every older file.
     h.bjButtonFirst = spec.bjButtonFirst ? 1 : 0;
     if (spec.side.on()) {
         for (int i = 0; i < SIDE_MAX_PLAYERS; i++) h.bjButtonFirst |= (std::min(spec.side.won[i], SIDE_MAX_WON) & 7) << (1 + 3 * i);
-        h.bjButtonFirst |= ((int)std::lround(spec.side.val * 4) & 0xFFF) << 19;
+        h.bjButtonFirst |= ((int)std::lround(spec.side.val * 4) & 0x1FF) << 19;  // up to 127.75
+        h.bjButtonFirst |= (spec.side.table & 7) << 28;
     }
     for (int s = 0; s < 3; s++) {
         h.nSizes[s] = (int32_t)std::min<size_t>(4, spec.tree.betSizes[s].size());
@@ -1174,7 +1210,8 @@ bool Engine::loadSpec(const std::string& path, SolveSpec& spec) {
     spec.side.kind = h.flop[3] >> 2;
     if (spec.side.kind != SIDE_NONE) {
         for (int i = 0; i < SIDE_MAX_PLAYERS; i++) spec.side.won[i] = (h.bjButtonFirst >> (1 + 3 * i)) & 7;
-        spec.side.val = ((h.bjButtonFirst >> 19) & 0xFFF) / 4.0;
+        spec.side.val = ((h.bjButtonFirst >> 19) & 0x1FF) / 4.0;
+        spec.side.table = (h.bjButtonFirst >> 28) & 7;
     }
     for (int s = 0; s < 3; s++) {
         if (h.nSizes[s] < 0 || h.nSizes[s] > 4) return false;
@@ -1303,6 +1340,15 @@ int Engine::variantBucket(int street, const std::vector<Card>& handIn, int turn,
     std::vector<Card> hand(handIn);
     sortCards(hand.data(), (int)hand.size());
     const Card board[5] = {spec.flop[0], spec.flop[1], spec.flop[2], (Card)(turn < 0 ? 0 : turn), (Card)(river < 0 ? 0 : river)};
+    if (spec.game == HOLDEM) {
+        if (hand.size() != 2) return -1;
+        const size_t pid = (size_t)pairId(hand[0], hand[1]);
+        if (street == 0) return hold.flopBucket[pid];
+        if (street == 1) return hold.turnBucket[(size_t)turn * 1326 + pid];
+        const uint16_t r = holdemRank(hand[0], hand[1], board, 5);
+        if (note) { snprintf(buf, sizeof buf, "your hand makes: %s\n", rankCategory(r)); *note = buf; }
+        return hold.riverBin[(size_t)runoutId(turn, river) * 7463 + r];
+    }
     if (spec.game == PINEAPPLE) {
         const bool discards = spec.pineMode != PINE_LAZY;
         if (hand.size() == 2) {
@@ -1363,7 +1409,7 @@ int Engine::variantBucket(int street, const std::vector<Card>& handIn, int turn,
 }
 
 int Engine::handBucket(int street, const std::vector<Card>& hand, int turn, int river) const {
-    if (spec.game == PINEAPPLE || spec.game == DRAMAHA) {
+    if (spec.game == PINEAPPLE || spec.game == DRAMAHA || spec.game == HOLDEM) {
         if (street < 0 || street > 2) return -1;
         uint64_t used = 0;
         for (int i = 0; i < 3; i++) used |= 1ULL << spec.flop[i];
@@ -1418,7 +1464,7 @@ std::string Engine::describeNode(const Strategy& st, int node, const std::vector
     o << buf;
 
     int myBucket = -1;
-    if ((spec.game == PINEAPPLE || spec.game == DRAMAHA) && !hand.empty()) {
+    if ((spec.game == PINEAPPLE || spec.game == DRAMAHA || spec.game == HOLDEM) && !hand.empty()) {
         uint64_t used = 0;
         bool clash = false;
         for (int i = 0; i < 3; i++) used |= 1ULL << spec.flop[i];
@@ -1431,7 +1477,7 @@ std::string Engine::describeNode(const Strategy& st, int node, const std::vector
             std::string note;
             myBucket = variantBucket(nd.street, hand, turn, river, &note);
             o << note;
-            if (myBucket == 255) myBucket = -1;
+            if (myBucket == 255) { myBucket = -1; if (spec.game == HOLDEM) o << "(that hand is not in any seat's range)\n"; }
         }
     } else if (hand.size() == 4) {
         uint32_t idx = handIndex4Unsorted(hand.data());
@@ -1490,7 +1536,7 @@ std::string Engine::describeNode(const Strategy& st, int node, const std::vector
 std::string Engine::exportJson(const Strategy& st, double minReach) const {
     std::ostringstream o;
     o.precision(3);
-    o << "{\"game\":\"" << (spec.game == PLOJACK ? "plojack" : spec.game == PINEAPPLE ? "pineapple" : spec.game == DRAMAHA ? "dramaha" : "plo4")
+    o << "{\"game\":\"" << (spec.game == PLOJACK ? "plojack" : spec.game == PINEAPPLE ? "pineapple" : spec.game == DRAMAHA ? "dramaha" : spec.game == HOLDEM ? "holdem" : "plo4")
       << "\",\"discard\":\"" << (spec.game == PINEAPPLE ? pineModeName(spec.pineMode) : "") << "\",\"side\":\""
       << (spec.side.on() ? sideDescribe(spec.side, spec.tree.players) : std::string()) << "\",\"flop\":\"" << cardsStr(spec.flop, 3)
       << "\",\"players\":" << spec.tree.players << ",\"stack\":" << spec.tree.stack << ",\"iterations\":" << st.iterations

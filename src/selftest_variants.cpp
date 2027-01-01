@@ -17,6 +17,8 @@ void dramahaSimulateDraw(const DramahaAbs& da, const Card* hand, int players, co
 void pineSimulateDiscard(const PineAbs* pa, int mode, const Card* flop, const Card* hand, int players, uint64_t iters, uint64_t seed, int threads,
                          double* total, double* se);
 
+bool preflopSelfCheck(int players, double nit, const int* won, uint64_t iters, double* vpip, double* ev, double* worstGain, double* evSum);  // preflop.cpp
+
 namespace {
 
 int failures = 0;
@@ -689,6 +691,80 @@ void sideGameTests() {
     }
 }
 
+void holdemTests() {
+    printf("[43] hold'em before the flop: chips conserved, the check finds nothing, a nit game loosens every seat\n");
+    {
+        double vp[6], ev[6], gain, sum, vp2[6], ev2[6], gain2, sum2;
+        preflopSelfCheck(2, 0, nullptr, 4000000, vp, ev, &gain, &sum);
+        VCHECK(std::fabs(sum) < 1e-6 && gain < 0.02, "heads-up: results sum to %.6f, a re-trained seat gains %.3f big blinds", sum, gain);
+        VCHECK(vp[0] > 0.6 && vp[0] < 0.97 && ev[1] > ev[0], "heads-up: the small blind plays %.0f%% of hands and earns %.3f against %.3f", 100 * vp[0], ev[0], ev[1]);
+        preflopSelfCheck(3, 0, nullptr, 3000000, vp, ev, &gain, &sum);
+        preflopSelfCheck(3, 3, nullptr, 3000000, vp2, ev2, &gain2, &sum2);
+        VCHECK(std::fabs(sum) < 1e-6 && std::fabs(sum2) < 1e-4 && gain < 0.03 && gain2 < 0.03, "three-handed: sums %.6f / %.6f, gains %.3f / %.3f", sum, sum2, gain, gain2);
+        VCHECK(vp2[0] > vp[0] + 0.05 && vp2[1] > vp[1] + 0.05, "a nit game at 3 big blinds should loosen the button (%.0f%% -> %.0f%%) and the small blind (%.0f%% -> %.0f%%)",
+               100 * vp[0], 100 * vp2[0], 100 * vp[1], 100 * vp2[1]);
+        printf("    three-handed, hands played by choice: button %.0f%% -> %.0f%%, small blind %.0f%% -> %.0f%%, big blind %.0f%% -> %.0f%% with a nit game at 3\n",
+               100 * vp[0], 100 * vp2[0], 100 * vp[1], 100 * vp2[1], 100 * vp[2], 100 * vp2[2]);
+    }
+    printf("[44] hold'em from the flop: ranges, a heads-up pot at a six-handed nit table\n");
+    {
+        const std::vector<float> all = topRange(100), ten = topRange(10);
+        double sAll = 0, sTen = 0;
+        for (int i = 0; i < 1326; i++) { sAll += all[(size_t)i]; sTen += ten[(size_t)i]; }
+        const std::vector<Card> aa = cards("AsAd"), junk = cards("7s2d");
+        VCHECK(std::fabs(sAll - 1326) < 1e-6 && std::fabs(sTen - 132.6) < 0.01 && ten[(size_t)pairId(aa[0], aa[1])] == 1.f && ten[(size_t)pairId(junk[0], junk[1])] == 0.f,
+               "ranges: all hands %.1f combinations, top 10%% %.1f", sAll, sTen);
+        SolveSpec spec;
+        spec.game = HOLDEM;
+        const std::vector<Card> flop = cards("Ks7d2c");
+        for (int i = 0; i < 3; i++) spec.flop[i] = flop[(size_t)i];
+        spec.tree.players = 2;
+        spec.tree.ante = 2.75;
+        spec.tree.stack = 97.5;
+        spec.range[0] = topRange(40);
+        spec.rangePct[0] = 40;
+        spec.side.kind = SIDE_NIT;
+        spec.side.val = 3;
+        spec.side.table = 6;
+        spec.side.won[3] = 1;  // one of the four players not in the hand is already safe
+        Engine e;
+        std::string err;
+        const bool ok = e.init(spec, "", "", 2, &err, false);
+        VCHECK(ok, "engine init: %s", err.c_str());
+        if (ok) {
+            std::vector<float> s = passive(e);
+            const std::vector<float>* seats[MAX_PLAYERS] = {&s, &s};
+            double ev[2];
+            const uint64_t N = 500000;
+            e.simulate(seats, nullptr, N, 21, ev, 2);
+            // Dealt here: seat 1 from the top 40%, seat 2 any two cards, checked down; five players hold a chip.
+            Rng rng(5);
+            Card deck[49];
+            int m = 0;
+            for (int c = 0; c < 52; c++) if (c != flop[0] && c != flop[1] && c != flop[2]) deck[m++] = (Card)c;
+            SideGame g = spec.side;
+            double win[6], lose[6], sum[2] = {0, 0};
+            sideDelta(g, 6, 0, win);
+            sideDelta(g, 6, 1, lose);
+            VCHECK(std::fabs(win[0] - 3.6) < 1e-9 && std::fabs(win[1] + 0.9) < 1e-9, "five chips left at 3: scooping is worth %.3f and costs the other player %.3f (want 3.6 and -0.9)", win[0], win[1]);
+            for (uint64_t n = 0; n < N;) {
+                dealFront(deck, 49, 6, rng);
+                const float w = spec.range[0][(size_t)pairId(deck[0], deck[1])];
+                if (w < 1.f && rng.uniform() >= w) continue;
+                n++;
+                const Card board[5] = {flop[0], flop[1], flop[2], deck[4], deck[5]};
+                const uint16_t r0 = holdemSlow(deck[0], deck[1], board, 5), r1 = holdemSlow(deck[2], deck[3], board, 5);
+                sum[0] += r0 > r1 ? 2.75 + win[0] : r0 < r1 ? -2.75 + lose[0] : 0;
+                sum[1] += r1 > r0 ? 2.75 + lose[1] : r1 < r0 ? -2.75 + win[1] : 0;
+            }
+            VCHECK(std::fabs(sum[0] / (double)N - ev[0]) < 0.04 && std::fabs(sum[1] / (double)N - ev[1]) < 0.04, "engine %.3f, %.3f; separate deal-out %.3f, %.3f", ev[0],
+                   ev[1], sum[0] / (double)N, sum[1] / (double)N);
+            VCHECK(ev[0] > ev[1] + 0.3, "the seat with the stronger range should do better checked down (%.3f against %.3f)", ev[0], ev[1]);
+            printf("    checked down, top 40%% against any two: %.3f and %.3f big blinds (deal-out %.3f and %.3f)\n", ev[0], ev[1], sum[0] / (double)N, sum[1] / (double)N);
+        }
+    }
+}
+
 }  // namespace
 
 int runVariantTests() {
@@ -697,6 +773,7 @@ int runVariantTests() {
     pineappleTests();
     dramahaTests();
     sideGameTests();
+    holdemTests();
     return failures;
 }
 

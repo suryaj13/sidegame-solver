@@ -512,17 +512,19 @@ const ask = {
     draw: { players: 3, flop: 'Th9h2c', hand: 'AhAdKh7s2d' },
     discard: { players: 3, discard: 'flop', flop: 'Th9h2c', hand: 'AhKh7s' },
     side: { players: 6, side: 'nit', sideVal: '3', won: '' },
+    preflop: { players: 6, side: 'none', sideVal: '3', won: '', show: '' },
     hand: { game: 'plojack', players: 4, hand: 'AhKhTsTd' },
     equity: { game: 'plo4', hands: 'AsKsQdJd, random, random', board: 'Th9h2c', board2: '' },
     raw: { cmd: 'library' },
   },
 };
-const ASK_MODES = [['bj', 'Hit or stand'], ['spot', 'Bet or check'], ['draw', 'Dramaha draw'], ['discard', 'Pineapple discard'], ['side', 'Nit / squid value'], ['hand', 'Starting hand'], ['equity', 'Equity'], ['raw', 'Any command']];
+const ASK_MODES = [['bj', 'Hit or stand'], ['spot', 'Bet or check'], ['draw', 'Dramaha draw'], ['discard', 'Pineapple discard'], ['side', 'Nit / squid value'], ['preflop', "Hold'em preflop"], ['hand', 'Starting hand'], ['equity', 'Equity'], ['raw', 'Any command']];
 const ASK_HELP = {
   bj: 'The blackjack half at showdown. Give your four cards and the full board and it works out which two are your blackjack hand, then answers for the cards you can see. Without cards it answers from your total alone.',
   spot: 'A bomb pot betting spot. Stored PLO4 and PLO + blackjack flops answer at once. Any other flop, every pineapple and dramaha spot, and anything with a nit or squid game on is solved here, which takes a minute or two depending on how many cores you have. In dramaha give the five cards you hold now: before the draw on the flop, after it on the turn and river.',
   draw: 'Dramaha: which cards to keep. Shows the draw rule the betting solver uses for your hand and deals the best options out against opponents who draw by the same rule. Takes a few seconds to build the rule for the flop.',
   discard: 'Pineapple: which of your three cards to throw away. Shows the discard rule the betting solver uses and deals all three choices out against opponents who discard by the same rule.',
+  preflop: "No-limit hold'em before the flop, 2 to 6 players, with or without a nit or squid game (amounts in big blinds; pots won is in seat order UTG, HJ, CO, BTN, SB, BB). Hands that see a flop are dealt to showdown with no more betting, so use it to compare runs, not as a chart. Six-handed takes about a minute.",
   side: 'What the nit game (stand-up game) or the squid game makes the next pot worth to each seat, beyond the chips in it. Pots won is one number per seat in betting order, first to act first; leave it empty for a fresh round.',
   hand: 'How much of the pot four cards win before the flop against random hands.',
   equity: 'Pot share for known or random hands. List one hand per player, separated by commas, and write "random" for an unknown hand.',
@@ -626,6 +628,12 @@ function drawAsk() {
     fields.push(
       askField('sideVal', v.side === 'nit' ? 'Nit payout, antes per player' : 'Squid payout, antes per squid', { placeholder: '3' }),
       askField('won', 'Pots won this round, by seat', { placeholder: Array(v.players).fill(0).join(','), note: 'First to act first, button last. Empty for a fresh round.' }));
+  } else if (ask.mode === 'preflop') {
+    segs.push(players(2), askSeg('side', 'Side game', SIDES));
+    if (v.side !== 'none') fields.push(
+      askField('sideVal', v.side === 'nit' ? 'Nit payout, big blinds per player' : 'Squid payout, big blinds per squid', { placeholder: '3' }),
+      askField('won', 'Pots won this round, by seat', { placeholder: Array(v.players).fill(0).join(','), note: 'UTG first, big blind last. Empty for a fresh round.' }));
+    fields.push(askField('show', 'Show the range after this action', { placeholder: 'f/f/f', note: 'Optional. f fold, c call or limp, r raise, joined with /. f/f/f is the button when three players have folded.', wide: true }));
   } else if (ask.mode === 'hand') {
     segs.push(askSeg('game', 'Game', GAMES), players(2));
     fields.push(askField('hand', 'Your four cards', { cards: [4], placeholder: 'AhKhTsTd' }));
@@ -702,6 +710,13 @@ function askArgs() {
     if (v.discard !== 'flop') return ['discard', '--discard', 'pre', '--hand', cards(v.hand), '--players', v.players];
     if ((parseCards(v.flop) || []).length !== 3) return 'Give the flop.';
     return ['discard', '--flop', cards(v.flop), '--hand', cards(v.hand), '--players', v.players];
+  }
+  if (ask.mode === 'preflop') {
+    const side = askSideArgs(v);
+    if (typeof side === 'string') return side;
+    const a = ['preflop', '--players', v.players].concat(side);
+    if (v.show.trim()) a.push('--show', v.show.replace(/\s/g, ''));
+    return a;
   }
   if (ask.mode === 'side') {
     const side = askSideArgs(v);

@@ -8,7 +8,8 @@ namespace sg {
 
 std::string TreeConfig::describe() const {
     std::ostringstream o;
-    o << players << " players, ante 1, " << stack << " antes behind, bets ";
+    if (ante == 1.0) o << players << " players, ante 1, " << stack << " antes behind, bets ";
+    else o << players << " players, " << ante << " each in the pot, " << stack << " behind, bets ";
     for (int s = 0; s < 3; s++) {
         o << (s == 0 ? "flop" : s == 1 ? " turn" : " river") << " {";
         for (size_t i = 0; i < betSizes[s].size(); i++) o << (i ? "," : "") << (int)std::lround(betSizes[s][i] * 100) << "%";
