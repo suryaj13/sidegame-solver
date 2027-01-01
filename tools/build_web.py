@@ -11,6 +11,7 @@ through `./sgs bj-chart --showdown-policy ... --json`, so that part needs the bi
 the viewer keeps only the random-hands charts.
 
     python3 tools/build_web.py --library     # only web/data/library.json, after the library changed
+    python3 tools/build_web.py --findings    # that and web/data/findings.json, after a sweep
 """
 import json, os, re, subprocess, sys, tempfile
 
@@ -170,10 +171,98 @@ def showdown_charts():
     return records, notes
 
 
+def write_findings():
+    """web/data/findings.json: the headline numbers on the Side games tab, straight from the sweep CSVs in
+    results/.  Only averages of CSV columns; a note is left out when its rows are missing."""
+    import csv
+    res = os.path.join(ROOT, "results")
+
+    def load(name):
+        p = os.path.join(res, name)
+        return list(csv.DictReader(open(p))) if os.path.exists(p) else []
+
+    def mean(xs):
+        xs = list(xs)
+        return sum(xs) / len(xs) if xs else None
+
+    def pc(x):
+        return "%.0f%%" % (100 * x)
+
+    notes = []
+    pre, flops, bombs = load("nit_preflop.csv"), load("nit_flops.csv"), load("side_bombpots.csv")
+
+    def vpip(tag):
+        return mean(float(r["vpip"]) for r in pre if r["tag"] == tag)
+
+    v0, v3, v10 = vpip("fresh-6p-nit0"), vpip("fresh-6p-nit3"), vpip("fresh-6p-nit10")
+    if None not in (v0, v3, v10):
+        notes.append(["%s \u2192 %s \u2192 %s" % (pc(v0), pc(v3), pc(v10)),
+                      "Hands played before the flop, six-handed hold'em, as the nit payout goes 0, 3, 10 big blinds. "
+                      "Everyone loosens up, because a pot now carries the payout with it."])
+    e = {t: mean(float(r["ends_preflop"]) for r in pre if r["tag"] == t) for t in ("fresh-6p-nit0", "fresh-6p-nit10")}
+    if None not in e.values():
+        notes.append(["%s \u2192 %s" % (pc(e["fresh-6p-nit0"]), pc(e["fresh-6p-nit10"])),
+                      "Hands that end before the flop, payout 0 against 10. Stealing the blinds stops working: "
+                      "a fold gives the raiser a free scoop, so somebody calls."])
+
+    def bomb(side, pay, col="vs_pot_bet_fold", game=None):
+        return mean(float(r[col]) for r in bombs if r["tag"].endswith("-fresh") and r["side"] == side and float(r["payout"]) == pay
+                    and (game is None or r["tag"].startswith(game + "-")))
+
+    f0, f3, f10 = bomb("none", 0), bomb("nit", 3), bomb("nit", 10)
+    if None not in (f0, f3, f10):
+        notes.append(["%s \u2192 %s \u2192 %s" % (pc(f0), pc(f3), pc(f10)),
+                      "How often the next player folds to a pot-sized bet on the flop of a three-handed bomb pot, nit payout 0, 3, 10 antes, "
+                      "averaged over PLO, PLO with blackjack, pineapple and dramaha on five flops. Folding hands the bettor the whole round."])
+    s3, r3 = bomb("squid", 3), bomb("squid-rising", 3)
+    if None not in (f0, s3, r3):
+        notes.append(["%s \u2192 %s \u2192 %s" % (pc(f0), pc(s3), pc(r3)),
+                      "The same fold, with no side game, a squid game at 3 antes, and a progressive squid game at 3 antes. "
+                      "Making each squid worth more than the last raises the price of giving a pot away."])
+
+    def flop_last(pay):
+        return mean(1 - float(r["last_check"]) for r in flops if r["tag"].endswith("-nit%g-fresh" % pay))
+
+    b0, b3, b10 = flop_last(0), flop_last(3), flop_last(10)
+    if None not in (b0, b3, b10):
+        notes.append(["%s \u2192 %s \u2192 %s" % (pc(b0), pc(b3), pc(b10)),
+                      "How often the preflop raiser bets a hold'em flop when checked to, nit payout 0, 3, 10 big blinds, over eight flops. "
+                      "The bets also get bigger: the pot-sized bet takes over from the small one."])
+
+    def button(game, side, pay):
+        return mean(float(r["result_by_seat"].split()[-1]) for r in bombs if r["tag"].endswith("-fresh") and r["tag"].startswith(game + "-")
+                    and r["side"] == side and float(r["payout"]) == pay)
+
+    p0, p10, j0, j10 = button("plo4", "none", 0), button("plo4", "nit", 10), button("plojack", "none", 0), button("plojack", "nit", 10)
+    if None not in (p0, p10, j0, j10):
+        notes.append(["%+.2f \u2192 %+.2f" % (p0, p10),
+                      "What the button wins per hand in a PLO bomb pot (antes), nit payout 0 against 10: position is worth three times as much. "
+                      "With a blackjack half it goes %+.2f to %+.2f: a scoop needs both halves there, so acting last on the betting buys much less." % (j0, j10)])
+    rule = []
+    for name in sorted(os.listdir(os.path.join(res, "rules"))) if os.path.isdir(os.path.join(res, "rules")) else []:
+        if name.startswith("discard_flop_"):
+            rows = list(csv.DictReader(open(os.path.join(res, "rules", name))))
+            rule.append((mean(float(r["pot_given_up"]) for r in rows), mean(1.0 if r["best_dealt_out"] == "-" else 0.0 for r in rows)))
+    if rule:
+        notes.append(["%.2f%% of the pot" % (100 * mean(x for x, _ in rule)),
+                      "What the pineapple discard rule gives up on average against the best discard, measured by dealing out %d random hands "
+                      "on each of %d flops. It picks the best discard %s of the time." % (1500, len(rule), pc(mean(y for _, y in rule)))])
+    n_solves = len({r["tag"] for r in pre}) + len(flops) + len(bombs)
+    out = {"notes": notes, "source": "From %d solves in the results folder of the repository. Equilibria of simplified games, checked by a best responder; "
+                                     "compare the numbers with each other rather than reading them as exact frequencies." % n_solves}
+    with open(os.path.join(DATA, "findings.json"), "w") as f:
+        json.dump(out, f, indent=1, ensure_ascii=False)
+        f.write("\n")
+    print("findings.json: %d notes from %d solves" % (len(notes), n_solves))
+
+
 def main():
     os.makedirs(DATA, exist_ok=True)
     write_library()
     if "--library" in sys.argv[1:]:
+        return
+    write_findings()
+    if "--findings" in sys.argv[1:]:
         return
     charts = json.load(open(os.path.join(OUT, "bj_charts.json")))
     shares, gains = parse_bj_check(os.path.join(OUT, "bj_check.log"))

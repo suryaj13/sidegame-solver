@@ -44,6 +44,7 @@ button{font:inherit;color:inherit;cursor:pointer}
   </a>
   <nav class="tabs" aria-label="Views">
     <a class="tab" href="#bomb-pot" id="tab-bomb-pot">Strategy</a>
+    <a class="tab" href="#side-games" id="tab-side-games">Side games</a>
     <a class="tab" href="#hit-stand" id="tab-hit-stand">Hit or stand</a>
     <a class="tab" href="#ask" id="tab-ask">Ask the solver</a>
     <a class="tab" href="#library" id="tab-library">Library</a>
@@ -81,6 +82,62 @@ td.c.r{background:transparent;color:var(--muted);font-weight:600}
 .notes b{font:800 28px/1 var(--display);text-transform:uppercase}
 .notes span{font-size:14.5px;color:var(--muted)}
 </style>
+<style>
+.sg-rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.sg-rules article{border:1px solid var(--line);border-radius:12px;background:#fff;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.sg-rules h3{font-size:16px;font-weight:600}
+.sg-rules p{font-size:14px;color:var(--muted);margin:0}
+.sg-rules .ex{font:500 12.5px/1.5 var(--mono, ui-monospace,monospace);color:var(--ink);background:var(--well);border-radius:7px;padding:6px 8px}
+.sg-calc{border:1px solid var(--line);border-radius:12px;background:#fff;padding:16px;display:flex;flex-direction:column;gap:14px}
+.sg-calc h3,.sg-find h3{font-size:18px;font-weight:600}
+.sg-pay{display:flex;align-items:center;gap:6px}
+.sg-pay input{width:84px;min-height:36px;padding:4px 8px;border:1px solid var(--line2);border-radius:8px;font:500 15px/1.2 var(--body);background:#fff;color:var(--ink)}
+.sg-tablebox{overflow:auto}
+table.sg{border-collapse:collapse;width:100%;min-width:560px;font-size:14px}
+table.sg th,table.sg td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+table.sg th{font:500 12px/1.3 var(--body);color:var(--muted);vertical-align:bottom;white-space:normal}
+table.sg th:first-child,table.sg td:first-child{text-align:left}
+table.sg td.num{font:600 15px/1 var(--display);letter-spacing:.02em}
+table.sg td.pos{color:#1d7a55}
+table.sg td.neg{color:#b8442a}
+.sg-step{display:inline-flex;align-items:center;gap:6px}
+.sg-step button{width:32px;height:32px;border:1px solid var(--line2);border-radius:8px;background:#fff;font:600 16px/1 var(--body);color:var(--ink)}
+.sg-step button[disabled]{opacity:.35;cursor:default}
+.sg-step output{min-width:1.6em;text-align:center;font:600 15px/1 var(--display)}
+.sg-tag{display:inline-block;margin-left:8px;padding:2px 7px;border-radius:999px;font:500 11.5px/1.4 var(--body);background:var(--panel2);color:var(--muted)}
+.sg-tag.risk{background:#fdecc8;color:#7a5200}
+.sg-find{display:flex;flex-direction:column;gap:12px}
+</style>
+<section class="view" id="view-side-games" hidden>
+  <h2>Side games</h2>
+  <p>A side game is a bet that runs on top of the poker for a whole round of hands. It changes what a pot is worth: winning one can save you from paying the table, so hands that are a fold in normal poker become a call or a bet. This page has the rules, a calculator for what the next pot is worth to each seat, and what the solver found.</p>
+  <div class="sg-rules">
+    <article><h3>Nit game</h3><p>Everyone starts the round holding a chip. Scoop a pot and your chip is gone: you are safe. The last player still holding one pays every other player the payout.</p><p class="ex">6 players, payout 3: the loser pays 15</p></article>
+    <article><h3>Squid game</h3><p>Every pot you scoop earns a squid, and you can hold several. The round ends when one player has none. That player pays every other player the payout for each squid they hold.</p><p class="ex">stacks 3, 1, 1, 2, 1, 0 at payout 2: the loser pays 16</p></article>
+    <article><h3>Progressive squid</h3><p>The same round, but each squid in a stack is worth one more than the last: a stack of one is worth 1, two is 3, three is 6, four is 10. Winning a second and third pot keeps mattering.</p><p class="ex">stacks 3, 1, 1, 2, 1, 0 at payout 2: the loser pays 24</p></article>
+    <article><h3>Doubling squid</h3><p>Each squid is worth twice the last: stacks are worth 1, 3, 7, 15. The biggest stack takes most of what the loser pays, so a player who is already safe still fights for pots.</p><p class="ex">stacks 3, 1, 1, 2, 1, 0 at payout 2: the loser pays 26</p></article>
+  </div>
+  <p class="muted">Only a scooped pot counts. Winning when everyone folds counts; a chopped pot does not, and in a split-pot game (blackjack bomb pots, dramaha) you need both halves.</p>
+
+  <div class="sg-calc">
+    <h3>What is the next pot worth?</h3>
+    <div class="controls">
+      <div class="ctl"><span id="lbl-sg-kind">Game</span><div class="seg" id="seg-sg-kind" role="group" aria-labelledby="lbl-sg-kind"></div></div>
+      <div class="ctl"><span id="lbl-sg-n">Players</span><div class="seg" id="seg-sg-n" role="group" aria-labelledby="lbl-sg-n"></div></div>
+      <div class="ctl"><label for="sg-pay" id="lbl-sg-pay">Payout</label><div class="sg-pay"><input id="sg-pay" type="number" min="0.25" max="100" step="0.25" value="3" inputmode="decimal"><span class="muted">antes or big blinds</span></div></div>
+    </div>
+    <div class="sg-tablebox"><table class="sg" id="sg-table"></table></div>
+    <p class="callout" id="sg-read"></p>
+    <p class="muted">How it is worked out: every later pot is taken to go to a player picked at random, and the round is played to its end from the position you set. "The round is worth" is what a seat expects to collect or pay from here. "Scooping the next pot adds" is how much that number moves if this seat wins the pot in front of it, which is the extra money the pot carries for that seat beyond the chips in it. Real tables are not random (players who need a pot fight harder for it), so treat these as a starting point; the solver uses the same numbers.</p>
+  </div>
+
+  <div class="sg-find">
+    <h3>What the solver found</h3>
+    <div class="notes" id="sg-notes"></div>
+    <p class="muted" id="sg-source">Loading the results.</p>
+  </div>
+</section>
+
 <section class="view" id="view-hit-stand">
   <h2>Hit or stand</h2>
   <p>The blackjack half of the split-pot game. Your blackjack hand is the two cards that do not play in your PLO hand. Hit cards come face down and a bust is announced as a stand, so the only thing anyone sees is how many cards each player took.</p>
@@ -237,7 +294,7 @@ h1,h2,h3{font-family:var(--header);text-transform:none;letter-spacing:-.02em;lin
 .lede{margin:20px 0 0;color:var(--muted);max-width:80ch}
 .view{gap:16px;padding-top:20px}
 .view h2{font-size:24px;font-weight:600}
-.ctl > span,.field > span{font:500 12px/1.3 var(--body);text-transform:none;letter-spacing:0}
+.ctl > span,.ctl > label,.field > span{font:500 12px/1.3 var(--body);text-transform:none;letter-spacing:0;color:var(--muted)}
 .seg{gap:2px;padding:3px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);width:fit-content}
 .seg button{border:0;border-radius:7px;background:none;min-height:32px;min-width:36px;padding:4px 11px;font:500 13.5px/1.3 var(--body);color:var(--muted)}
 .seg button[aria-pressed="true"]{background:#fff;border:0;color:var(--ink);box-shadow:0 1px 2px #1f253033,0 -2px 0 var(--mark) inset}
@@ -291,6 +348,7 @@ code{font-family:var(--mono);font-size:.92em;background:var(--panel2);padding:1p
 @media (max-width:640px){.appbar .out{display:none}.tabs{order:3;width:100%}.tab{flex:1;text-align:center;padding:6px 4px}}
 </style>
 
+<script src="sidegames.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const el = (tag, attrs = {}, ...kids) => {
@@ -575,7 +633,7 @@ function renderLibrary() {
 const GAMES = [['plo4', 'PLO4'], ['plojack', 'PLO + blackjack']];
 const BET_GAMES = [...GAMES, ['pineapple', 'Pineapple'], ['dramaha', 'Dramaha']];
 const DISCARDS = [['flop', 'After the flop betting'], ['lazy', 'Never (two of three play)'], ['pre', 'Before the flop']];
-const SIDES = [['none', 'None'], ['nit', 'Nit game'], ['squid', 'Squid game']];
+const SIDES = [['none', 'None'], ['nit', 'Nit game'], ['squid', 'Squid game'], ['squid-rising', 'Progressive squid'], ['squid-doubling', 'Doubling squid']];
 const HAND_SIZE = { plo4: [4], plojack: [4], pineapple: [2, 3], dramaha: [5] };
 const ask = {
   mode: 'bj', worker: null, busy: false, id: 0, t0: 0, tick: null, cores: navigator.hardwareConcurrency || 2, built: null,
@@ -729,7 +787,8 @@ function askSideArgs(v) {
   if (v.side === 'none') return [];
   const val = Number(v.sideVal);
   if (!(val > 0)) return 'Give the side-game payout in antes, like 3.';
-  const a = ['--' + v.side, val];
+  const a = v.side === 'nit' ? ['--nit', val] : ['--squid', val];
+  if (v.side.startsWith('squid-')) a.push('--squid-scoring', v.side.slice(6));
   if (v.won.trim()) {
     const won = v.won.split(/[\s,]+/).filter(Boolean);
     if (won.length !== v.players || won.some((w) => !/^[0-7]$/.test(w))) return `Pots won needs ${v.players} numbers from 0 to 7, one per seat.`;
@@ -892,9 +951,62 @@ async function initAsk() {
   askCommand();
 }
 
+/* ---------- side games ---------- */
+const sg = { kind: 'nit', n: 6, won: [0, 0, 0, 0, 0, 0] };
+const SG_KINDS = [['nit', 'Nit game'], ['squid', 'Squid'], ['rising', 'Progressive squid'], ['doubling', 'Doubling squid']];
+function sgMoney(x) { return (x > 0.004 ? '+' : x < -0.004 ? '\u2212' : '') + Math.abs(x).toFixed(2); }
+function sgCell(x) { return el('td', { class: 'num ' + (x > 0.004 ? 'pos' : x < -0.004 ? 'neg' : ''), text: sgMoney(x) }); }
+function drawSideGames() {
+  segment($('seg-sg-kind'), SG_KINDS, sg.kind, (v) => { sg.kind = v; if (v === 'nit') sg.won = sg.won.map((w) => Math.min(w, 1)); drawSideGames(); });
+  segment($('seg-sg-n'), [2, 3, 4, 5, 6].map((n) => [n, String(n)]), sg.n, (v) => { sg.n = v; drawSideGames(); });
+  const nit = sg.kind === 'nit', kind = nit ? 'nit' : 'squid', scoring = nit || sg.kind === 'squid' ? 'flat' : sg.kind;
+  const pay = Math.min(100, Math.max(0, parseFloat($('sg-pay').value) || 0));
+  const won = sg.won.slice(0, sg.n);
+  const over = SideGames.roundOver(won);
+  const v = SideGames.sideValues(kind, scoring, pay, won);
+  const head = el('tr', {}, el('th', { text: 'Seat' }), el('th', { text: nit ? 'Pots scooped (1 = safe)' : 'Squids' }),
+    el('th', { text: 'The round is worth' }), el('th', { text: 'Scooping the next pot adds' }), el('th', { text: 'and costs each player still at risk' }));
+  const rows = [];
+  let bestSeat = -1, bestAdd = -1, bestCost = 0, safeAdd = null;
+  for (let i = 0; i < sg.n; i++) {
+    const d = over ? null : SideGames.sideDelta(kind, scoring, pay, won, i);
+    let risk = 0, cnt = 0;
+    if (d) for (let j = 0; j < sg.n; j++) if (j !== i && won[j] === 0) { risk += d[j]; cnt++; }
+    if (d && won[i] === 0 && d[i] > bestAdd) { bestAdd = d[i]; bestSeat = i; bestCost = cnt ? -risk / cnt : 0; }
+    if (d && won[i] > 0 && safeAdd === null) safeAdd = d[i];
+    const minus = el('button', { type: 'button', text: '\u2212', 'aria-label': 'Seat ' + (i + 1) + ': one fewer', onclick: () => { sg.won[i]--; drawSideGames(); } });
+    const plus = el('button', { type: 'button', text: '+', 'aria-label': 'Seat ' + (i + 1) + ': one more', onclick: () => { sg.won[i]++; drawSideGames(); } });
+    if (won[i] <= 0) minus.disabled = true;
+    if (won[i] >= (nit ? 1 : 9)) plus.disabled = true;
+    rows.push(el('tr', {}, el('td', {}, 'Seat ' + (i + 1), el('span', { class: 'sg-tag' + (won[i] ? '' : ' risk'), text: won[i] ? 'safe' : 'at risk' })),
+      el('td', {}, el('span', { class: 'sg-step' }, minus, el('output', { text: String(won[i]) }), plus)),
+      sgCell(v[i]), d ? sgCell(d[i]) : el('td', { text: '' }), d && cnt ? sgCell(risk / cnt) : el('td', { text: '' })));
+  }
+  $('sg-table').replaceChildren(el('thead', {}, head), el('tbody', {}, ...rows));
+  const atRisk = won.filter((w) => w === 0).length;
+  let read;
+  if (!(pay > 0)) read = 'Set a payout above zero.';
+  else if (atRisk === 0) read = 'Everyone has a pot, so nobody pays. Set at least one seat to 0.';
+  else if (atRisk === 1) read = 'The round is over: seat ' + (won.indexOf(0) + 1) + ' is the only one without a pot and pays ' + (-v[won.indexOf(0)]).toFixed(2) + ' in total.';
+  else {
+    read = 'For a player still at risk, scooping the next pot is worth ' + bestAdd.toFixed(2) + ' on top of the chips in it, and watching another player at risk scoop it costs ' + bestCost.toFixed(2) + ': a swing of ' + (bestAdd + bestCost).toFixed(2) + ' between the two. ';
+    read += 'In a bomb pot with 1 ante from each of the ' + sg.n + ' players, the ' + sg.n + ' in the middle plays like ' + (sg.n + bestAdd).toFixed(1) + ' for that player. ';
+    if (safeAdd === null) read += 'Nobody is safe yet.';
+    else if (nit) read += 'A safe player gains nothing from the side game by winning again, so they can play their normal game while the others are forced to loosen up.';
+    else read += 'A player who already has a squid still gains ' + safeAdd.toFixed(2) + ' from another one, so nobody gets to sit the round out.';
+  }
+  $('sg-read').textContent = read;
+}
+async function loadFindings() {
+  const f = await (await fetch('data/findings.json')).json();
+  $('sg-notes').replaceChildren(...f.notes.map(([b, s]) => el('div', {}, el('b', { text: b }), el('span', { text: s }))));
+  $('sg-source').replaceChildren(f.source + ' ', el('a', { href: 'https://github.com/suryaj13/sidegame-solver/blob/main/PAPER.md', text: 'Read the write-up' }), '.');
+}
+$('sg-pay').addEventListener('input', drawSideGames);
+
 /* ---------- views ---------- */
 function showView() {
-  const views = ['hit-stand', 'bomb-pot', 'ask', 'library'];
+  const views = ['hit-stand', 'bomb-pot', 'side-games', 'ask', 'library'];
   const view = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'bomb-pot';
   for (const v of views) {
     $('view-' + v).hidden = v !== view;
@@ -903,7 +1015,9 @@ function showView() {
 }
 addEventListener('hashchange', showView);
 showView();
+drawSideGames();
 initAsk();
+loadFindings().catch(() => { $('sg-source').textContent = 'The results did not load. Run python3 tools/build_web.py --findings.'; });
 loadBJ().catch(() => { $('bj-share').textContent = 'The chart data did not load. If you opened this file directly, serve the folder instead: python3 -m http.server'; });
 loadLibrary().catch(() => { $('lib-summary').textContent = 'The library list did not load. Run python3 tools/build_web.py --library, and if you opened this file directly, serve the folder instead: python3 -m http.server'; });
 loadSolves().catch(() => { $('bp-title').textContent = 'The solved hands did not load'; $('bp-sub').textContent = 'If you opened this file directly, serve the folder instead: python3 -m http.server'; });

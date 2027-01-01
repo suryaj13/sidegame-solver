@@ -14,3 +14,5 @@ jobs:
         run: ./sgs selftest
       - name: viewer library list matches the manifest
         run: python3 tools/build_web.py --library && git diff --exit-code -- web/data/library.json
+      - name: the page's side-game calculator matches the solver
+        run: python3 tools/check_sidegames_js.py
