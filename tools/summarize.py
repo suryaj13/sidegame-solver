@@ -130,6 +130,49 @@ def flops(rows, o):
     o.append(table(["State", "Payout", "Flops", "Big blind leads", "Opener bets when checked to", "of which pot-sized (share of hands)", "Opener folds to a pot lead"], body))
 
 
+def bombpots(rows, o):
+    if not rows:
+        return
+    names = {"PLO4": "PLO4", "PLO/blackjack split": "PLO + blackjack", "pineapple": "Pineapple", "dramaha": "Dramaha"}
+    gains = [float(r["largest_gain"]) for r in rows if float(r["largest_gain"]) >= 0]
+    o.append("## Three-handed bomb pots, all four games\n")
+    o.append("%d solves, 6M deals each. One ante each, 20 behind, bets of half pot or pot and one pot-sized raise per street; payouts in antes. "
+             "In the quick check after each solve the most a seat gained by deviating was %.3f antes (median %.3f).\n" % (len(rows), max(gains), sorted(gains)[len(gains) // 2]))
+    fresh = [r for r in rows if r["tag"].endswith("-fresh")]
+    games = list(collections.OrderedDict((r["game"], 1) for r in fresh))
+    sides = list(collections.OrderedDict(((r["side"], float(r["payout"])), 1) for r in fresh))
+    label = lambda s: "no side game" if s[0] == "none" else "%s %g" % s
+
+    def avg(game, side, fn):
+        rs = [r for r in fresh if r["game"] == game and (r["side"], float(r["payout"])) == side]
+        return sum(fn(r) for r in rs) / len(rs) if rs else None
+
+    def grid(title, fn, fmt=pct):
+        o.append("### %s (average over the flops)\n" % title)
+        o.append(table(["Game"] + [label(s) for s in sides], [[names.get(g, g)] + ["" if avg(g, s, fn) is None else fmt(avg(g, s, fn)) for s in sides] for g in games]))
+
+    grid("Fresh round: how often first to act bets", lambda r: float(r["first_bet_small"]) + float(r["first_bet_pot"]))
+    grid("Fresh round: how often the button bets when checked to", lambda r: float(r["last_bet_small"]) + float(r["last_bet_pot"]))
+    grid("Fresh round: the button's pot-sized bets when checked to (share of hands)", lambda r: float(r["last_bet_pot"]))
+    grid("Fresh round: how often the next seat folds to a pot-sized bet from first to act", lambda r: float(r["vs_pot_bet_fold"]))
+    grid("Fresh round: what the button earns per hand, antes (chips plus side-game prospects)", lambda r: float(r["result_by_seat"].split()[-1]), lambda x: "%+.2f" % x)
+    grid("Fresh round: what first to act earns per hand, antes", lambda r: float(r["result_by_seat"].split()[0]), lambda x: "%+.2f" % x)
+    st = [r for r in rows if not r["tag"].endswith("-fresh")]
+    if st:
+        o.append("### Nit game at 3 antes, by who is already safe (average of two flops)\n")
+        body = []
+        for g in games:
+            for name in ("first-safe", "middle-safe", "button-safe"):
+                rs = [r for r in st if r["game"] == g and r["tag"].endswith(name)]
+                if not rs:
+                    continue
+                a = lambda fn: sum(fn(r) for r in rs) / len(rs)
+                body.append([names.get(g, g), name.replace("-", " "), pct(a(lambda r: float(r["first_bet_small"]) + float(r["first_bet_pot"]))),
+                             pct(a(lambda r: float(r["last_bet_small"]) + float(r["last_bet_pot"]))), pct(a(lambda r: float(r["vs_pot_bet_fold"]))),
+                             " / ".join("%+.2f" % a(lambda r, i=i: float(r["result_by_seat"].split()[i])) for i in range(3))])
+        o.append(table(["Game", "State", "First to act bets", "Button bets when checked to", "Next seat folds to a pot bet", "Result: first / middle / button"], body))
+
+
 def main():
     o = ["# Nit game sweeps\n",
          "Made by `python3 tools/summarize.py` from the CSV files in this folder, which `python3 tools/sweep.py all` fills "
@@ -137,6 +180,7 @@ def main():
          "of the round goes to a random player (README, \"Nit game and squid game, as implemented\").\n"]
     preflop(load("nit_preflop.csv"), o)
     flops(load("nit_flops.csv"), o)
+    bombpots(load("side_bombpots.csv"), o)
     open(os.path.join(RES, "RESULTS.md"), "w").write("\n".join(o))
     print("wrote results/RESULTS.md")
 

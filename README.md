@@ -217,8 +217,9 @@ starting hand are solved separately, with no grouping.
   first, then the ones who folded. Who scoops this pot changes what the round is worth to the two in the hand,
   and the solver counts exactly that.
 
-`tools/sweep.py` runs both over many configurations and `results/` holds what came out (one line per solve in
-the CSV files, the setup in the columns).
+`tools/sweep.py` runs both, and the four bomb-pot games, over 270 configurations; `results/` holds what came out
+(one line per solve in the CSV files, the setup in the columns), and [PAPER.md](PAPER.md) is the write-up: what
+the nit game and the squid game do to strategy, with the method and the limits.
 
 ## What the solver found
 

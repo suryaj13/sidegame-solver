@@ -3,7 +3,8 @@
 
     python3 tools/sweep.py preflop          # no-limit hold'em before the flop (results/nit_preflop.csv)
     python3 tools/sweep.py flops            # heads-up hold'em pots from the flop (results/nit_flops.csv)
-    python3 tools/sweep.py all [--list]     # both; --list prints the commands without running them
+    python3 tools/sweep.py bombpots         # three-handed bomb pots, every game, with and without side games (results/side_bombpots.csv)
+    python3 tools/sweep.py all [--list]     # everything; --list prints the commands without running them
 
 A run whose tag is already in the CSV is skipped, so an interrupted sweep picks up where it stopped.
 Every number in the CSVs comes from these commands; the setup is in the columns.
@@ -72,15 +73,37 @@ def flop_runs():
     return [(t, c + ["--csv", os.path.join(RES, "nit_flops.csv"), "--tag", t]) for t, c in out]
 
 
+BOMB_FLOPS = [("Th9h2c", "two-tone, connected"), ("Ks8d3c", "king-high dry"), ("9s8d6c", "connected rainbow"), ("Qh7h7c", "paired"), ("Jh8h4h", "monotone")]
+BOMB_GAMES = ["plo4", "plojack", "pineapple", "dramaha"]
+
+
+def bomb_runs():
+    """Three-handed bomb pots, every game: 1 ante each, 20 behind, bets of half pot or pot.
+    Payouts are in antes.  Seats: first to act, middle, button."""
+    out = []
+    base = ["solve", "--players", 3, "--iters", 6000000, "--csv-check", 1500000, "--out", "/tmp/sweep_solve.bin"]
+    for game in BOMB_GAMES:
+        for flop, _ in BOMB_FLOPS:
+            for side, pay in (("none", 0), ("nit", 1), ("nit", 3), ("nit", 10), ("squid", 3)):
+                cmd = base + ["--game", game, "--flop", flop] + ([] if side == "none" else ["--" + side, pay])
+                out.append(("%s-%s-%s%g-fresh" % (game, flop, side, pay), cmd))
+        # Who is already safe, on two flops, nit game at 3 antes.
+        for flop in ("Th9h2c", "Ks8d3c"):
+            for name, won in (("first-safe", "1,0,0"), ("button-safe", "0,0,1"), ("middle-safe", "0,1,0")):
+                out.append(("%s-%s-nit3-%s" % (game, flop, name), base + ["--game", game, "--flop", flop, "--nit", 3, "--won", won]))
+    return [(t, c + ["--csv", os.path.join(RES, "side_bombpots.csv"), "--tag", t]) for t, c in out]
+
+
 def main():
     what = sys.argv[1] if len(sys.argv) > 1 else "all"
-    runs = (preflop_runs() if what in ("preflop", "all") else []) + (flop_runs() if what in ("flops", "all") else [])
+    runs = ((preflop_runs() if what in ("preflop", "all") else []) + (flop_runs() if what in ("flops", "all") else []) +
+            (bomb_runs() if what in ("bombpots", "all") else []))
     if "--list" in sys.argv:
         for t, c in runs:
             print("./sgs " + " ".join(str(x) for x in c))
         return
     os.makedirs(RES, exist_ok=True)
-    have = done_tags(os.path.join(RES, "nit_preflop.csv")) | done_tags(os.path.join(RES, "nit_flops.csv"))
+    have = done_tags(os.path.join(RES, "nit_preflop.csv")) | done_tags(os.path.join(RES, "nit_flops.csv")) | done_tags(os.path.join(RES, "side_bombpots.csv"))
     todo = [(t, c) for t, c in runs if t not in have]
     print("%d runs, %d already done" % (len(runs), len(runs) - len(todo)), flush=True)
     for i, (tag, cmd) in enumerate(todo):
