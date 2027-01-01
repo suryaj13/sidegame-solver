@@ -157,7 +157,7 @@ const LibEntry* Library::findSolve(const SolveSpec& want, int perm[4], std::stri
             if (skipped) *skipped += "  skipped library entry " + e.id + ": file " + e.file + " is missing or not a solve\n";
             continue;
         }
-        if (have.game != want.game || !sameTree(have.tree, want.tree)) continue;
+        if (have.game != want.game || have.pineMode != want.pineMode || !(have.side == want.side) || !sameTree(have.tree, want.tree)) continue;
         if (have.game == PLOJACK && have.bjButtonFirst != want.bjButtonFirst) continue;
         if (!suitMapBetween(want.flop, have.flop, perm)) continue;
         std::string why = problem(e);
@@ -209,7 +209,7 @@ std::vector<const LibEntry*> Library::similarSolves(const SolveSpec& want, int k
         if (e.kind != "solve") continue;
         SolveSpec have;
         if (!Engine::loadSpec(path(e), have)) continue;
-        if (have.game != want.game || !sameTree(have.tree, want.tree)) continue;
+        if (have.game != want.game || have.pineMode != want.pineMode || !(have.side == want.side) || !sameTree(have.tree, want.tree)) continue;
         if (have.game == PLOJACK && have.bjButtonFirst != want.bjButtonFirst) continue;
         const double d = textureDistance(wt, flopTexture(have.flop));
         if (d < 0 || !problem(e).empty()) continue;

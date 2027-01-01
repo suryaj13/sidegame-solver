@@ -23,9 +23,72 @@ static bool parseSizes(const std::string& s, std::vector<double>& out) {
     return !out.empty() && out.size() <= 3;
 }
 
+// How many cards --hand may have for a game (none is always fine).
+bool sideFromArgs(const Args& a, int players, SideGame& g, std::string* err);
+
+bool handSizeFits(const SolveSpec& spec, size_t n) {
+    if (n == 0) return true;
+    if (spec.game == DRAMAHA) return n == 5;
+    if (spec.game == PINEAPPLE) return n == 3 || (n == 2 && spec.pineMode != PINE_LAZY);
+    return n == 4;
+}
+const char* handSizeHelp(const SolveSpec& spec) {
+    if (spec.game == DRAMAHA) return "--hand needs five different cards in dramaha (on the turn and river: the hand you hold after the draw), e.g. AhAdKh7s2c";
+    if (spec.game == PINEAPPLE) return "--hand needs three different cards in pineapple, e.g. AhKh7s (two on the turn or river once the third is gone)";
+    return "--hand needs four different cards, e.g. AhKhQsJs";
+}
+std::string gameTitle(const SolveSpec& spec) {
+    std::string s = gameName(spec.game);
+    if (spec.game == PINEAPPLE) s += std::string(" (") + pineModeText(spec.pineMode) + ")";
+    if (spec.side.on()) s += " with the " + sideDescribe(spec.side, spec.tree.players);
+    return s;
+}
+
+std::string sideDescribe(const SideGame& g, int n) {
+    if (!g.on()) return "no side game";
+    char b[160];
+    std::string won;
+    bool any = false;
+    for (int i = 0; i < n; i++) { won += (i ? "," : "") + std::to_string(g.won[i]); any = any || g.won[i]; }
+    if (g.kind == SIDE_NIT) snprintf(b, sizeof b, "nit game (last chip pays %.4g antes to each player; pots won so far by seat: %s)", g.val, any ? won.c_str() : "none");
+    else snprintf(b, sizeof b, "squid game (the player with none pays %.4g antes per squid; squids by seat: %s)", g.val, any ? won.c_str() : "none");
+    return b;
+}
+
+// --nit X or --squid X (antes), and --won a,b,c: pots each seat has scooped this round, in betting order.
+bool sideFromArgs(const Args& a, int players, SideGame& g, std::string* err) {
+    g = SideGame();
+    if (a.has("nit") && a.has("squid")) { *err = "give --nit or --squid, not both"; return false; }
+    if (!a.has("nit") && !a.has("squid")) {
+        if (a.has("won")) { *err = "--won needs --nit or --squid"; return false; }
+        return true;
+    }
+    g.kind = a.has("nit") ? SIDE_NIT : SIDE_SQUID;
+    const double v = a.num(a.has("nit") ? "nit" : "squid", 0);
+    g.val = std::round(v * 4) / 4;  // kept in quarter antes
+    if (!(g.val > 0) || g.val > 1000) { *err = "the side-game payout must be between 0.25 and 1000 antes, e.g. --nit 3"; return false; }
+    if (players > SIDE_MAX_PLAYERS) { *err = "side games cover up to 6 players"; return false; }
+    if (a.has("won")) {
+        const std::vector<std::string> w = splitStr(a.str("won"), ',');
+        if ((int)w.size() != players) { *err = "--won needs one number per seat in betting order (first to act first, button last), e.g. --won 0,1,0"; return false; }
+        int none = 0;
+        for (int i = 0; i < players; i++) {
+            const int k = atoi(w[(size_t)i].c_str());
+            if (k < 0 || k > SIDE_MAX_WON || w[(size_t)i].empty()) { *err = "--won takes numbers from 0 to 7"; return false; }
+            g.won[i] = g.kind == SIDE_NIT ? (k > 0 ? 1 : 0) : k;
+            if (!k) none++;
+        }
+        if (none < 2) { *err = "with fewer than two players still without a win the round is over: there is nothing left to play for"; return false; }
+    }
+    return true;
+}
+
 // Reads the spot (game, flop, players, stacks, bet sizes) from the command line.
 bool solveSpecFromArgs(const Args& a, SolveSpec& spec, std::string* err) {
-    if (!parseGame(a.str("game", "plo4"), spec.game)) { *err = "unknown game (use plo4 or plojack)"; return false; }
+    if (!parseGame(a.str("game", "plo4"), spec.game)) { *err = "unknown game (use plo4, plojack, pineapple or dramaha)"; return false; }
+    if (!parsePineMode(a.str("discard", "flop"), spec.pineMode)) { *err = "--discard is flop (after the flop betting), lazy (never) or pre (before the flop)"; return false; }
+    if (spec.game != PINEAPPLE) spec.pineMode = PINE_FLOP;
+    if (!sideFromArgs(a, (int)a.integer("players", 3), spec.side, err)) return false;
     std::vector<Card> flop;
     if (!parseCards(a.str("flop", ""), flop) || flop.size() != 3) { *err = "give a flop of three different cards, e.g. --flop Th9h2c"; return false; }
     for (int i = 0; i < 3; i++) spec.flop[i] = flop[i];
@@ -75,7 +138,7 @@ int cmdSolve(const Args& a) {
     if (!e.init(spec, a.str("cache", ""), a.str("policy", "data/bj_policy.bin"), threads, &err)) { printf("error: %s\n", err.c_str()); return 1; }
     std::unique_ptr<BJLinePolicy> linePol;
     if (!useShowdownPolicy(a, e, linePol)) return 1;
-    printf("%s bomb pot on %s: %s\n", gameName(spec.game), cardsStr(spec.flop, 3).c_str(), spec.tree.describe().c_str());
+    printf("%s bomb pot on %s: %s\n", gameTitle(spec).c_str(), cardsStr(spec.flop, 3).c_str(), spec.tree.describe().c_str());
     printf("tree: %zu nodes, %d/%d/%d decision points (flop/turn/river), %llu strategy numbers\n", e.tree.nodes.size(),
            e.tree.numDecision[0], e.tree.numDecision[1], e.tree.numDecision[2], (unsigned long long)e.entries);
     fflush(stdout);
@@ -135,9 +198,9 @@ int cmdQuery(const Args& a) {
     int node = e.tree.walk(a.str("path", ""), &err);
     if (node < 0) { printf("%s\n", err.c_str()); return 1; }
     std::vector<Card> hand, tc, rc;
-    if (!parseCards(a.str("hand", ""), hand) || (hand.size() != 0 && hand.size() != 4)) { printf("--hand needs four cards\n"); return 1; }
+    if (!parseCards(a.str("hand", ""), hand) || !handSizeFits(e.spec, hand.size())) { printf("%s\n", handSizeHelp(e.spec)); return 1; }
     if (!parseCards(a.str("turn", ""), tc) || tc.size() > 1 || !parseCards(a.str("river", ""), rc) || rc.size() > 1) { printf("bad --turn / --river\n"); return 1; }
-    printf("%s bomb pot, flop %s, %s, %llu deals\n", gameName(e.spec.game), cardsStr(e.spec.flop, 3).c_str(),
+    printf("%s bomb pot, flop %s, %s, %llu deals\n", gameTitle(e.spec).c_str(), cardsStr(e.spec.flop, 3).c_str(),
            e.spec.tree.describe().c_str(), (unsigned long long)st.iterations);
     printf("%s", e.describeNode(st, node, hand, tc.empty() ? -1 : tc[0], rc.empty() ? -1 : rc[0]).c_str());
     return 0;
@@ -452,7 +515,7 @@ int cmdCheck(const Args& a) {
     if (!useShowdownPolicy(a, e, linePol)) return 1;
     // The seat results print as they arrive, after a header that needs the baseline: so the
     // baseline line is printed from the first callback.
-    printf("%s bomb pot, flop %s, %s\n", gameName(e.spec.game), cardsStr(e.spec.flop, 3).c_str(), e.spec.tree.describe().c_str());
+    printf("%s bomb pot, flop %s, %s\n", gameTitle(e.spec).c_str(), cardsStr(e.spec.flop, 3).c_str(), e.spec.tree.describe().c_str());
     const Engine::CheckResult r = e.check(st, iters, simIters, threads, [&](int seat, const Engine::CheckResult& sofar) {
         if (seat == 0) {
             printf("winnings per hand by seat under the solved strategy (antes): ");

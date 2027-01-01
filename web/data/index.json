@@ -1,5 +1,8 @@
 [
 {"id":"plo4-3way","label":"PLO4, 3 players","file":"data/plo4-3way.json"},
 {"id":"plo4-4way","label":"PLO4, 4 players","file":"data/plo4-4way.json"},
-{"id":"plojack-3way","label":"PLO + blackjack, 3 players","file":"data/plojack-3way.json"}
+{"id":"plojack-3way","label":"PLO + blackjack, 3 players","file":"data/plojack-3way.json"},
+{"id":"pineapple-3way","label":"Pineapple, 3 players","file":"data/pineapple-3way.json"},
+{"id":"dramaha-3way","label":"Dramaha, 3 players","file":"data/dramaha-3way.json"},
+{"id":"plo4-3way-nit3","label":"PLO4 + nit game, 3 players","file":"data/plo4-3way-nit3.json"}
 ]

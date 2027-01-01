@@ -22,6 +22,9 @@ int cmdBjShowdownTrain(const Args& a);
 int cmdBjShowdownCheck(const Args& a);
 int cmdAdvise(const Args& a);
 int cmdLibrary(const Args& a);
+int cmdDraw(const Args& a);
+int cmdDiscard(const Args& a);
+int cmdSide(const Args& a);
 }
 using namespace sg;
 
@@ -33,8 +36,8 @@ static const char* DEFAULT_BJ = "data/bj_policy.bin";
 
 static int usage() {
     printf(
-        "sgs - side-game solver (bomb pots, PLO/blackjack split)\n\n"
-        "  sgs equity   --game plo4|plo5|holdem|pineapple|plojack --hands AsKsQdJd,random,random\n"
+        "sgs - side-game solver (bomb pots: PLO4, PLO/blackjack split, pineapple, dramaha)\n\n"
+        "  sgs equity   --game plo4|plo5|holdem|pineapple|plojack|dramaha --hands AsKsQdJd,random,random\n"
         "               [--board Th9h2c] [--board2 7s7d2h] [--dead ...] [--iters 500000]\n"
         "  sgs bj-train [--players 2-6] [--iters 20000000] [--out data/bj_policy.bin]\n"
         "  sgs bj-chart [--players 3] [--policy data/bj_policy.bin] [--json out.json]\n"
@@ -44,7 +47,8 @@ static int usage() {
         "               then --showdown-policy file with bj-ev --solve, bj-check --solve, bj-chart [--line checked|bet];\n"
         "               bj-chart --table 6 --line bet --players 3 prints the library's re-solved chart\n"
         "  sgs rank-hands [--game plo4|plojack|holdem|pineapple] [--players 3] [--samples 20000] [--out file.tsv]\n"
-        "  sgs solve    --flop Th9h2c [--game plo4|plojack] [--players 3] [--stack 20] [--iters 20000000]\n"
+        "  sgs solve    --flop Th9h2c [--game plo4|plojack|pineapple|dramaha] [--players 3] [--stack 20] [--iters 20000000]\n"
+        "               [--discard flop|lazy|pre]        (pineapple: when the third card goes)\n"
         "               [--out out/solve.bin]            (see README for all options)\n"
         "  sgs query    --solve out/solve.bin [--path \"\"] [--hand AsKsQdJd] [--turn 5c] [--river 2d]\n"
         "  sgs check    --solve out/solve.bin [--iters 4000000] [--from-scratch]   best-response check\n"
@@ -52,6 +56,10 @@ static int usage() {
         "  sgs advise   --flop Th9h2c [--hand AhKhQsJs] [--path x/b50] ...  what do I do here? (library first, live otherwise)\n"
         "  sgs advise   --bj --players 4 --seat 2 --pat 1 --total 16        hit or stand?\n"
         "  sgs advise   --hand AhKhTsTd [--game plojack] [--players 4]       how good is this starting hand?\n"
+        "  sgs draw     --flop Th9h2c --hand AhAdKh7s2c [--players 3]        dramaha: which cards to keep\n"
+        "  sgs discard  --flop Th9h2c --hand AhKh7s [--players 3]            pineapple: which card to throw\n"
+        "  sgs side     --nit 3 --players 6 [--won 0,0,1,0,0,0]              nit / squid game: what a pot is worth\n"
+        "               (add --nit X or --squid X and --won to solve or advise to solve with the side game on)\n"
         "  sgs library  [--verbose]                                          list the reference library and what is stale\n"
         "  sgs selftest\n\n"
         "Every command uses all CPU cores by default; pass --threads N to change that.\n");
@@ -340,6 +348,9 @@ static int run(int argc, char** argv) {
     if (cmd == "repack") return cmdRepack(a);
     if (cmd == "advise") return cmdAdvise(a);
     if (cmd == "library") return cmdLibrary(a);
+    if (cmd == "draw") return cmdDraw(a);
+    if (cmd == "discard") return cmdDiscard(a);
+    if (cmd == "side") return cmdSide(a);
     return usage();
 }
 

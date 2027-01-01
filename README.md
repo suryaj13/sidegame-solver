@@ -1,7 +1,8 @@
 # Side game solver
 
-A solver for the poker side games a home game actually plays: PLO4 bomb pots, and the PLO / blackjack
-split-pot game. One C++ binary (`sgs`), no dependencies, plus a small web viewer for the results.
+A solver for the poker side games a home game actually plays: PLO4 bomb pots, the PLO / blackjack
+split-pot game, pineapple and dramaha bomb pots, and the nit game or squid game running on top of any
+of them. One C++ binary (`sgs`), no dependencies, plus a small web viewer for the results.
 
 **[Open it in the browser](https://suryaj13.github.io/sidegame-solver/)**: the charts, the solved hands, and the
 solver itself under "Ask the solver", compiled to WebAssembly and running on your own cores. No install, no account.
@@ -14,13 +15,16 @@ What it does today:
 | Hit/stand solver | Full strategy for the blackjack half, 2 to 6 players, every seat; and solved again for the showdowns the betting solves really reach, 3 to 6 players dealt in | Done, both pass a best-response check |
 | Bomb pot betting solver | Flop-to-river strategy for one flop, 2 to 6 players, PLO4 or the blackjack split game | Done for 3 and 4 players with two bet sizes, and for 5 and 6 players with one (pot); 5 and 6 with two sizes run but need very long solves |
 | Web viewer | Hit/stand charts, a click-through explorer for solved hands, and "Ask the solver": `sgs` itself in the browser, on every core | Done |
+| Pineapple bomb pots (added 2026-12-31) | Betting solver for three-card bomb pots with the discard after the flop betting (crazy pineapple), never (lazy) or before the flop; `sgs discard` for which card to throw | First version: 2 to 6 players, the discard is a fixed rule, not solved with the betting. See "Pineapple, as implemented" |
+| Dramaha bomb pots (added 2026-12-31) | Betting solver for five-card dramaha (half the pot to the best Omaha hand, half to the best five cards in hand, one draw after the flop betting); `sgs draw` for which cards to keep | First version: 2 to 6 players, the draw is a fixed rule, and the betting does not use how many cards the others drew. See "Dramaha, as implemented" |
+| Nit game and squid game (added 2026-12-31) | `--nit X` or `--squid X` on `solve` and `advise`, for any of the games: every hand's result also counts what it does to each seat's side-game prospects; `sgs side` prints what a pot is worth | First version: the rest of the round is reckoned with a simple model. See "Nit game and squid game, as implemented" |
 | Reference library | Precomputed answers with a manifest; `sgs advise` looks there first and solves live otherwise | 119 entries: hit/stand values for 2 to 6 players (fresh hands, after taking a card, and at the showdowns solved strategies reach), hit/stand charts re-solved for those showdowns with their value tables, a best-response check of the hit/stand chart per table size, 84 solves (twelve flops three-, five- and six-handed, six flops four-handed), starting-hand rankings; see below |
 
 ## Quick start
 
 ```
 make            # builds ./sgs  (needs g++ with C++17)
-make test       # runs the built-in checks, about 35 seconds on 2 cores
+make test       # runs the built-in checks, about two minutes on 2 cores
 ```
 
 ```
@@ -28,13 +32,21 @@ make test       # runs the built-in checks, about 35 seconds on 2 cores
 ./sgs advise --bj --players 4 --seat 2 --pat 1 --total 16     # hit or stand?
 ./sgs advise --bj --players 3 --seat 1 --hand 2s3d7s9d --board 2h3h4h5c3c   # hit or stand with these exact cards?
 ./sgs equity --game plo4 --hands AsKsQdJd,random,random --board Th9h2c
+./sgs advise --game pineapple --flop Kd7s2h --hand AhKh7s --path x/x    # pineapple bomb pot (solved live)
+./sgs discard --flop Th9h2c --hand AhKh7s                               # pineapple: which card to throw
+./sgs advise --game dramaha --flop Kd7s2h --hand KsKh7d4c3c --path x/x  # dramaha bomb pot (solved live)
+./sgs draw --flop Th9h2c --hand AhAdKh7s2d                              # dramaha: which cards to keep
+./sgs side --nit 3 --players 6                                          # nit game: what a pot is worth
+./sgs advise --flop Kd7s2h --hand AsAdKsQd --path x/x --nit 3 --won 0,1,0   # PLO4 with a nit game on, seat 2 already safe
 ./sgs bj-chart --players 4
 ./sgs query --solve out/plo4_3way.bin
 ./sgs query --solve out/plo4_3way.bin --path x/x/b50/c/c --hand AhKhQsJs --turn 5d
 ```
 
-The repo ships with a trained hit/stand strategy (`data/bj_policy.bin`) and three solved hands on
-T♥ 9♥ 2♣ (`out/*.bin`), so every command above works straight after `make`.
+The repo ships with a trained hit/stand strategy (`data/bj_policy.bin`) and six solved hands on
+T♥ 9♥ 2♣ (`out/*.bin`: PLO4 three- and four-handed, the split game, pineapple, dramaha, and PLO4 with a nit
+game), so every command above works straight after `make`. [RESEARCH.md](RESEARCH.md) lists what is published
+on these games and how other people solve them.
 
 To open the viewer: `cd web && python3 -m http.server`, then visit http://localhost:8000. Its Library tab lists every
 library entry with its deal count and accuracy; `python3 tools/build_web.py --library` refreshes that list after
@@ -82,6 +94,93 @@ Three things were assumed. Each is one line to change if your game differs:
 2. **One player at a time.** Each player takes all their cards before the next player acts.
 3. **Tied PLO pairs.** If two different pairs from your hand make the same best PLO hand, you keep the
    better blackjack leftover.
+
+## Pineapple, as implemented
+
+Three hole cards each, a bomb pot (everyone antes, no betting before the flop), hold'em showdown with the two
+cards you keep. `--discard` says when the third card goes:
+
+| `--discard` | Game | What happens |
+|---|---|---|
+| `flop` (default) | Crazy pineapple | Bet the flop holding three cards, then everyone throws one face down, then turn and river |
+| `lazy` | Lazy pineapple (Tahoe) | Nobody throws anything; at showdown at most two of your three cards play |
+| `pre` | Pineapple | Everyone throws one card before the flop is dealt |
+
+**The discard is not solved with the betting.** Everyone throws the card a fixed rule names, and the betting is
+solved around that:
+
+- `flop`: keep the pair with the best chance of beating the other players by the river, averaged over every
+  turn and river, as if the others held random two-card hands.
+- `pre`: keep the pair that is the better hold'em starting hand against that many random hands (a table of 169
+  kinds of hand, 4,000 deals each, fixed seeds).
+
+`sgs discard` prints the rule's number for each of your three cards and deals all three choices out against
+opponents who discard by the rule. On the four test hands in the self-test the rule's card is within 1% of the pot
+of the best one dealt out. The discard is face down, so there is nothing to gain by throwing a card to mislead.
+
+Hand groups: 24 on the flop (by the three-card hand, after its discard), 24 on the turn, 15 on the river, cut
+from the hands people actually hold after the rule. A thrown card cannot come on the turn or river, and the
+groups know that.
+
+## Dramaha, as implemented
+
+Five hole cards each, a bomb pot. Half the pot goes to the best **Omaha** hand (exactly two of your cards with
+exactly three from the board) and half to the best **draw** hand (the five cards you hold at the end, high hands
+only). The order is: flop, a betting round, **one draw** (throw any number of cards and take that many new ones,
+first to act draws first), turn, a betting round, river, a betting round, showdown. A tie in either half splits
+that half.
+
+Three things were assumed. Say so if your game differs:
+
+1. **The draw comes after the flop betting**, and there is only one.
+2. **High draw.** Deuce-to-seven dramaha is not implemented.
+3. **Cards thrown away go back under the stock** if it runs out (it cannot run out with up to four players;
+   five-handed the stock is 22 cards and six-handed 17).
+
+**The draw is not solved with the betting**, and this is the part to be sceptical about:
+
+- Everyone draws by a fixed rule: of the 32 ways to play a hand, take the one with the best chance of winning
+  each half, reckoned against the hands the other players end up with after their own draws (three passes:
+  nobody draws, everybody draws by the first rule, everybody draws by the second). Standing pat is only considered
+  with a straight or better.
+- **The betting does not use how many cards the others drew.** Against a real table this is the biggest thing
+  missing: a player who stands pat has told you something, and the solver does not listen. It also never stands
+  pat as a bluff and never breaks a made hand to improve its Omaha half.
+- `sgs draw` prints the rule's numbers for a hand and deals the best options out against opponents who draw by
+  the same rule. On the five test hands in the self-test the rule's choice is within 1.5% of the pot of the best
+  option dealt out. On T♥ 9♥ 2♣ three-handed the rule draws 2.5 cards per player on average (self-test 39).
+
+Hand groups: 24 on the flop (12 bands of the rule's number for the hand, each split by whether the draw half or
+the Omaha half carries it), 32 on the turn (8 bands of Omaha strength, 4 of the finished draw hand), 60 on the
+river (15 bands of the Omaha hand, 4 of the draw hand).
+
+## Nit game and squid game, as implemented
+
+Both sit on top of the poker and pay only when a round ends. Until then all they do is make winning a pot worth
+more than the chips in it. Add one to `sgs solve` or `sgs advise` for any game:
+
+| Option | Game | Rules as implemented |
+|---|---|---|
+| `--nit X` | Nit game, also called the stand-up game | Everyone starts with a nit chip. Scooping a pot clears yours. The round ends when one player still holds a chip; that player pays every other player X antes |
+| `--squid X` | Squid game | Every pot scooped earns a squid, and a player can hold several. The round ends when one player has none; that player pays every other player X antes for each squid that player holds |
+
+`--won 0,1,0` says how many pots each seat has scooped this round, in betting order (first to act first, button
+last); leave it out for a fresh round.
+
+- **Only a scooped pot counts.** Winning when everyone folds counts. A tie does not, and in the split games
+  (PLO + blackjack, dramaha) you must win both halves outright.
+- **How it enters the solve.** At the end of every hand each seat gets its chips plus the change in what the
+  round is worth to it. That is per seat: the seat that scoops gains, and every seat still without a win loses
+  a little, because one fewer player stands between it and paying. `sgs side` prints the whole table.
+- **What a round is worth** is reckoned with one assumption: every later pot goes to one of the players at
+  random, all equally likely. Under it the numbers are exact (self-test 41 plays 400,000 rounds out per state and
+  agrees to 0.03 antes at a payout of 2). For the nit game it gives the published formula: in a fresh six-handed
+  round at a payout of 3, winning the pot instead of another chip-holder winning it is worth 6 × 3 / 5 = 3.6.
+- **What that assumption misses.** Players still holding a chip play more hands and win more pots than players
+  who are safe, so the real value of a pot is somewhat different, most of all late in a round. Solving the round
+  as a whole is on the roadmap.
+- Not implemented: squids that are worth more the more you hold, and multiplying the settlement by the number
+  of players with none.
 
 ## What the solver found
 
@@ -131,6 +230,28 @@ All three solves use 20 antes behind, bets of half pot or pot, and one pot-sized
 "Most a seat gains by deviating" is measured by freezing the other players on the solved strategy,
 letting one seat re-learn its play from scratch for 40 million deals, and comparing results. It is a
 measurement inside the solver's simplified game, not a promise against a human who plays outside it.
+
+### Pineapple, dramaha and the nit game on T♥ 9♥ 2♣
+
+Added 2026-12-31. Three players, 20 antes behind, bets of half pot or pot and one pot-sized raise per street, 20
+million deals each (2 cores, x86-64; the PLO4 row is the older solve above, for comparison). Results by seat and
+the check are from `sgs check --iters 10000000 --sim 4000000`.
+
+| Solve | Solve time | Result by seat, first to act → button (antes per hand) | Most a seat gains by deviating | First to act checks | Button bets when checked to |
+|---|---|---|---|---|---|
+| PLO4 | | −0.11, −0.04, +0.15 | 0.016 antes | 90% | 38% (36% half pot, 2% pot) |
+| Pineapple, discard after the flop betting | 72 s | −0.12, −0.03, +0.15 | 0.012 antes (+/- 0.006) | 86% | 41% (33% half pot, 7% pot) |
+| Dramaha | 131 s | −0.09, −0.03, +0.12 | 0.005 antes (+/- 0.004) | 80% | 48% (44% half pot, 4% pot) |
+| PLO4 with a nit game at 3 antes, fresh round | 77 s | −0.23, −0.06, +0.28 | 0.016 antes (+/- 0.007) | 89% | 41% (6% half pot, 34% pot) |
+
+- **Position is worth about the same in pineapple as in PLO4** on this flop, and a little less in dramaha, where
+  half the pot is decided by five cards the betting cannot move.
+- **The nit game nearly doubles what the button is worth** (+0.28 against +0.15; the nit row counts chips and the
+  change in each seat's nit-game prospects together). With 3 antes riding on who scoops, the button's bets
+  move from half pot to pot: it bets pot 34% of the time when checked to, against 2% without the nit game.
+- The dramaha and pineapple rows are answers to the games as implemented above, with the draw and the discard
+  fixed by rule. The small "gain by deviating" says the betting is well solved **inside** that simplified game;
+  it says nothing about what a player who draws differently, or who reads the draw counts, could gain.
 
 ### Six-handed bomb pots
 
@@ -221,6 +342,16 @@ Each check compares the fast code with something computed a second, slower way.
 | Betting engine on re-solved charts | With everyone checking and the random-hands chart on both lines the results are exactly the plain engine's; with the tell strategy the bettor earns less and both callers more; chips are conserved |
 | Stability measure | The "act differently" number on hand-built strategies: identical is 0, never-against-always is 1, groups weighted by how often they occur, unseen groups ignored |
 | Betting trainer on small games | The same trainer, simulator and best-response checker run on Kuhn poker, a two-street Leduc-style game and three-player Kuhn, where every deal can be listed. Kuhn must reach the textbook value of −1/18; the exact amount a perfect opponent could gain must be small and shrink with more deals; the checker's gain must never exceed the exact best reply and must come close to it |
+
+| Pineapple: rules, discard rule, hand groups | Three-card indexing is one-to-one; hold'em ranks against every five-card combination on 30,000 spots; on T♥ 9♥ 2♣ every live hand has a group on the flop and on every turn, the thrown card is the best by the rule's own numbers, and five hands throw the obvious card; river groups against a direct count over every three-card hand on three runouts; groups unchanged when the suits are renamed; the rule's discard within 1% of the pot of the best one dealt out on four hands |
+| Pineapple: lazy and before-the-flop | Best two of three against brute force on 20,000 hands; a discarded hand never beats the same hand with all three cards; the starting-hand table orders AA, KK, QQ, AKs, AKo as it should |
+| Pineapple: betting engine | With everyone checking to the river and the button betting pot with the top river group, each seat's result matches a separate deal-out with brute-force ranks (600,000 deals); a hand looked up by its two kept cards lands in the group of the three it came from or the next one |
+| Pineapple: solver | Learns a heads-up lazy-pineapple pot (a re-trained seat gains little against it and a lot against coin flips); solve files remember the discard rule and older files still read as PLO4 |
+| Dramaha: showdown and tables | The two halves are paid separately (a full house in hand against a flush on board splits; winning both scoops; equal hands split both); five-card Omaha ranks against brute force on 20,000 spots; a better hand never scores lower; draw-half tables equal a separate loop over every way to fill the hand; Omaha-half tables within 0.05 of a separate sample |
+| Dramaha: draw rule | A full house, an ace-high flush and a straight stand pat; trips and a pair of aces are kept; two pair draws one; the choice is the best of the rule's own options; dealt out on five hands it is within 2% of the pot of the best of its top seven options |
+| Dramaha: betting engine | With everyone checking to the river and the button betting pot with a top-class draw hand, each seat's result matches a separate deal-out with brute-force ranks (600,000 deals), and that class holds about 5% of hands |
+| Dramaha: solver | Learns a heads-up pot: a re-trained seat gains little against it and a lot against coin flips |
+| Nit game and squid game | What a round is worth, for three states of each game, against 400,000 rounds played out; values sum to zero; the published 3.6 for a fresh six-handed nit game at 3; on top of pineapple, each seat's result matches a separate deal-out that adds the change in the round's value, a folded-out pot pays exactly the chips plus that change, and solve files remember the side game |
 
 Tied PLO pairs that leave different blackjack hands (assumption 3 above) came up in 999 of 200,000 random
 river hands, 0.50%.
@@ -505,15 +636,40 @@ PLO4, 3 players, board Th9h2c  [Monte Carlo, 400000 samples]
   random         31.44%  0.14
 ```
 
-- `--game` is `plo4`, `plo5`, `holdem`, `pineapple` or `plojack`.
+- `--game` is `plo4`, `plo5`, `holdem`, `pineapple`, `plojack` or `dramaha`.
 - `--hands` is a comma-separated list. Use `random` for an unknown hand. Partial hands work (`AsKs` in PLO).
 - `--board2` adds a second board and reports each board plus scoops.
 - `plojack` reports the PLO half, the blackjack half and scoops, using the trained hit/stand strategy.
 - With every hand known and a single board, the answer is exact enumeration, not sampling.
 
 Pineapple here means three hole cards of which at most two play at showdown. That matches a game where you
-keep all three to the end. If your game discards after the flop, these numbers are an upper bound for the
-hand, and the betting solver does not cover pineapple yet.
+keep all three to the end (lazy pineapple). If your game discards after the flop, these numbers are an upper
+bound for the hand; `sgs discard` deals the hand out with the discard.
+
+Dramaha here reports the Omaha half, the draw half and scoops for the five cards as given: nobody draws. Use it
+for hands after the draw, and `sgs draw` for the decision before it.
+
+### `sgs draw`, `sgs discard`, `sgs side`
+
+```
+./sgs draw --flop Th9h2c --hand AhAdKh7s2d
+  keep        throw        draw | the rule's numbers         | dealt out against the rule
+                                |    Omaha     draw      pot |    Omaha     draw      pot  +/-
+  KhAdAh      2d7s            2 |    48.8%    66.3%    57.6% |    48.4%    68.5%    58.4%  0.3   <= the rule   <= best dealt out
+  7sKhAdAh    2d              1 |    51.1%    63.6%    57.4% |    47.1%    65.5%    56.3%  0.3
+  ...
+```
+
+- `sgs draw --flop F --hand H [--players 3] [--iters 40000] [--top 6]`: dramaha. Every way to play the draw
+  with the rule's numbers, and the top few (always including standing pat and the rule's choice) dealt out
+  against opponents who draw by the rule. It tells you when another play beats the rule's.
+- `sgs discard --flop F --hand H [--players 3] [--iters 200000]`: pineapple, the same for the three discards.
+  `--discard pre --hand H` answers for a discard before the flop.
+- `sgs side --nit X | --squid X --players N [--won a,b,...]`: what each seat's round is worth and what every
+  seat gains or loses when a given seat scoops the pot. These are the numbers the solver adds at the end of a hand.
+
+"Dealt out" means everyone goes to showdown: no betting, no folding. The example is three players, 40,000 deals
+per option, run on 2026-12-31.
 
 ### `sgs bj-train`, `sgs bj-chart`, `sgs bj-check`
 
@@ -940,7 +1096,13 @@ The three older solves in `out/` were trained on two threads and are marked `"re
   still not solved in one piece. Flop and turn buckets in the split game also ignore the blackjack hand, because it is
   not fixed until the river.
 - **Few bet sizes.** Two bet sizes and one raise per street by default (one bet size for 5 and 6 players).
-- **No double-board or pineapple betting solver.** Both have equity support only.
+- **No double-board betting solver.** Two boards have equity support only.
+- **Pineapple and dramaha: the discard and the draw are fixed rules**, not solved with the betting, and in dramaha
+  the betting ignores how many cards the others drew (see the two "as implemented" sections). Their hand groups
+  are rebuilt on every run (about a second for pineapple, four for dramaha on 2 cores); there is no disk cache
+  and no library entry for either game yet, so every `advise` for them is a live solve.
+- **Nit and squid games: the rest of the round is a simple model** (later pots go to a random player). No library
+  entries: a side game always means a live solve.
 - **Equal stacks.** Uneven stacks and side pots are not modelled.
 
 ## Layout
@@ -953,6 +1115,9 @@ src/abstraction.*   hand buckets for one flop
 src/tree.*          pot-limit betting tree
 src/solver.*        MCCFR, simulation, files, reports
 src/rangecoder.h    adaptive range coder behind the packed solve files
+src/variants.*      pineapple and dramaha: discard rule, draw rule, hand groups
+src/variant_cmd.cpp draw / discard / side commands
+src/side.h          nit game and squid game: what a round is worth
 src/solve_cmd.cpp   solve / query / check commands
 src/handrank.*      starting-hand classes and rankings
 src/library.*       reference library: manifest, staleness, suit-relabelled lookup

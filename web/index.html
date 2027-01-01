@@ -394,7 +394,10 @@ function renderSolve() {
   $('bp-flop').replaceChildren(...meta.flop.match(/../g).map(cardNode));
   $('bp-setup').textContent = `${meta.players} players, ${meta.stack} antes behind each, bets of half pot or pot, one pot-sized raise per street. ` +
     `Solved over ${(meta.iterations / 1e6).toFixed(0)} million deals.` +
-    (meta.game === 'plojack' ? ' Half the pot goes to the best PLO hand, half to the blackjack winner.' : '');
+    (meta.game === 'plojack' ? ' Half the pot goes to the best PLO hand, half to the blackjack winner.' : '') +
+    (meta.game === 'pineapple' ? ' Three cards each; everyone throws one after the flop betting, by a fixed rule (see "Pineapple discard" under Ask the solver).' : '') +
+    (meta.game === 'dramaha' ? ' Five cards each and one draw after the flop betting, by a fixed rule (see "Dramaha draw" under Ask the solver). Half the pot goes to the best Omaha hand, half to the best five cards in hand. The betting does not use how many cards the others drew.' : '') +
+    (meta.side ? ` Played with the ${meta.side}.` : '');
 
   // Breadcrumb: one chip per action taken, grouped by street.
   const crumbs = [];
@@ -466,7 +469,7 @@ function renderSolve() {
 let lib = null;
 const libState = { group: 'all', players: 0 };
 const LIB_GROUPS = [['all', 'Everything'], ['solves', 'Betting solves'], ['bj', 'Hit or stand tables'], ['hands', 'Starting hands']];
-const GAME_NAMES = { plo4: 'PLO4', plojack: 'PLO + blackjack', holdem: "Hold'em", pineapple: 'Pineapple' };
+const GAME_NAMES = { plo4: 'PLO4', plojack: 'PLO + blackjack', holdem: "Hold'em", pineapple: 'Pineapple', dramaha: 'Dramaha' };
 async function loadLibrary() {
   const records = await (await fetch('data/library.json')).json();
   lib = { meta: records[0], entries: records.slice(1) };
@@ -497,20 +500,30 @@ function renderLibrary() {
 
 /* ---------- ask the solver (the WebAssembly build of sgs, see solver-worker.js) ---------- */
 const GAMES = [['plo4', 'PLO4'], ['plojack', 'PLO + blackjack']];
+const BET_GAMES = [...GAMES, ['pineapple', 'Pineapple'], ['dramaha', 'Dramaha']];
+const DISCARDS = [['flop', 'After the flop betting'], ['lazy', 'Never (two of three play)'], ['pre', 'Before the flop']];
+const SIDES = [['none', 'None'], ['nit', 'Nit game'], ['squid', 'Squid game']];
+const HAND_SIZE = { plo4: [4], plojack: [4], pineapple: [2, 3], dramaha: [5] };
 const ask = {
   mode: 'bj', worker: null, busy: false, id: 0, t0: 0, tick: null, cores: navigator.hardwareConcurrency || 2, built: null,
   v: {
     bj: { players: 3, seat: 1, pat: 0, drawn: 0, soft: 'hard', hand: '', board: '', total: '16', took: '' },
-    spot: { game: 'plo4', players: 3, board: 'Th9h2c', hand: 'AhKhQsJs', path: 'x/x' },
+    spot: { game: 'plo4', players: 3, board: 'Th9h2c', hand: 'AhKhQsJs', path: 'x/x', discard: 'flop', side: 'none', sideVal: '3', won: '' },
+    draw: { players: 3, flop: 'Th9h2c', hand: 'AhAdKh7s2d' },
+    discard: { players: 3, discard: 'flop', flop: 'Th9h2c', hand: 'AhKh7s' },
+    side: { players: 6, side: 'nit', sideVal: '3', won: '' },
     hand: { game: 'plojack', players: 4, hand: 'AhKhTsTd' },
     equity: { game: 'plo4', hands: 'AsKsQdJd, random, random', board: 'Th9h2c', board2: '' },
     raw: { cmd: 'library' },
   },
 };
-const ASK_MODES = [['bj', 'Hit or stand'], ['spot', 'Bet or check'], ['hand', 'Starting hand'], ['equity', 'Equity'], ['raw', 'Any command']];
+const ASK_MODES = [['bj', 'Hit or stand'], ['spot', 'Bet or check'], ['draw', 'Dramaha draw'], ['discard', 'Pineapple discard'], ['side', 'Nit / squid value'], ['hand', 'Starting hand'], ['equity', 'Equity'], ['raw', 'Any command']];
 const ASK_HELP = {
   bj: 'The blackjack half at showdown. Give your four cards and the full board and it works out which two are your blackjack hand, then answers for the cards you can see. Without cards it answers from your total alone.',
-  spot: 'A bomb pot betting spot. Stored flops answer at once. Any other flop is solved here, which takes about a minute or two depending on how many cores you have.',
+  spot: 'A bomb pot betting spot. Stored PLO4 and PLO + blackjack flops answer at once. Any other flop, every pineapple and dramaha spot, and anything with a nit or squid game on is solved here, which takes a minute or two depending on how many cores you have. In dramaha give the five cards you hold now: before the draw on the flop, after it on the turn and river.',
+  draw: 'Dramaha: which cards to keep. Shows the draw rule the betting solver uses for your hand and deals the best options out against opponents who draw by the same rule. Takes a few seconds to build the rule for the flop.',
+  discard: 'Pineapple: which of your three cards to throw away. Shows the discard rule the betting solver uses and deals all three choices out against opponents who discard by the same rule.',
+  side: 'What the nit game (stand-up game) or the squid game makes the next pot worth to each seat, beyond the chips in it. Pots won is one number per seat in betting order, first to act first; leave it empty for a fresh round.',
   hand: 'How much of the pot four cards win before the flop against random hands.',
   equity: 'Pot share for known or random hands. List one hand per player, separated by commas, and write "random" for an unknown hand.',
   raw: 'Any sgs command, typed as you would in a terminal. Try "library", or "solve --flop Kd7s2h --players 3 --iters 2000000 --out out/my_solve.bin" to get a solve file to download.',
@@ -587,16 +600,37 @@ function drawAsk() {
       askSeg('soft', 'Ace counted as 11', [['hard', 'No'], ['soft', 'Yes']]),
       askSeg('drawn', 'Cards you have taken', [[0, '0'], [1, '1'], [2, '2'], [3, '3+']]))));
   } else if (ask.mode === 'spot') {
-    segs.push(askSeg('game', 'Game', GAMES), players(2));
+    segs.push(askSeg('game', 'Game', BET_GAMES), players(2));
+    if (v.game === 'pineapple') segs.push(askSeg('discard', 'Third card goes', DISCARDS));
+    segs.push(askSeg('side', 'Side game', SIDES));
+    const size = HAND_SIZE[v.game], words = { 4: 'four', 5: 'five', 3: 'three' }[size[size.length - 1]];
     fields.push(
       askField('board', 'Board so far', { cards: [3, 4, 5], placeholder: 'Th9h2c', note: 'Flop, then the turn and river if they are out.' }),
-      askField('hand', 'Your four cards', { cards: [4], placeholder: 'AhKhQsJs', note: 'Optional. Marks the row your hand falls in.' }),
+      askField('hand', `Your ${words} cards`, { cards: size, placeholder: v.game === 'dramaha' ? 'AhAdKh7s2d' : v.game === 'pineapple' ? 'AhKh7s' : 'AhKhQsJs',
+        note: v.game === 'dramaha' ? 'Optional. The five you hold now: after the draw on the turn and river.' : v.game === 'pineapple' ? 'Optional. All three, or the two you kept.' : 'Optional. Marks the row your hand falls in.' }),
       askField('path', 'Action so far', { placeholder: 'x/x', note: 'Joined with /. x check, c call, f fold, b50 and b100 bets, r100 raise, allin. Empty for first to act.', wide: true }));
+    if (v.side !== 'none') fields.push(
+      askField('sideVal', v.side === 'nit' ? 'Nit payout, antes per player' : 'Squid payout, antes per squid', { placeholder: '3' }),
+      askField('won', 'Pots won this round, by seat', { placeholder: Array(v.players).fill(0).join(','), note: 'First to act first, button last. Empty for a fresh round.' }));
+  } else if (ask.mode === 'draw') {
+    segs.push(players(2));
+    fields.push(
+      askField('flop', 'Flop', { cards: [3], placeholder: 'Th9h2c' }),
+      askField('hand', 'Your five cards', { cards: [5], placeholder: 'AhAdKh7s2d' }));
+  } else if (ask.mode === 'discard') {
+    segs.push(askSeg('discard', 'Third card goes', DISCARDS.filter((d) => d[0] !== 'lazy')), players(2));
+    if (v.discard === 'flop') fields.push(askField('flop', 'Flop', { cards: [3], placeholder: 'Th9h2c' }));
+    fields.push(askField('hand', 'Your three cards', { cards: [3], placeholder: 'AhKh7s' }));
+  } else if (ask.mode === 'side') {
+    segs.push(askSeg('side', 'Side game', SIDES.slice(1)), players(2));
+    fields.push(
+      askField('sideVal', v.side === 'nit' ? 'Nit payout, antes per player' : 'Squid payout, antes per squid', { placeholder: '3' }),
+      askField('won', 'Pots won this round, by seat', { placeholder: Array(v.players).fill(0).join(','), note: 'First to act first, button last. Empty for a fresh round.' }));
   } else if (ask.mode === 'hand') {
     segs.push(askSeg('game', 'Game', GAMES), players(2));
     fields.push(askField('hand', 'Your four cards', { cards: [4], placeholder: 'AhKhTsTd' }));
   } else if (ask.mode === 'equity') {
-    segs.push(askSeg('game', 'Game', [...GAMES, ['plo5', 'PLO5'], ['holdem', "Hold'em"], ['pineapple', 'Pineapple']]));
+    segs.push(askSeg('game', 'Game', [...GAMES, ['plo5', 'PLO5'], ['holdem', "Hold'em"], ['pineapple', 'Pineapple'], ['dramaha', 'Dramaha']]));
     fields.push(
       askField('hands', 'Hands, one per player', { placeholder: 'AsKsQdJd, random, random', wide: true }),
       askField('board', 'Board', { cards: [3, 4, 5], placeholder: 'none', note: 'Optional.' }),
@@ -607,6 +641,20 @@ function drawAsk() {
   $('ask-segs').replaceChildren(...segs);
   $('ask-fields').replaceChildren(...fields);
   askCommand();
+}
+
+// --nit / --squid and --won for the current form: an array (empty with no side game), or a string saying what is wrong.
+function askSideArgs(v) {
+  if (v.side === 'none') return [];
+  const val = Number(v.sideVal);
+  if (!(val > 0)) return 'Give the side-game payout in antes, like 3.';
+  const a = ['--' + v.side, val];
+  if (v.won.trim()) {
+    const won = v.won.split(/[\s,]+/).filter(Boolean);
+    if (won.length !== v.players || won.some((w) => !/^[0-7]$/.test(w))) return `Pots won needs ${v.players} numbers from 0 to 7, one per seat.`;
+    a.push('--won', won.join(','));
+  }
+  return a;
 }
 
 // The arguments for the current form, or a string saying what is missing.
@@ -635,9 +683,29 @@ function askArgs() {
     const a = ['advise', '--game', v.game, '--players', v.players, '--flop', b.slice(0, 3).join('')];
     if (b[3]) a.push('--turn', b[3]);
     if (b[4]) a.push('--river', b[4]);
-    if (v.hand) a.push('--hand', cards(v.hand));
+    if (v.hand) {
+      if (!HAND_SIZE[v.game].includes((parseCards(v.hand) || []).length)) return 'Your hand has the wrong number of cards for this game.';
+      a.push('--hand', cards(v.hand));
+    }
     if (v.path) a.push('--path', v.path.replace(/\s/g, ''));
-    return a;
+    if (v.game === 'pineapple' && v.discard !== 'flop') a.push('--discard', v.discard);
+    const side = askSideArgs(v);
+    if (typeof side === 'string') return side;
+    return a.concat(side);
+  }
+  if (ask.mode === 'draw') {
+    if ((parseCards(v.flop) || []).length !== 3 || (parseCards(v.hand) || []).length !== 5) return 'Give the flop and your five cards.';
+    return ['draw', '--flop', cards(v.flop), '--hand', cards(v.hand), '--players', v.players];
+  }
+  if (ask.mode === 'discard') {
+    if ((parseCards(v.hand) || []).length !== 3) return 'Give your three cards.';
+    if (v.discard !== 'flop') return ['discard', '--discard', 'pre', '--hand', cards(v.hand), '--players', v.players];
+    if ((parseCards(v.flop) || []).length !== 3) return 'Give the flop.';
+    return ['discard', '--flop', cards(v.flop), '--hand', cards(v.hand), '--players', v.players];
+  }
+  if (ask.mode === 'side') {
+    const side = askSideArgs(v);
+    return typeof side === 'string' ? side : ['side', '--players', v.players].concat(side);
   }
   if (ask.mode === 'hand') return v.hand ? ['advise', '--hand', cards(v.hand), '--game', v.game, '--players', v.players] : 'Give your four cards.';
   if (ask.mode === 'equity') {

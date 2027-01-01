@@ -31,7 +31,8 @@ bool Engine::init(const SolveSpec& s, const std::string& cacheDir, const std::st
     spec = s;
     toyDeals.clear();
     toyCdf.clear();
-    if (spec.game != PLO4 && spec.game != PLOJACK) { if (err) *err = "solver games: plo4, plojack"; return false; }
+    if (spec.game != PLO4 && spec.game != PLOJACK && spec.game != PINEAPPLE && spec.game != DRAMAHA) { if (err) *err = "solver games: plo4, plojack, pineapple, dramaha"; return false; }
+    if (spec.pineMode < PINE_FLOP || spec.pineMode > PINE_PRE) { if (err) *err = "unknown pineapple discard rule"; return false; }
     if (spec.tree.players < 2 || spec.tree.players > MAX_PLAYERS) { if (err) *err = "players must be 2-6"; return false; }
     if (spec.flop[0] == spec.flop[1] || spec.flop[0] == spec.flop[2] || spec.flop[1] == spec.flop[2]) {
         if (err) *err = "flop needs three different cards";
@@ -42,16 +43,24 @@ bool Engine::init(const SolveSpec& s, const std::string& cacheDir, const std::st
         return false;
     }
     tree.build(spec.tree);
-    // Hand buckets take a second or two to build; pass a cache directory to keep them on disk (36 MB each).
     const int opp = spec.tree.players - 1;
+    if (spec.game == PINEAPPLE || spec.game == DRAMAHA) {
+        // These two are rebuilt every time (about a second for pineapple, several for dramaha); no disk cache yet.
+        if (verbose) { printf("building hand groups and the %s rule for %s ...\n", spec.game == DRAMAHA ? "draw" : "discard", cardsStr(spec.flop, 3).c_str()); fflush(stdout); }
+        if (spec.game == PINEAPPLE) pine.build(spec.flop, spec.pineMode, opp, threads);
+        else dra.build(spec.flop, opp, threads, verbose);
+        setBucketCounts();
+        indexTree();
+        return true;
+    }
+    // Hand buckets take a second or two to build; pass a cache directory to keep them on disk (36 MB each).
     if (!cacheDir.empty()) mkdir(cacheDir.c_str(), 0755);
     if (cacheDir.empty() || !abs.loadCache(spec.flop, opp, cacheDir)) {
         if (verbose) { printf("building hand buckets for %s ...\n", cardsStr(spec.flop, 3).c_str()); fflush(stdout); }
         abs.build(spec.flop, opp, threads);
         if (!cacheDir.empty()) abs.saveCache(cacheDir);
     }
-    nb[0] = nb[1] = Abstraction::FT_BUCKETS;
-    nb[2] = spec.game == PLOJACK ? Abstraction::RIVER_BINS * 4 : Abstraction::RIVER_BINS;
+    setBucketCounts();
     indexTree();
     return true;
 }
@@ -60,13 +69,32 @@ bool Engine::initShape(const SolveSpec& s, std::string* err) {
     spec = s;
     toyDeals.clear();
     toyCdf.clear();
-    if (spec.game != PLO4 && spec.game != PLOJACK) { if (err) *err = "solver games: plo4, plojack"; return false; }
+    if (spec.game != PLO4 && spec.game != PLOJACK && spec.game != PINEAPPLE && spec.game != DRAMAHA) { if (err) *err = "solver games: plo4, plojack, pineapple, dramaha"; return false; }
+    if (spec.pineMode < PINE_FLOP || spec.pineMode > PINE_PRE) { if (err) *err = "unknown pineapple discard rule"; return false; }
     if (spec.tree.players < 2 || spec.tree.players > MAX_PLAYERS) { if (err) *err = "players must be 2-6"; return false; }
     tree.build(spec.tree);
-    nb[0] = nb[1] = Abstraction::FT_BUCKETS;
-    nb[2] = spec.game == PLOJACK ? Abstraction::RIVER_BINS * 4 : Abstraction::RIVER_BINS;
+    setBucketCounts();
     indexTree();
     return true;
+}
+
+void Engine::setBucketCounts() {
+    sideOn = spec.side.on();
+    for (int w = 0; w < MAX_PLAYERS; w++) {
+        double d[SIDE_MAX_PLAYERS] = {0};
+        if (sideOn && w < spec.tree.players) sideDelta(spec.side, spec.tree.players, w, d);
+        for (int p = 0; p < MAX_PLAYERS; p++) sideD[w][p] = (float)d[p];
+    }
+    nb[0] = nb[1] = Abstraction::FT_BUCKETS;
+    nb[2] = spec.game == PLOJACK ? Abstraction::RIVER_BINS * 4 : Abstraction::RIVER_BINS;
+    if (spec.game == PINEAPPLE) {
+        nb[0] = nb[1] = PineAbs::FT_BUCKETS;
+        nb[2] = PineAbs::RIVER_BINS;
+    } else if (spec.game == DRAMAHA) {
+        nb[0] = DramahaAbs::FLOP_BUCKETS;
+        nb[1] = DramahaAbs::TURN_BUCKETS;
+        nb[2] = DramahaAbs::RIVER_BUCKETS;
+    }
 }
 
 void Engine::indexTree() {
@@ -124,6 +152,7 @@ bool Engine::initToy(const ToyGame& g, std::string* err) {
     for (const ToyDeal& d : toyDeals) toyCdf.push_back(acc += d.prob);
     toyCdf.back() = 2.0;  // rounding can never fall off the end
     tree.build(spec.tree);
+    sideOn = false;
     for (int s = 0; s < 3; s++) nb[s] = g.nb[s];
     indexTree();
     return true;
@@ -145,6 +174,7 @@ struct Iter {
     Rng* rng;
     uint8_t bucket[3][MAX_PLAYERS];
     uint16_t rank[MAX_PLAYERS];
+    uint16_t rank2[MAX_PLAYERS];  // dramaha: the draw hand (rank is the Omaha hand)
     BJState bjs[MAX_PLAYERS];
     Card stub[32];
     int nstub;
@@ -168,6 +198,51 @@ struct Dealer {
             const ToyDeal& d = e.toyDeals[(size_t)(std::upper_bound(e.toyCdf.begin(), e.toyCdf.end(), u) - e.toyCdf.begin())];
             memcpy(it.bucket, d.bucket, sizeof it.bucket);
             memcpy(it.rank, d.rank, sizeof it.rank);
+            it.nstub = 0;
+            return;
+        }
+        if (e.spec.game == PINEAPPLE) {
+            const PineAbs& pa = e.pine;
+            dealFront(live, 49, 3 * n + 2, *it.rng);
+            const int turn = live[3 * n], river = live[3 * n + 1];
+            const Card board[5] = {e.spec.flop[0], e.spec.flop[1], e.spec.flop[2], (Card)turn, (Card)river};
+            const uint8_t* rb = &pa.riverBin[(size_t)runoutId(turn, river) * 7463];
+            for (int p = 0; p < n; p++) {
+                Card h[3] = {live[3 * p], live[3 * p + 1], live[3 * p + 2]};
+                sortCards(h, 3);
+                const uint32_t idx = handIndex3(h[0], h[1], h[2]);
+                it.bucket[0][p] = pa.flopBucket[idx];
+                it.bucket[1][p] = pa.turnBucket[(size_t)turn * NUM_HANDS3 + idx];
+                it.rank[p] = pa.showdownRank(h, idx, board, 5);
+                it.bucket[2][p] = rb[it.rank[p]];
+            }
+            it.nstub = 0;
+            return;
+        }
+        if (e.spec.game == DRAMAHA) {
+            // Hole cards, turn and river, then the stock the draws come from.  Players draw in
+            // betting order; cards thrown away go to the bottom of the stock, so it never runs out.
+            const DramahaAbs& da = e.dra;
+            dealFront(live, 49, 48, *it.rng);
+            const int turn = live[5 * n], river = live[5 * n + 1];
+            const int rid = runoutId(turn, river);
+            Card stock[49 + 5 * MAX_PLAYERS];
+            int sn = 49 - (5 * n + 2), sp = 0;
+            memcpy(stock, live + 5 * n + 2, (size_t)sn);
+            for (int p = 0; p < n; p++) {
+                Card h[5];
+                memcpy(h, live + 5 * p, 5);
+                sortCards(h, 5);
+                DrawOption o;
+                const int keep = da.choose(h, &o);
+                it.bucket[0][p] = (uint8_t)da.flopBucketOf(o);
+                for (int j = 0; j < 5; j++)
+                    if (!(keep >> j & 1)) { stock[sn++] = h[j]; h[j] = stock[sp++]; }
+                it.rank[p] = da.omahaRank5(h, rid);
+                it.rank2[p] = rank5(h);
+                it.bucket[1][p] = (uint8_t)da.turnBucket(h, turn);
+                it.bucket[2][p] = (uint8_t)da.riverBucket(it.rank[p], it.rank2[p], rid);
+            }
             it.nstub = 0;
             return;
         }
@@ -221,8 +296,36 @@ inline void ensureBJ(Iter& it, int alive, int slot) {
     for (int i = 0; i < m; i++) it.bjShare[slot][order[i]] = (float)out[i];
 }
 
+// The one player who takes the whole pot, or -1 if it is shared (a tie, or the two halves of a
+// split-pot game going to different players).  Only a scooped pot counts in the nit and squid games.
 template <class N>
-inline double terminalValue(Iter& it, const N& nd, int who) {
+inline int scooper(Iter& it, const N& nd) {
+    const int n = it.e->spec.tree.players;
+    if (nd.type == FOLD_END) return __builtin_ctz((unsigned)nd.alive);
+    const Game g = it.e->spec.game;
+    uint16_t best = 0, dbest = 0;
+    int cnt = 0, dcnt = 0, w = -1, dw = -1;
+    for (int p = 0; p < n; p++) {
+        if (!(nd.alive >> p & 1)) continue;
+        if (it.rank[p] > best) { best = it.rank[p]; cnt = 1; w = p; }
+        else if (it.rank[p] == best) cnt++;
+        if (g == DRAMAHA) {
+            if (it.rank2[p] > dbest) { dbest = it.rank2[p]; dcnt = 1; dw = p; }
+            else if (it.rank2[p] == dbest) dcnt++;
+        }
+    }
+    if (cnt != 1) return -1;
+    if (g == DRAMAHA) return dcnt == 1 && dw == w ? w : -1;
+    if (g == PLOJACK) {
+        const int slot = bjSlot(it, nd);
+        ensureBJ(it, nd.alive, slot);
+        return it.bjShare[slot][w] > 0.999f ? w : -1;
+    }
+    return w;
+}
+
+template <class N>
+inline double terminalChips(Iter& it, const N& nd, int who) {
     if (!(nd.alive >> who & 1)) return -nd.contrib[who];
     if (nd.type == FOLD_END) return nd.pot - nd.contrib[who];
     const int n = it.e->spec.tree.players;
@@ -234,12 +337,30 @@ inline double terminalValue(Iter& it, const N& nd, int who) {
         else if (it.rank[p] == best) cnt++;
     }
     double share = it.rank[who] == best ? 1.0 / cnt : 0.0;
-    if (it.e->spec.game == PLOJACK) {
+    if (it.e->spec.game == DRAMAHA) {
+        uint16_t dbest = 0;
+        int dcnt = 0;
+        for (int p = 0; p < n; p++) {
+            if (!(nd.alive >> p & 1)) continue;
+            if (it.rank2[p] > dbest) { dbest = it.rank2[p]; dcnt = 1; }
+            else if (it.rank2[p] == dbest) dcnt++;
+        }
+        share = 0.5 * share + (it.rank2[who] == dbest ? 0.5 / dcnt : 0.0);
+    } else if (it.e->spec.game == PLOJACK) {
         const int slot = bjSlot(it, nd);
         ensureBJ(it, nd.alive, slot);
         share = 0.5 * share + 0.5 * it.bjShare[slot][who];
     }
     return share * nd.pot - nd.contrib[who];
+}
+
+// Chips won or lost, plus what the result did to the player's side-game prospects.
+template <class N>
+inline double terminalValue(Iter& it, const N& nd, int who) {
+    const double chips = terminalChips(it, nd, who);
+    if (!it.e->sideOn) return chips;
+    const int w = scooper(it, nd);
+    return w < 0 ? chips : chips + it.e->sideD[w][who];
 }
 
 inline int sampleAction(const double* p, int n, Rng& rng) {
@@ -966,7 +1087,13 @@ bool Engine::save(const Strategy& st, const std::string& path, SolveFormat forma
     memcpy(h.magic, format == SOLVE_PACKED ? "SGSOLV5" : format == SOLVE_BYTES ? "SGSOLV4" : "SGSOLV2", 7);
     h.game = spec.game;
     h.players = spec.tree.players;
-    h.bjButtonFirst = spec.bjButtonFirst;
+    // Bit 0: the hit/stand order.  With a side game on: bits 1-18 the pots each seat has won this
+    // round (three bits a seat), bits 19-30 the payout in quarter antes.  Zero in every older file.
+    h.bjButtonFirst = spec.bjButtonFirst ? 1 : 0;
+    if (spec.side.on()) {
+        for (int i = 0; i < SIDE_MAX_PLAYERS; i++) h.bjButtonFirst |= (std::min(spec.side.won[i], SIDE_MAX_WON) & 7) << (1 + 3 * i);
+        h.bjButtonFirst |= ((int)std::lround(spec.side.val * 4) & 0xFFF) << 19;
+    }
     for (int s = 0; s < 3; s++) {
         h.nSizes[s] = (int32_t)std::min<size_t>(4, spec.tree.betSizes[s].size());
         for (int i = 0; i < h.nSizes[s]; i++) h.sizes[s][i] = spec.tree.betSizes[s][i];
@@ -976,6 +1103,8 @@ bool Engine::save(const Strategy& st, const std::string& path, SolveFormat forma
     h.stack = spec.tree.stack;
     h.raiseSize = spec.tree.raiseSize;
     for (int i = 0; i < 3; i++) h.flop[i] = spec.flop[i];
+    // The spare byte, 0 in every older file: bits 0-1 the pineapple discard rule, bits 2-3 the side game.
+    h.flop[3] = (uint8_t)((spec.game == PINEAPPLE ? spec.pineMode : 0) | ((spec.side.on() ? spec.side.kind : 0) << 2));
     h.iterations = st.iterations;
     h.entries = entries;
     h.rows = rows;
@@ -1036,9 +1165,17 @@ bool Engine::loadSpec(const std::string& path, SolveSpec& spec) {
     bool known = false;
     for (const char* m : SOLVE_MAGICS) known = known || memcmp(h.magic, m, 8) == 0;
     if (!ok || !known) return false;
+    if (h.game < 0 || h.game > (int)DRAMAHA || (h.flop[3] & 3) > PINE_PRE || (h.flop[3] >> 2) > SIDE_SQUID) return false;
     spec.game = (Game)h.game;
+    spec.pineMode = h.flop[3] & 3;
     spec.tree.players = h.players;
-    spec.bjButtonFirst = h.bjButtonFirst != 0;
+    spec.bjButtonFirst = (h.bjButtonFirst & 1) != 0;
+    spec.side = SideGame();
+    spec.side.kind = h.flop[3] >> 2;
+    if (spec.side.kind != SIDE_NONE) {
+        for (int i = 0; i < SIDE_MAX_PLAYERS; i++) spec.side.won[i] = (h.bjButtonFirst >> (1 + 3 * i)) & 7;
+        spec.side.val = ((h.bjButtonFirst >> 19) & 0xFFF) / 4.0;
+    }
     for (int s = 0; s < 3; s++) {
         if (h.nSizes[s] < 0 || h.nSizes[s] > 4) return false;
         spec.tree.betSizes[s].assign(h.sizes[s], h.sizes[s] + h.nSizes[s]);
@@ -1143,6 +1280,12 @@ double Engine::disagreement(const Strategy& a, const Strategy& b, int node) cons
 // Reporting.
 std::string Engine::bucketLabel(int street, int b) const {
     char buf[96];
+    if (spec.game == DRAMAHA) {
+        if (street == 0) snprintf(buf, sizeof buf, "%-12s %s", Abstraction::primaryLabel(b / 2).c_str(), (b & 1) ? "draw hand leads" : "Omaha hand leads");
+        else if (street == 1) snprintf(buf, sizeof buf, "%-18s %s", DramahaAbs::turnOmahaLabel(b / DramahaAbs::DRAW_CLASSES).c_str(), DramahaAbs::drawClassLabel(b % DramahaAbs::DRAW_CLASSES).c_str());
+        else snprintf(buf, sizeof buf, "%-16s %s", Abstraction::riverLabel(b / DramahaAbs::DRAW_CLASSES).c_str(), DramahaAbs::drawClassLabel(b % DramahaAbs::DRAW_CLASSES).c_str());
+        return buf;
+    }
     if (street < 2) {
         snprintf(buf, sizeof buf, "%-12s %s", Abstraction::primaryLabel(b / 2).c_str(), (b & 1) ? "draw" : "made");
         return buf;
@@ -1154,7 +1297,82 @@ std::string Engine::bucketLabel(int street, int b) const {
     return Abstraction::riverLabel(b);
 }
 
+// Pineapple and dramaha: the hand group, and a line or two about what the rule does with the hand.
+int Engine::variantBucket(int street, const std::vector<Card>& handIn, int turn, int river, std::string* note) const {
+    char buf[256];
+    std::vector<Card> hand(handIn);
+    sortCards(hand.data(), (int)hand.size());
+    const Card board[5] = {spec.flop[0], spec.flop[1], spec.flop[2], (Card)(turn < 0 ? 0 : turn), (Card)(river < 0 ? 0 : river)};
+    if (spec.game == PINEAPPLE) {
+        const bool discards = spec.pineMode != PINE_LAZY;
+        if (hand.size() == 2) {
+            // The third card is already gone.  Any three-card hand the rule cuts down to this
+            // pair is in the same group, so find one.
+            if (!discards) { if (note) *note = "(lazy pineapple keeps all three cards: give three)\n"; return -1; }
+            if (street == 0 && spec.pineMode == PINE_FLOP) { if (note) *note = "(on the flop you still hold three cards: give all three)\n"; return -1; }
+            if (street == 2) return pine.riverBin[(size_t)runoutId(turn, river) * 7463 + holdemRank(hand[0], hand[1], board, 5)];
+            for (int x = 0; x < 52; x++) {
+                if (x == hand[0] || x == hand[1] || x == spec.flop[0] || x == spec.flop[1] || x == spec.flop[2] || x == turn) continue;
+                Card h[3] = {hand[0], hand[1], (Card)x};
+                sortCards(h, 3);
+                const uint32_t idx = handIndex3(h[0], h[1], h[2]);
+                if (h[pine.thrown[idx]] != x) continue;
+                if (note) *note = "(looked up by the two cards you kept. The card you threw cannot come on the river, which can move a\n hand near the edge of a group into the next one: give all three cards for the exact group)\n";
+                return street == 0 ? pine.flopBucket[idx] : pine.turnBucket[(size_t)turn * NUM_HANDS3 + idx];
+            }
+            if (note) *note = "(the solver's discard rule never ends up with this pair: whatever the third card was, it keeps a different two)\n";
+            return -1;
+        }
+        if (hand.size() != 3) return -1;
+        const uint32_t idx = handIndex3(hand[0], hand[1], hand[2]);
+        if (note && discards) {
+            const int t = pine.thrown[idx];
+            snprintf(buf, sizeof buf, "discard rule: throw %s, keep %s%s%s\n", cardStr(hand[t]).c_str(), cardStr(hand[t == 0 ? 1 : 0]).c_str(),
+                     cardStr(hand[t == 2 ? 1 : 2]).c_str(), street == 0 && spec.pineMode == PINE_FLOP ? " (after this betting round)" : "");
+            *note = buf;
+        }
+        if (street == 0) return pine.flopBucket[idx];
+        if (street == 1) return pine.turnBucket[(size_t)turn * NUM_HANDS3 + idx];
+        const uint16_t r = pine.showdownRank(hand.data(), idx, board, 5);
+        if (note) { snprintf(buf, sizeof buf, "your hand makes: %s\n", rankCategory(r)); *note += buf; }
+        return pine.riverBin[(size_t)runoutId(turn, river) * 7463 + r];
+    }
+    if (hand.size() != 5) return -1;
+    if (street == 0) {
+        DrawOption o;
+        const int keep = dra.choose(hand.data(), &o);
+        if (note) {
+            std::string k, th;
+            for (int i = 0; i < 5; i++) (keep >> i & 1 ? k : th) += cardStr(hand[i]);
+            if (th.empty()) snprintf(buf, sizeof buf, "draw rule: stand pat (after this betting round)\n");
+            else if (k.empty()) snprintf(buf, sizeof buf, "draw rule: throw all five (after this betting round)\n");
+            else snprintf(buf, sizeof buf, "draw rule: keep %s, throw %s and draw %d (after this betting round)\n", k.c_str(), th.c_str(), 5 - o.kept);
+            *note = buf;
+        }
+        return dra.flopBucketOf(o);
+    }
+    const uint16_t dr = rank5(hand.data());
+    if (street == 1) {
+        if (note) { snprintf(buf, sizeof buf, "your draw hand: %s (this is the hand after the draw)\n", rankCategory(dr)); *note = buf; }
+        return dra.turnBucket(hand.data(), turn);
+    }
+    const int rid = runoutId(turn, river);
+    const uint16_t om = dra.omahaRank5(hand.data(), rid);
+    if (note) { snprintf(buf, sizeof buf, "your Omaha hand: %s; your draw hand: %s\n", rankCategory(om), rankCategory(dr)); *note = buf; }
+    return dra.riverBucket(om, dr, rid);
+}
+
 int Engine::handBucket(int street, const std::vector<Card>& hand, int turn, int river) const {
+    if (spec.game == PINEAPPLE || spec.game == DRAMAHA) {
+        if (street < 0 || street > 2) return -1;
+        uint64_t used = 0;
+        for (int i = 0; i < 3; i++) used |= 1ULL << spec.flop[i];
+        if (street >= 1) { if (turn < 0 || (used >> turn & 1)) return -1; used |= 1ULL << turn; }
+        if (street == 2) { if (river < 0 || (used >> river & 1)) return -1; used |= 1ULL << river; }
+        for (Card c : hand) { if (used >> c & 1) return -1; used |= 1ULL << c; }
+        const int b = variantBucket(street, hand, turn, river, nullptr);
+        return b == 255 ? -1 : b;
+    }
     if (hand.size() != 4 || street < 0 || street > 2) return -1;
     uint64_t used = 0;
     for (int i = 0; i < 3; i++) used |= 1ULL << spec.flop[i];
@@ -1200,7 +1418,22 @@ std::string Engine::describeNode(const Strategy& st, int node, const std::vector
     o << buf;
 
     int myBucket = -1;
-    if (hand.size() == 4) {
+    if ((spec.game == PINEAPPLE || spec.game == DRAMAHA) && !hand.empty()) {
+        uint64_t used = 0;
+        bool clash = false;
+        for (int i = 0; i < 3; i++) used |= 1ULL << spec.flop[i];
+        if (nd.street >= 1 && turn >= 0) { clash = clash || (used >> turn & 1); used |= 1ULL << turn; }
+        if (nd.street == 2 && river >= 0) { clash = clash || (used >> river & 1); used |= 1ULL << river; }
+        for (Card c : hand) { clash = clash || (used >> c & 1); used |= 1ULL << c; }
+        if (clash) o << "(that hand shares a card with the board)\n";
+        else if ((nd.street >= 1 && turn < 0) || (nd.street == 2 && river < 0)) o << "(give --turn / --river to look this hand up on this street)\n";
+        else {
+            std::string note;
+            myBucket = variantBucket(nd.street, hand, turn, river, &note);
+            o << note;
+            if (myBucket == 255) myBucket = -1;
+        }
+    } else if (hand.size() == 4) {
         uint32_t idx = handIndex4Unsorted(hand.data());
         bool clash = false;
         for (Card c : hand) for (int i = 0; i < 3; i++) if (c == spec.flop[i]) clash = true;
@@ -1257,7 +1490,9 @@ std::string Engine::describeNode(const Strategy& st, int node, const std::vector
 std::string Engine::exportJson(const Strategy& st, double minReach) const {
     std::ostringstream o;
     o.precision(3);
-    o << "{\"game\":\"" << (spec.game == PLOJACK ? "plojack" : "plo4") << "\",\"flop\":\"" << cardsStr(spec.flop, 3)
+    o << "{\"game\":\"" << (spec.game == PLOJACK ? "plojack" : spec.game == PINEAPPLE ? "pineapple" : spec.game == DRAMAHA ? "dramaha" : "plo4")
+      << "\",\"discard\":\"" << (spec.game == PINEAPPLE ? pineModeName(spec.pineMode) : "") << "\",\"side\":\""
+      << (spec.side.on() ? sideDescribe(spec.side, spec.tree.players) : std::string()) << "\",\"flop\":\"" << cardsStr(spec.flop, 3)
       << "\",\"players\":" << spec.tree.players << ",\"stack\":" << spec.tree.stack << ",\"iterations\":" << st.iterations
       << ",\n\"buckets\":[";
     for (int s = 0; s < 3; s++) {

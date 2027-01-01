@@ -1,0 +1,6 @@
+pineapple (one card thrown away after the flop betting) bomb pot, flop Th9h2c, 3 players, ante 1, 20 antes behind, bets flop {50%,100%} x2 turn {50%,100%} x2 river {50%,100%} x2, raises 100% pot
+winnings per hand by seat under the solved strategy (antes): -0.121 -0.031 +0.152 
+  seat 1 (first to act)  solved -0.121   best responder -0.109   gain +0.012 antes (0.4% of the starting pot), measured to +/- 0.006
+  seat 2                 solved -0.031   best responder -0.021   gain +0.010 antes (0.3% of the starting pot), measured to +/- 0.006
+  seat 3 (button)        solved +0.152   best responder +0.164   gain +0.012 antes (0.4% of the starting pot), measured to +/- 0.006
+largest gain from deviating: 0.012 antes per hand (0.4% of the starting pot)

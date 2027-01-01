@@ -12,6 +12,7 @@ bool parseGame(const std::string& s, Game& g) {
     else if (s == "plo4" || s == "plo" || s == "omaha") g = PLO4;
     else if (s == "plo5") g = PLO5;
     else if (s == "plojack" || s == "blackjack" || s == "bj") g = PLOJACK;
+    else if (s == "dramaha") g = DRAMAHA;
     else return false;
     return true;
 }
@@ -20,6 +21,7 @@ const char* gameName(Game g) {
         case HOLDEM: return "hold'em";
         case PINEAPPLE: return "pineapple";
         case PLO4: return "PLO4";
+        case DRAMAHA: return "dramaha";
         case PLO5: return "PLO5";
         default: return "PLO/blackjack split";
     }
@@ -29,13 +31,14 @@ int holeCards(Game g) {
         case HOLDEM: return 2;
         case PINEAPPLE: return 3;
         case PLO5: return 5;
+        case DRAMAHA: return 5;
         default: return 4;
     }
 }
 
 static inline uint16_t showdownRank(Game g, const Card* hole, const Card* board, const Triples& tri) {
     if (g == PLO4 || g == PLOJACK) return omahaRank(hole, 4, tri);
-    if (g == PLO5) return omahaRank(hole, 5, tri);
+    if (g == PLO5 || g == DRAMAHA) return omahaRank(hole, 5, tri);
     Card c[7];
     memcpy(c + 2, board, 5);
     if (g == HOLDEM) {
@@ -70,7 +73,7 @@ static void scoreLayout(const EquitySpec& sp, const Card hole[][5], const Card b
                         int nstub, Rng& rng, Acc& a) {
     const int np = (int)sp.hands.size();
     const int nb = (int)sp.boards.size();
-    const int parts = sp.game == PLOJACK ? 2 : nb;
+    const int parts = sp.game == PLOJACK || sp.game == DRAMAHA ? 2 : nb;
     double share[2][10];
     for (int b = 0; b < nb; b++) {
         Triples tri;
@@ -95,6 +98,17 @@ static void scoreLayout(const EquitySpec& sp, const Card hole[][5], const Card b
             bjPlayOut(*sp.bjPolicy, np, st, stub, nstub, rng, out);
             for (int i = 0; i < np; i++) share[1][order[i]] = out[i];
         }
+        if (sp.game == DRAMAHA) {
+            // The draw half: the five cards held, as they are (no further draw).
+            uint16_t d[10], dbest = 0;
+            int dcnt = 0;
+            for (int p = 0; p < np; p++) {
+                d[p] = rank5(hole[p]);
+                if (d[p] > dbest) { dbest = d[p]; dcnt = 1; }
+                else if (d[p] == dbest) dcnt++;
+            }
+            for (int p = 0; p < np; p++) share[1][p] = d[p] == dbest ? 1.0 / dcnt : 0.0;
+        }
     }
     for (int p = 0; p < np; p++) {
         double tot = 0;
@@ -117,6 +131,7 @@ EquityResult computeEquity(const EquitySpec& sp) {
     const int hc = holeCards(sp.game);
     if (np < 2 || np > 9) { res.error = "need 2 to 9 players"; return res; }
     if (nb < 1 || nb > 2) { res.error = "need 1 or 2 boards"; return res; }
+    if (sp.game == DRAMAHA && nb != 1) { res.error = "dramaha is single board"; return res; }
     if (sp.game == PLOJACK) {
         if (nb != 1) { res.error = "the blackjack split game is single board"; return res; }
         if (np > BJ_MAX_PLAYERS) { res.error = "blackjack split game supports up to 6 players"; return res; }
@@ -147,8 +162,9 @@ EquityResult computeEquity(const EquitySpec& sp) {
     for (int c = 0; c < 52; c++) if (!(used >> c & 1)) live.push_back((Card)c);
     if ((int)live.size() < missing + missingBoard) { res.error = "not enough cards left in the deck"; return res; }
 
-    const int parts = sp.game == PLOJACK ? 2 : nb;
-    res.partNames = sp.game == PLOJACK ? std::vector<std::string>{"PLO", "blackjack"}
+    const int parts = sp.game == PLOJACK || sp.game == DRAMAHA ? 2 : nb;
+    res.partNames = sp.game == DRAMAHA ? std::vector<std::string>{"Omaha", "draw"}
+                    : sp.game == PLOJACK ? std::vector<std::string>{"PLO", "blackjack"}
                     : nb == 2 ? std::vector<std::string>{"board 1", "board 2"} : std::vector<std::string>{"board"};
 
     // Exact enumeration when only one board's cards are unknown and the count is small.

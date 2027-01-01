@@ -15,6 +15,20 @@ Tick a box only when the item is fully done; partial work goes in a sub-bullet.
 - [x] Suit symmetry of the hand buckets: a relabelled flop gives exactly the relabelled buckets (self-test 18)
 - [x] Hit/stand order: one function for the rule, checked for every table size and set of live players; `--bj-first left` against `button` gives the same results by position (self-tests 12 and 23)
 - [ ] House-rule questions (see README, "Three things were assumed"): hit/stand order after the button, tied PLO pairs, pineapple discard
+  - 2026-12-31: pineapple is built for all three discard times (`--discard flop|lazy|pre`, default after the flop betting); which one the home game plays is still to confirm
+  - dramaha assumptions to confirm (README, "Dramaha, as implemented"): one draw, after the flop betting; high draw only
+
+## New games (added 2026-12-31; see RESEARCH.md for what is published on each)
+
+- [x] Pineapple bomb pots: rules, discard rule, hand groups, betting solver, `sgs discard`, self-tests 33 to 36
+  - not done: the discard solved with the betting; a disk cache for the hand groups; library solves; starting-hand tables
+- [x] Dramaha bomb pots: rules, draw rule, hand groups, betting solver, `sgs draw`, self-tests 37 to 40
+  - not done, in order of how much they matter: the number of cards each player drew as public information in the betting (the biggest gap: published strategy treats it as the main signal); the draw solved with the betting (standing pat as a bluff, breaking a made hand); deuce-to-seven dramaha; a disk cache; library solves
+  - measured once: the rule's choice is within 1.5% of the pot of the best option dealt out on five test hands. Not measured: how often over random hands, and how much a drawing player could gain against the solved betting
+- [x] Nit game and squid game on top of any game (`--nit`, `--squid`, `--won`), `sgs side`, self-tests 41 and 42
+  - not done: the rest of the round modelled from solved play instead of "a random player wins the next pot" (players still holding a chip win more pots); progressive squid scoring; the multiply-by-losers setting; library solves
+- [ ] Two-board bomb pot betting (equity exists)
+- not checked: the web viewer's new forms and the WebAssembly build of these commands were not run in a browser when they were written (no Emscripten on the build machine); the page's script parses and the native binary passes its tests
 
 ## Speed
 

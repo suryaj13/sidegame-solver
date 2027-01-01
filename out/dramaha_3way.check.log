@@ -1,0 +1,6 @@
+dramaha bomb pot, flop Th9h2c, 3 players, ante 1, 20 antes behind, bets flop {50%,100%} x2 turn {50%,100%} x2 river {50%,100%} x2, raises 100% pot
+winnings per hand by seat under the solved strategy (antes): -0.090 -0.025 +0.116 
+  seat 1 (first to act)  solved -0.090   best responder -0.086   gain +0.004 antes (0.1% of the starting pot), measured to +/- 0.004
+  seat 2                 solved -0.025   best responder -0.020   gain +0.005 antes (0.2% of the starting pot), measured to +/- 0.003
+  seat 3 (button)        solved +0.116   best responder +0.117   gain +0.002 antes (0.1% of the starting pot), measured to +/- 0.004
+largest gain from deviating: 0.005 antes per hand (0.2% of the starting pot)

@@ -22,6 +22,9 @@ SOLVES = [
     ("plo4-3way", "PLO4, 3 players", "plo4_3way"),
     ("plo4-4way", "PLO4, 4 players", "plo4_4way"),
     ("plojack-3way", "PLO + blackjack, 3 players", "plojack_3way"),
+    ("pineapple-3way", "Pineapple, 3 players", "pineapple_3way"),
+    ("dramaha-3way", "Dramaha, 3 players", "dramaha_3way"),
+    ("plo4-3way-nit3", "PLO4 + nit game, 3 players", "plo4_3way_nit3"),
 ]
 
 
@@ -191,7 +194,7 @@ def main():
             continue
         d = json.load(open(src))
         meta = {"meta": 1, "id": sid, "label": label, "game": d["game"], "flop": d["flop"], "players": d["players"],
-                "stack": d["stack"], "iterations": d["iterations"], "buckets": d["buckets"],
+                "stack": d["stack"], "iterations": d["iterations"], "buckets": d["buckets"], "side": d.get("side", ""),
                 "check": parse_solve_check(os.path.join(OUT, stem + ".check.log"))}
         recs = [meta]
         for path, nd in d["nodes"].items():

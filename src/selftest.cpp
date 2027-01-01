@@ -4,6 +4,7 @@
 #include "equity.h"
 #include "solver.h"
 #include <cstdio>
+#include <cstdlib>
 #include <cmath>
 
 namespace sg {
@@ -11,6 +12,7 @@ namespace sg {
 int runRuleTests();     // selftest_rules.cpp
 int runLibraryTests();  // selftest_library.cpp
 int runToyGameTests();  // selftest_toy.cpp
+int runVariantTests();  // selftest_variants.cpp
 
 static int failures = 0;
 #define CHECK(cond, ...) do { if (!(cond)) { failures++; printf("  FAIL: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -38,6 +40,7 @@ static EquityResult eq(Game g, const std::vector<std::string>& hands, const std:
 }
 
 int runSelfTest() {
+    if (getenv("SGS_ONLY_VARIANTS")) { initEval(); int f = runVariantTests(); printf("%s\n", f ? "SELF-TEST FAILED" : "variant self-tests passed"); return f ? 1 : 0; }
     setvbuf(stdout, nullptr, _IOLBF, 0);  // keep the log readable when output is piped and a check crashes
     initEval();
     printf("[1] five-card evaluator: category counts over all 2,598,960 hands\n");
@@ -235,6 +238,7 @@ int runSelfTest() {
     failures += runRuleTests();
     failures += runLibraryTests();
     failures += runToyGameTests();
+    failures += runVariantTests();
     printf("%s\n", failures ? "SELF-TEST FAILED" : "all self-tests passed");
     return failures ? 1 : 0;
 }

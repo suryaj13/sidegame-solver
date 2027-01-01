@@ -1,0 +1,6 @@
+PLO4 with the nit game (last chip pays 3 antes to each player; pots won so far by seat: none) bomb pot, flop Th9h2c, 3 players, ante 1, 20 antes behind, bets flop {50%,100%} x2 turn {50%,100%} x2 river {50%,100%} x2, raises 100% pot
+winnings per hand by seat under the solved strategy (antes): -0.227 -0.056 +0.283 
+  seat 1 (first to act)  solved -0.227   best responder -0.212   gain +0.016 antes (0.5% of the starting pot), measured to +/- 0.007
+  seat 2                 solved -0.056   best responder -0.044   gain +0.011 antes (0.4% of the starting pot), measured to +/- 0.008
+  seat 3 (button)        solved +0.283   best responder +0.292   gain +0.009 antes (0.3% of the starting pot), measured to +/- 0.007
+largest gain from deviating: 0.016 antes per hand (0.5% of the starting pot)

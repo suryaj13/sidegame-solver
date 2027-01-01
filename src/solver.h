@@ -6,6 +6,8 @@
 #include "abstraction.h"
 #include "bj.h"
 #include "equity.h"
+#include "variants.h"
+#include "side.h"
 #include <cstdio>
 #include <functional>
 
@@ -16,10 +18,12 @@ namespace sg {
 static const int BIG_TABLE_PLAYERS = 5;
 
 struct SolveSpec {
-    Game game = PLO4;  // PLO4 or PLOJACK
+    Game game = PLO4;  // PLO4, PLOJACK, PINEAPPLE or DRAMAHA
+    int pineMode = PINE_FLOP;  // PINEAPPLE: when the third card goes (PineMode)
     TreeConfig tree;
     Card flop[3] = {0, 0, 0};
     bool bjButtonFirst = true;  // PLOJACK: button hits/stands first, then seats in order
+    SideGame side;              // a nit or squid game running on top (any game)
 };
 
 // A hand-made small game for testing the trainer against exact answers.  Every possible deal is listed
@@ -88,6 +92,8 @@ public:
     SolveSpec spec;
     Tree tree;
     Abstraction abs;
+    PineAbs pine;     // PINEAPPLE: hand groups and the discard rule
+    DramahaAbs dra;   // DRAMAHA: hand groups and the draw rule
     BJPolicy bj;
     // If set (not owned), showdowns are played on these re-solved charts instead of `bj`: the chart
     // for pots nobody bet into or for pots with a bet, as the hand went.  Training, simulation and
@@ -97,6 +103,8 @@ public:
     uint64_t entries = 0, rows = 0;
     std::vector<uint64_t> rowBase;  // per node
     std::vector<HotNode> hot;       // per node, for training
+    bool sideOn = false;
+    float sideD[MAX_PLAYERS + 1][MAX_PLAYERS] = {};  // [seat that scoops][seat]: change in expected side-game payout, antes
 
     // Builds the tree and the abstraction (cached on disk).  Returns false with a message on error.
     bool init(const SolveSpec& s, const std::string& cacheDir, const std::string& bjPolicyPath, int threads,
@@ -115,6 +123,8 @@ public:
 
 private:
     void indexTree();  // strategy offsets, row numbers and the packed training nodes
+    void setBucketCounts();
+    int variantBucket(int street, const std::vector<Card>& hand, int turn, int river, std::string* note) const;
 
 public:
     // Self-play when frozen == nullptr; otherwise only devSeat learns and everyone else plays `frozen`.
@@ -210,8 +220,11 @@ public:
     // The same number for a single hand group.
     double rowDisagreement(const Strategy& a, const Strategy& b, int node, int bucket) const;
 
-    // The hand group a four-card hand falls in on a street (0 flop, 1 turn, 2 river), or -1 if the
-    // hand shares a card with the board or the turn / river needed for that street is not given.
+    // The hand group a hand falls in on a street (0 flop, 1 turn, 2 river), or -1 if the hand has
+    // the wrong number of cards, shares a card with the board, or the turn / river needed for that
+    // street is not given.  Four cards in PLO4 and the split game; three in pineapple (the rule
+    // then throws one, or two for a turn or river spot once the third is gone); five in dramaha
+    // (the hand as dealt on the flop, the hand after the draw on the turn and river).
     int handBucket(int street, const std::vector<Card>& hand, int turn, int river) const;
     std::string bucketLabel(int street, int bucket) const;
     // Describes one decision point.  Hand/turn/river are optional (-1 / empty).

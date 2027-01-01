@@ -12,7 +12,8 @@ enum Game {
     PINEAPPLE,  // 3 hole cards, at most two play (equals perfect discarding at showdown)
     PLO4,       // 4 hole cards, exactly two play
     PLO5,       // 5 hole cards, exactly two play
-    PLOJACK     // PLO4 for half the pot, blackjack for the other half
+    PLOJACK,    // PLO4 for half the pot, blackjack for the other half
+    DRAMAHA     // 5 hole cards: half the pot to the best Omaha hand, half to the best five-card draw hand
 };
 bool parseGame(const std::string& s, Game& g);
 const char* gameName(Game g);

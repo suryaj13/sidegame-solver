@@ -444,6 +444,10 @@ static int adviseHand(const Args& a, const Library* lib) {
     return 0;
 }
 
+bool handSizeFits(const SolveSpec& spec, size_t n);  // solve_cmd.cpp
+const char* handSizeHelp(const SolveSpec& spec);
+std::string gameTitle(const SolveSpec& spec);
+
 // ---- betting ----
 // Plain words for how far two independent solves disagree (share of the time they act differently).
 const char* stabilityWord(double d) {
@@ -454,9 +458,8 @@ static int adviseBetting(const Args& a, const Library* lib) {
     SolveSpec want;
     std::string err;
     if (!solveSpecFromArgs(a, want, &err)) { printf("%s\n", err.c_str()); return 1; }
-    if (want.game != PLO4 && want.game != PLOJACK) { printf("betting advice covers plo4 and plojack\n"); return 1; }
     std::vector<Card> hand, tc, rc;
-    if (!parseCards(a.str("hand", ""), hand) || (hand.size() != 0 && hand.size() != 4)) { printf("--hand needs four different cards, e.g. AhKhQsJs\n"); return 1; }
+    if (!parseCards(a.str("hand", ""), hand) || !handSizeFits(want, hand.size())) { printf("%s\n", handSizeHelp(want)); return 1; }
     if (!parseCards(a.str("turn", ""), tc) || tc.size() > 1 || !parseCards(a.str("river", ""), rc) || rc.size() > 1) {
         printf("--turn and --river take one card each\n");
         return 1;
@@ -601,10 +604,10 @@ static int adviseBetting(const Args& a, const Library* lib) {
 
     const int node = eng.tree.walk(a.str("path", ""), &err);
     if (node < 0) { printf("%s\n", err.c_str()); return 1; }
-    printf("%s bomb pot, flop %s, %s\n", gameName(spec.game), cardsStr(want.flop, 3).c_str(), spec.tree.describe().c_str());
+    printf("%s bomb pot, flop %s, %s\n", gameTitle(spec).c_str(), cardsStr(want.flop, 3).c_str(), spec.tree.describe().c_str());
     printf("%s", eng.describeNode(st, node, hand, turn, river).c_str());
     const Node& nd = eng.tree.nodes[node];
-    if (nd.type == DECISION && hand.size() == 4) {
+    if (nd.type == DECISION && !hand.empty()) {
         const int b = eng.handBucket(nd.street, hand, turn, river);
         if (b >= 0) {
             const float* p = st.prob.data() + nd.offset + (uint64_t)b * nd.nact;
@@ -633,7 +636,13 @@ static int adviseBetting(const Args& a, const Library* lib) {
                    "  More deals (--live-iters) bring them together.\n", 100 * d, stabilityWord(d));
     }
     printf("\nsource: %s\n", source.c_str());
-    printf("abstraction: %d hand groups on the flop and turn, %d on the river; hands in one group play the same.\n", eng.nb[0], eng.nb[2]);
+    if (eng.nb[0] == eng.nb[1]) printf("abstraction: %d hand groups on the flop and turn, %d on the river; hands in one group play the same.\n", eng.nb[0], eng.nb[2]);
+    else printf("abstraction: %d hand groups on the flop, %d on the turn, %d on the river; hands in one group play the same.\n", eng.nb[0], eng.nb[1], eng.nb[2]);
+    if (spec.game == PINEAPPLE && spec.pineMode != PINE_LAZY)
+        printf("discard: not solved with the betting. Everyone throws the card a fixed rule names (`sgs discard` shows it for a hand).\n");
+    if (spec.game == DRAMAHA)
+        printf("draw: not solved with the betting. Everyone draws by a fixed rule (`sgs draw` shows it for a hand), and how many cards\n"
+               "  the others drew is not used: the betting is the same whether they stood pat or drew three.\n");
     return 0;
 }
 
