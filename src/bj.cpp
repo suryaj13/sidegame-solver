@@ -472,13 +472,14 @@ void bjMeasureDeal(const BJPolicy& pol, int n, const BJState* start, const Card*
 
 bool bjValuesForCards(const BJPolicy& pol, int n, int seat, int pat, int one, const Card* hand4, const Card* board5,
                       uint64_t wanted, uint64_t maxTries, uint64_t seed, int threads, BJCardsValues& out,
-                      const Card* took, int ntook) {
+                      const Card* took, int ntook, const Card* shown) {
     out = BJCardsValues();
     if (n < 2 || n > BJ_MAX_PLAYERS || seat < 0 || seat >= n || pat < 0 || pat > seat || one > seat - pat) return false;
     if (ntook < 0 || ntook >= BJ_MAX_HITS || (ntook > 0 && !took)) return false;
     uint64_t seen = 0;
-    for (int i = 0; i < 9 + ntook; i++) {
-        const int c = i < 4 ? hand4[i] : i < 9 ? board5[i - 4] : took[i - 9];
+    const int nshown = shown ? 2 * (n - 1) : 0;
+    for (int i = 0; i < 9 + ntook + nshown; i++) {
+        const int c = i < 4 ? hand4[i] : i < 9 ? board5[i - 4] : i < 9 + ntook ? took[i - 9] : shown[i - 9 - ntook];
         if (c > 51 || (seen >> c & 1)) return false;
         seen |= 1ULL << c;
     }
@@ -515,15 +516,26 @@ bool bjValuesForCards(const BJPolicy& pol, int n, int seat, int pat, int one, co
         d.n = n;
         d.start[seat] = hero;
         // Only the cards that can come into play are shuffled: the other hands and five hits each.
-        const int need = std::min(nu, 4 * (n - 1) + BJ_MAX_HITS * n);
-        d.nstub = need - 4 * (n - 1);
+        const int per = shown ? 2 : 4;  // unseen cards in each other player's hand
+        const int need = std::min(nu, per * (n - 1) + BJ_MAX_HITS * n);
+        d.nstub = need - per * (n - 1);
         int finals[BJ_MAX_PLAYERS], alt[BJ_MAX_PLAYERS];
         while (acc.tried < perTries && acc.cell.n < (double)perWanted) {
             acc.tried++;
             dealFront(deck, nu, std::min(need, nu - 1), rng);
-            for (int p = 0, k = 0; p < n; p++)
-                if (p != seat) splitHand(deck + 4 * k++, river, d.start[p]);
-            memcpy(d.stub, deck + 4 * (n - 1), (size_t)d.nstub);
+            bool fits = true;
+            for (int p = 0, k = 0; p < n; p++) {
+                if (p == seat) continue;
+                if (!shown) { splitHand(deck + 4 * k++, river, d.start[p]); continue; }
+                // The shown pair must be the pair this hand really plays in Omaha.
+                const Card h4[4] = {shown[2 * k], shown[2 * k + 1], deck[2 * k], deck[2 * k + 1]};
+                int left[2];
+                splitHand(h4, river, d.start[p], left);
+                if (!((left[0] == h4[2] && left[1] == h4[3]) || (left[0] == h4[3] && left[1] == h4[2]))) fits = false;
+                k++;
+            }
+            if (!fits) continue;
+            memcpy(d.stub, deck + per * (n - 1), (size_t)d.nstub);
             int cursor = 0, seenPat = 0, seenOne = 0;
             for (int s = 0; s < seat; s++) finals[s] = playOneSeat(pol, false, d, s, d.start[s], 0, cursor, seenPat, seenOne, rng);
             if (seenPat != pat || (one >= 0 && seenOne != one)) continue;

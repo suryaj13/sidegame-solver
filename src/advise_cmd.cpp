@@ -56,9 +56,10 @@ int cmdLibrary(const Args& a) {
 // nine cards the player can see out of the deck (see bjValuesForCards).  `tableDecided` and
 // `tableHit` are the verdict of the table answer printed just before, for the comparison line.
 static BJVerdict adviseBjCards(const Args& a, int n, int seat, int pat, int one, const std::vector<Card>& hand, const std::vector<Card>& board,
-                          const std::vector<Card>& took, bool tableDecided, bool tableHit) {
-    const int known = 9 + (int)took.size();
-    printf("\nWith the %s cards you can see taken out of the deck:\n", known == 9 ? "nine" : known == 10 ? "ten" : known == 11 ? "eleven" : known == 12 ? "twelve" : "thirteen");
+                          const std::vector<Card>& took, const std::vector<Card>& shown, bool tableDecided, bool tableHit) {
+    const int known = 9 + (int)took.size() + (int)shown.size();
+    if (shown.empty()) printf("\nWith the %s cards you can see taken out of the deck:\n", known == 9 ? "nine" : known == 10 ? "ten" : known == 11 ? "eleven" : known == 12 ? "twelve" : "thirteen");
+    else printf("\nWith the %d cards you can see taken out of the deck (yours, the board, and the Omaha cards the others turned up: %s):\n", known, cardsStr(shown.data(), (int)shown.size()).c_str());
     BJPolicy pol;
     if (!pol.load(a.str("policy", "data/bj_policy.bin"))) {
         printf("  not measured: cannot load the hit/stand policy (data/bj_policy.bin, or --policy); the answer above stands.\n");
@@ -69,7 +70,7 @@ static BJVerdict adviseBjCards(const Args& a, int n, int seat, int pat, int one,
     BJCardsValues cv;
     const double t0 = nowSec();
     bjValuesForCards(pol, n, seat - 1, pat, one, hand.data(), board.data(), wanted, 10 * wanted, (uint64_t)a.integer("seed", 1), threadArg(a), cv,
-                     took.data(), (int)took.size());
+                     took.data(), (int)took.size(), shown.empty() ? nullptr : shown.data());
     const BJActionCell& c = cv.cell;
     // What the two blackjack cards alone say about the first hit, for comparison.
     int bustOwn = 0;
@@ -136,7 +137,8 @@ static int adviseBj(const Args& a, const Library* lib) {
     bool soft = a.has("soft");
     // With your four cards and the board the split is worked out for you.
     std::string splitLines;
-    std::vector<Card> hand, board;
+    std::vector<Card> hand, board, shown;
+    if (a.has("shown") && !a.has("hand")) { printf("--shown goes with --hand and --board\n"); return 1; }
     if (a.has("hand") || a.has("board")) {
         const std::string boardText = a.has("board") ? a.str("board") : a.str("flop", "") + a.str("turn", "") + a.str("river", "");
         if (a.has("total")) { printf("give either --total, or --hand with --board, not both\n"); return 1; }
@@ -145,6 +147,14 @@ static int adviseBj(const Args& a, const Library* lib) {
         for (Card h : hand)
             for (Card b : board)
                 if (h == b) { printf("%s is both in your hand and on the board\n", cardStr(h).c_str()); return 1; }
+        if (a.has("shown")) {
+            if (!parseCards(a.str("shown"), shown) || (int)shown.size() != 2 * (n - 1)) { printf("--shown needs the two Omaha cards each other player turned up, in hit/stand order: %d cards for %d players, e.g. --shown AhKd7c7s\n", 2 * (n - 1), n); return 1; }
+            for (Card s : shown) {
+                for (int i = 0; i < 9; i++)
+                    if (s == (i < 4 ? hand[(size_t)i] : board[(size_t)i - 4])) { printf("%s cannot be a shown card: it is in your hand or on the board\n", cardStr(s).c_str()); return 1; }
+                for (Card t : took) if (s == t) { printf("%s is both a shown card and a card you took\n", cardStr(s).c_str()); return 1; }
+            }
+        }
         for (Card t : took)
             for (int i = 0; i < 9; i++)
                 if (t == (i < 4 ? hand[(size_t)i] : board[(size_t)i - 4])) { printf("%s cannot be a card you took: it is in your hand or on the board\n", cardStr(t).c_str()); return 1; }
@@ -286,7 +296,7 @@ static int adviseBj(const Args& a, const Library* lib) {
     printf("%s", chartCheckLine(lib, n).c_str());
     BJVerdict cardsV, showV;
     if (hand.size() == 4 && !a.has("no-cards"))
-        cardsV = adviseBjCards(a, n, seat, pat, one, hand, board, took, std::fabs(gap) >= 2 * se && !(anyHit && anyStand), gap > 0);
+        cardsV = adviseBjCards(a, n, seat, pat, one, hand, board, took, shown, std::fabs(gap) >= 2 * se && !(anyHit && anyStand), gap > 0);
     // Closing line, once every answer asked for is on the page (only when the cards were measured).
     auto bottom = [&]() { const std::string b = bjBottomLine(cardsV, showV, gap); if (!b.empty()) printf("\n%s", b.c_str()); };
     if (!wantShowdown) { bottom(); return 0; }

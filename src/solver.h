@@ -158,6 +158,7 @@ public:
     // With `detail`, every line also ends with " #" and, for every seat dealt in, alive:PLO rank:two-card
     // blackjack total (0 or 1, rank 1..7462, soft totals counted high), and deals that end without a
     // showdown are written too, with the line "folded" (for comparing who gets to showdown with who was dealt in).
+    // Showdown lines then end with " @" and, for the players at showdown in hit/stand order, seat:two blackjack cards.
     long long dumpShowdowns(const std::vector<float>& prob, uint64_t deals, uint64_t seed, FILE* out, bool detail = false) const;
     // Plays every deal three times with the same cards: everyone on `base`; `seat` on `dev`
     // instead; `seat` on the most likely action of `dev` instead.  One deal serves all three (and,

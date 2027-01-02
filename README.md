@@ -563,6 +563,22 @@ Blackjack half, 4 players at showdown.  You act 2nd, 1 of the 1 before you stood
 When the right play turns on whether a player who drew took one card or more, it says so and lists both
 cases (add `--one N`).
 
+**If your game turns the Omaha cards face up before the hitting starts**, add `--shown` with the two cards each
+other player turned up, in hit/stand order (needs `--hand` and `--board`):
+
+```
+./sgs advise --bj --players 2 --seat 1 --hand 9s7dKhKc --board Ks8d3c2h5s --shown TdJd
+```
+
+Those cards leave the deck, and each other player's blackjack hand is dealt only from pairs of unseen cards that
+really leave the shown pair as that player's best Omaha pair. The second part can matter more than the count: a
+player who shows a weak Omaha pair cannot be holding a card that pairs the board, or a pocket pair that beats it.
+In the example, standing on 16 wins 36% of the half with nothing shown, 34% when the other player shows 3♠3♦ and
+47% when they show T♦J♦. Measured on 1,600 real heads-up showdowns after a bet (first to act, hard 14 to 17,
+2027-01-01): the shown cards change the better play in 17 to 19% of hands with 14 to 16 and 7% with 17, and using
+them gains 0.21% of the blackjack half per decision (+/- 0.04). The hit/stand charts themselves do not use the shown
+cards, and the other players are taken to play the chart without using them either.
+
 After you have taken a card the question changes, because the players behind you now know you drew. Say how
 many cards you have taken with `--drawn` and give your current total:
 

@@ -785,6 +785,21 @@ long long Engine::dumpShowdowns(const std::vector<float>& prob, uint64_t deals, 
         if (detail) {
             line += " #";
             for (int p = 0; p < n; p++) line += " " + std::to_string((nd.alive >> p & 1) && nd.type == SHOWDOWN ? 1 : 0) + ":" + std::to_string(it.rank[p]) + ":" + std::to_string(it.bjs[p].total());
+            if (nd.type == SHOWDOWN) {
+                // "@" and then, for the players at showdown in hit/stand order, the two blackjack cards.
+                Card board[5] = {spec.flop[0], spec.flop[1], spec.flop[2], dealer.live[4 * n], dealer.live[4 * n + 1]};
+                Triples tri;
+                makeTriples(board, 5, tri);
+                int order[MAX_PLAYERS];
+                const int m = bjOrder(nd.alive, n, spec.bjButtonFirst, order);
+                line += " @";
+                for (int k = 0; k < m; k++) {
+                    BJState b;
+                    int idx[2];
+                    splitHand(dealer.live + 4 * order[k], tri, b, idx);
+                    line += " " + std::to_string(order[k]) + ":" + cardStr((Card)idx[0]) + cardStr((Card)idx[1]);
+                }
+            }
         }
         line += "\n";
         fputs(line.c_str(), out);

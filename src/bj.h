@@ -203,7 +203,11 @@ struct BJCardsValues {
 // false, measuring nothing, on input that is not a possible situation.
 bool bjValuesForCards(const BJPolicy& pol, int n, int seat, int pat, int one, const Card* hand4, const Card* board5,
                       uint64_t wanted, uint64_t maxTries, uint64_t seed, int threads, BJCardsValues& out,
-                      const Card* took = nullptr, int ntook = 0);
+                      const Card* took = nullptr, int ntook = 0, const Card* shown = nullptr);
+// `shown` (optional): the house rule where everyone turns their two Omaha cards face up before the
+// hitting starts.  Two cards for each other player, in hit/stand order.  Those cards leave the deck
+// too, and each other player's blackjack hand is two unseen cards that really leave the shown pair as
+// that player's best Omaha pair on this board (deals where it would not are thrown away).
 // One measured answer to "hit or stand": the gap (hitting minus standing, share of the half) and its
 // standard error.  Decided means at least two standard errors from zero, the rule `sgs advise` prints by.
 struct BJVerdict {

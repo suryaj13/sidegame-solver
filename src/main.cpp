@@ -56,6 +56,7 @@ static int usage() {
         "  sgs repack   --solve old.bin --out new.bin                      rewrite a solve file in the packed format\n"
         "  sgs advise   --flop Th9h2c [--hand AhKhQsJs] [--path x/b50] ...  what do I do here? (library first, live otherwise)\n"
         "  sgs advise   --bj --players 4 --seat 2 --pat 1 --total 16        hit or stand?\n"
+        "               (--hand and --board for your exact cards; --shown AhKd7c7s for the Omaha cards the others turned up)\n"
         "  sgs advise   --hand AhKhTsTd [--game plojack] [--players 4]       how good is this starting hand?\n"
         "  sgs draw     --flop Th9h2c --hand AhAdKh7s2c [--players 3]        dramaha: which cards to keep\n"
         "  sgs discard  --flop Th9h2c --hand AhKh7s [--players 3]            pineapple: which card to throw\n"
