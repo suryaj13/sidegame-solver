@@ -459,12 +459,13 @@ int cmdDiscard(const Args& a) {
     }
     if (mode == PINE_FLOP)
         printf("\nWhat the numbers are:\n"
-               "  rule: the kept pair's chance of beating %d random two-card hand%s by the river, averaged over every turn and river.\n"
+               "  rule: the kept pair's chance of beating %d opponent%s by the river, each holding the best two of three cards,\n"
+               "    averaged over every turn and river.\n"
                "    The solver's betting has everyone throw the card with the highest number.\n",
                players - 1, players == 2 ? "" : "s");
     else
         printf("\nWhat the numbers are:\n"
-               "  rule: the kept pair's share of the pot as a hold'em starting hand against %d random hand%s (4,000 deals per kind of hand).\n",
+               "  rule: the kept pair's share of the pot as a starting hand against %d opponent%s who kept the best two of three (12,000 deals per kind of hand).\n",
                players - 1, players == 2 ? "" : "s");
     printf("  dealt out: your share of the pot over %llu deals against %d random three-card hand%s that discard by the same rule,\n"
            "    everyone going to showdown. No betting and no folding.\n",
