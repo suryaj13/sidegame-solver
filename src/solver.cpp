@@ -763,7 +763,7 @@ bool Engine::showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t
     return true;
 }
 
-long long Engine::dumpShowdowns(const std::vector<float>& prob, uint64_t deals, uint64_t seed, FILE* out) const {
+long long Engine::dumpShowdowns(const std::vector<float>& prob, uint64_t deals, uint64_t seed, FILE* out, bool detail) const {
     if (spec.game != PLOJACK || !toyDeals.empty() || prob.size() != entries || !out) return -1;
     const int n = spec.tree.players;
     Rng rng(seed * 0x9E3779B97F4A7C15ULL + 0x5851F42D4C957F2DULL);
@@ -777,11 +777,16 @@ long long Engine::dumpShowdowns(const std::vector<float>& prob, uint64_t deals, 
     for (uint64_t i = 0; i < deals; i++) {
         dealer.deal(it);
         const Node& nd = playBetting(*this, it, prob, rng);
-        if (nd.type != SHOWDOWN) continue;
-        std::string line = showdownLine(*this, nd) ? "bet " : "checked ";
+        if (nd.type != SHOWDOWN && !detail) continue;
+        std::string line = nd.type != SHOWDOWN ? "folded " : showdownLine(*this, nd) ? "bet " : "checked ";
         line += cardsStr(spec.flop, 3) + cardsStr(dealer.live + 4 * n, 2);
         for (int p = 0; p < n; p++) line += " " + ((nd.alive >> p & 1) ? cardsStr(dealer.live + 4 * p, 4) : std::string("-"));
-        line += " " + cardsStr(it.stub, it.nstub) + "\n";
+        line += " " + cardsStr(it.stub, it.nstub);
+        if (detail) {
+            line += " #";
+            for (int p = 0; p < n; p++) line += " " + std::to_string((nd.alive >> p & 1) && nd.type == SHOWDOWN ? 1 : 0) + ":" + std::to_string(it.rank[p]) + ":" + std::to_string(it.bjs[p].total());
+        }
+        line += "\n";
         fputs(line.c_str(), out);
         written++;
     }

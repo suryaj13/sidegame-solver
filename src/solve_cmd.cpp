@@ -470,7 +470,7 @@ int cmdBjShowdown(const Args& a) {
         if (i == 0) { n = spec.tree.players; tree = desc; }
         else if (desc != tree) { printf("%s was solved with a different table size or betting tree than %s; they cannot be added up\n", paths[i].c_str(), paths[0].c_str()); return 1; }
         if (dump) {
-            dumped += e.dumpShowdowns(st.prob, iters, (uint64_t)a.integer("seed", 1) + i, dump);
+            dumped += e.dumpShowdowns(st.prob, iters, (uint64_t)a.integer("seed", 1) + i, dump, a.has("dump-detail"));
             continue;
         }
         ShowdownBJ one;
