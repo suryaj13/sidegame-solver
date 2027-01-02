@@ -150,61 +150,61 @@ Seats marked * have already cleared their chip. Cells are the share of hands pla
 
 ## Three-handed bomb pots, all four games
 
-124 solves, 6M deals each. One ante each, 20 behind, bets of half pot or pot and one pot-sized raise per street; payouts in antes. In the quick check after each solve the most a seat gained by deviating was 0.055 antes (median 0.016).
+156 solves, 6M deals each. One ante each, 20 behind, bets of half pot or pot and one pot-sized raise per street; payouts in antes. In the quick check after each solve the most a seat gained by deviating was 0.067 antes (median 0.016).
 
 ### Fresh round: how often first to act bets (average over the flops)
 
-| Game | no side game | nit 1 | nit 3 | nit 10 | squid 3 |
-|---|---|---|---|---|---|
-| PLO4 | 12% | 13% | 17% | 26% | 20% |
-| PLO + blackjack | 10% | 14% | 25% | 42% | 29% |
-| Pineapple | 9% | 13% | 18% | 25% | 20% |
-| Dramaha | 17% | 17% | 22% | 36% | 24% |
+| Game | no side game | nit 1 | nit 3 | nit 10 | squid 3 | squid-rising 3 |
+|---|---|---|---|---|---|---|
+| PLO4 | 12% | 13% | 17% | 26% | 20% | 25% |
+| PLO + blackjack | 10% | 14% | 25% | 42% | 29% | 35% |
+| Dramaha | 17% | 17% | 22% | 36% | 24% | 29% |
+| Pineapple | 10% | 13% | 18% | 23% | 21% | 23% |
 
 ### Fresh round: how often the button bets when checked to (average over the flops)
 
-| Game | no side game | nit 1 | nit 3 | nit 10 | squid 3 |
-|---|---|---|---|---|---|
-| PLO4 | 37% | 44% | 50% | 55% | 52% |
-| PLO + blackjack | 37% | 44% | 52% | 68% | 52% |
-| Pineapple | 35% | 43% | 50% | 57% | 52% |
-| Dramaha | 46% | 49% | 54% | 55% | 56% |
+| Game | no side game | nit 1 | nit 3 | nit 10 | squid 3 | squid-rising 3 |
+|---|---|---|---|---|---|---|
+| PLO4 | 37% | 44% | 50% | 55% | 52% | 54% |
+| PLO + blackjack | 37% | 44% | 52% | 68% | 52% | 59% |
+| Dramaha | 46% | 49% | 54% | 55% | 56% | 56% |
+| Pineapple | 36% | 42% | 50% | 57% | 52% | 55% |
 
 ### Fresh round: the button's pot-sized bets when checked to (share of hands) (average over the flops)
 
-| Game | no side game | nit 1 | nit 3 | nit 10 | squid 3 |
-|---|---|---|---|---|---|
-| PLO4 | 2% | 5% | 14% | 38% | 21% |
-| PLO + blackjack | 1% | 5% | 15% | 46% | 22% |
-| Pineapple | 4% | 7% | 12% | 29% | 17% |
-| Dramaha | 10% | 27% | 50% | 55% | 55% |
+| Game | no side game | nit 1 | nit 3 | nit 10 | squid 3 | squid-rising 3 |
+|---|---|---|---|---|---|---|
+| PLO4 | 2% | 5% | 14% | 38% | 21% | 30% |
+| PLO + blackjack | 1% | 5% | 15% | 46% | 22% | 33% |
+| Dramaha | 10% | 27% | 50% | 55% | 55% | 56% |
+| Pineapple | 4% | 7% | 14% | 31% | 17% | 25% |
 
 ### Fresh round: how often the next seat folds to a pot-sized bet from first to act (average over the flops)
 
-| Game | no side game | nit 1 | nit 3 | nit 10 | squid 3 |
-|---|---|---|---|---|---|
-| PLO4 | 73% | 65% | 56% | 40% | 52% |
-| PLO + blackjack | 73% | 67% | 60% | 43% | 54% |
-| Pineapple | 72% | 65% | 57% | 41% | 51% |
-| Dramaha | 72% | 66% | 60% | 43% | 55% |
+| Game | no side game | nit 1 | nit 3 | nit 10 | squid 3 | squid-rising 3 |
+|---|---|---|---|---|---|---|
+| PLO4 | 73% | 65% | 56% | 40% | 52% | 47% |
+| PLO + blackjack | 73% | 67% | 60% | 43% | 54% | 50% |
+| Dramaha | 72% | 66% | 60% | 43% | 55% | 51% |
+| Pineapple | 72% | 66% | 57% | 41% | 52% | 46% |
 
 ### Fresh round: what the button earns per hand, antes (chips plus side-game prospects) (average over the flops)
 
-| Game | no side game | nit 1 | nit 3 | nit 10 | squid 3 |
-|---|---|---|---|---|---|
-| PLO4 | +0.12 | +0.18 | +0.26 | +0.36 | +0.29 |
-| PLO + blackjack | +0.09 | +0.10 | +0.07 | -0.02 | +0.05 |
-| Pineapple | +0.12 | +0.17 | +0.25 | +0.35 | +0.29 |
-| Dramaha | +0.11 | +0.15 | +0.19 | +0.13 | +0.19 |
+| Game | no side game | nit 1 | nit 3 | nit 10 | squid 3 | squid-rising 3 |
+|---|---|---|---|---|---|---|
+| PLO4 | +0.12 | +0.18 | +0.26 | +0.36 | +0.29 | +0.34 |
+| PLO + blackjack | +0.09 | +0.10 | +0.07 | -0.02 | +0.05 | +0.01 |
+| Dramaha | +0.11 | +0.15 | +0.19 | +0.13 | +0.19 | +0.16 |
+| Pineapple | +0.12 | +0.17 | +0.25 | +0.34 | +0.27 | +0.33 |
 
 ### Fresh round: what first to act earns per hand, antes (average over the flops)
 
-| Game | no side game | nit 1 | nit 3 | nit 10 | squid 3 |
-|---|---|---|---|---|---|
-| PLO4 | -0.10 | -0.14 | -0.21 | -0.29 | -0.24 |
-| PLO + blackjack | -0.09 | -0.11 | -0.10 | -0.08 | -0.10 |
-| Pineapple | -0.10 | -0.14 | -0.20 | -0.28 | -0.22 |
-| Dramaha | -0.09 | -0.12 | -0.15 | -0.08 | -0.16 |
+| Game | no side game | nit 1 | nit 3 | nit 10 | squid 3 | squid-rising 3 |
+|---|---|---|---|---|---|---|
+| PLO4 | -0.10 | -0.14 | -0.21 | -0.29 | -0.24 | -0.27 |
+| PLO + blackjack | -0.09 | -0.11 | -0.10 | -0.08 | -0.10 | -0.09 |
+| Dramaha | -0.09 | -0.12 | -0.15 | -0.08 | -0.16 | -0.13 |
+| Pineapple | -0.10 | -0.14 | -0.21 | -0.29 | -0.22 | -0.26 |
 
 ### Nit game at 3 antes, by who is already safe (average of two flops)
 
@@ -216,9 +216,30 @@ Seats marked * have already cleared their chip. Cells are the share of hands pla
 | PLO + blackjack | first safe | 0% | 67% | 55% | +0.20 / -0.01 / -0.18 |
 | PLO + blackjack | middle safe | 69% | 79% | 63% | -0.13 / +0.17 / -0.03 |
 | PLO + blackjack | button safe | 47% | 21% | 37% | -0.24 / -0.06 / +0.29 |
-| Pineapple | first safe | 0% | 63% | 65% | +0.10 / -0.29 / +0.19 |
-| Pineapple | middle safe | 50% | 71% | 64% | -0.46 / +0.16 / +0.30 |
-| Pineapple | button safe | 24% | 11% | 38% | -0.33 / +0.03 / +0.30 |
 | Dramaha | first safe | 0% | 52% | 64% | +0.19 / -0.07 / -0.12 |
 | Dramaha | middle safe | 45% | 65% | 71% | -0.47 / +0.21 / +0.25 |
 | Dramaha | button safe | 32% | 47% | 20% | -0.21 / -0.13 / +0.34 |
+| Pineapple | first safe | 0% | 63% | 63% | +0.10 / -0.27 / +0.17 |
+| Pineapple | middle safe | 53% | 71% | 66% | -0.44 / +0.16 / +0.28 |
+| Pineapple | button safe | 25% | 11% | 38% | -0.35 / +0.03 / +0.32 |
+
+### Squid game at 3 antes, by who already holds squids (T♥9♥2♣ only)
+
+| Game | State | First to act bets | Button bets when checked to | Next seat folds to a pot bet | Result: first / middle / button |
+|---|---|---|---|---|---|
+| PLO4 | nobody has one | 18% | 45% | 52% | -0.21 / -0.05 / +0.27 |
+| PLO4 | first to act has 1 | 1% | 49% | 49% | -0.13 / -0.09 / +0.22 |
+| PLO4 | button has 1 | 19% | 39% | 45% | -0.26 / -0.01 / +0.27 |
+| PLO4 | button has 3 | 27% | 36% | 30% | -0.36 / -0.01 / +0.37 |
+| PLO + blackjack | nobody has one | 42% | 64% | 45% | -0.07 / +0.09 / -0.01 |
+| PLO + blackjack | first to act has 1 | 17% | 66% | 45% | +0.04 / +0.03 / -0.08 |
+| PLO + blackjack | button has 1 | 45% | 59% | 40% | -0.13 / +0.04 / +0.10 |
+| PLO + blackjack | button has 3 | 48% | 49% | 30% | -0.18 / -0.04 / +0.22 |
+| Dramaha | nobody has one | 24% | 53% | 62% | -0.18 / -0.01 / +0.18 |
+| Dramaha | first to act has 1 | 1% | 50% | 58% | -0.06 / -0.01 / +0.07 |
+| Dramaha | button has 1 | 35% | 54% | 48% | -0.21 / -0.09 / +0.30 |
+| Dramaha | button has 3 | 36% | 51% | 11% | -0.20 / -0.23 / +0.43 |
+| Pineapple | nobody has one | 23% | 51% | 52% | -0.25 / -0.07 / +0.32 |
+| Pineapple | first to act has 1 | 5% | 50% | 49% | -0.15 / -0.13 / +0.28 |
+| Pineapple | button has 1 | 17% | 41% | 44% | -0.26 / -0.00 / +0.27 |
+| Pineapple | button has 3 | 27% | 36% | 38% | -0.36 / +0.00 / +0.36 |

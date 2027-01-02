@@ -1,0 +1,33 @@
+{
+ "notes": [
+  [
+   "29% → 42% → 55%",
+   "Hands played before the flop, six-handed hold'em, as the nit payout goes 0, 3, 10 big blinds. Everyone loosens up, because a pot now carries the payout with it."
+  ],
+  [
+   "16% → 2%",
+   "Hands that end before the flop, payout 0 against 10. Stealing the blinds stops working: a fold gives the raiser a free scoop, so somebody calls."
+  ],
+  [
+   "73% → 58% → 42%",
+   "How often the next player folds to a pot-sized bet on the flop of a three-handed bomb pot, nit payout 0, 3, 10 antes, averaged over PLO, PLO with blackjack, pineapple and dramaha on five flops. Folding hands the bettor the whole round."
+  ],
+  [
+   "73% → 53% → 48%",
+   "The same fold, with no side game, a squid game at 3 antes, and a progressive squid game at 3 antes. Making each squid worth more than the last raises the price of giving a pot away."
+  ],
+  [
+   "51% → 61% → 67%",
+   "How often the preflop raiser bets a hold'em flop when checked to, nit payout 0, 3, 10 big blinds, over eight flops. The bets also get bigger: the pot-sized bet takes over from the small one."
+  ],
+  [
+   "+0.12 → +0.36",
+   "What the button wins per hand in a PLO bomb pot (antes), nit payout 0 against 10: position is worth three times as much. With a blackjack half it goes +0.09 to -0.02: a scoop needs both halves there, so acting last on the betting buys much less."
+  ],
+  [
+   "0.01% of the pot",
+   "What the pineapple discard rule gives up on average against the best discard, measured by dealing out 1500 random hands on each of 3 flops. It picks the best discard 96% of the time."
+  ]
+ ],
+ "source": "From 302 solves in the results folder of the repository. Equilibria of simplified games, checked by a best responder; compare the numbers with each other rather than reading them as exact frequencies."
+}

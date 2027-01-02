@@ -763,7 +763,7 @@ bool Engine::showdownBJ(const std::vector<float>& prob, uint64_t iters, uint64_t
     return true;
 }
 
-long long Engine::dumpShowdowns(const std::vector<float>& prob, uint64_t deals, uint64_t seed, FILE* out) const {
+long long Engine::dumpShowdowns(const std::vector<float>& prob, uint64_t deals, uint64_t seed, FILE* out, bool detail) const {
     if (spec.game != PLOJACK || !toyDeals.empty() || prob.size() != entries || !out) return -1;
     const int n = spec.tree.players;
     Rng rng(seed * 0x9E3779B97F4A7C15ULL + 0x5851F42D4C957F2DULL);
@@ -777,11 +777,31 @@ long long Engine::dumpShowdowns(const std::vector<float>& prob, uint64_t deals, 
     for (uint64_t i = 0; i < deals; i++) {
         dealer.deal(it);
         const Node& nd = playBetting(*this, it, prob, rng);
-        if (nd.type != SHOWDOWN) continue;
-        std::string line = showdownLine(*this, nd) ? "bet " : "checked ";
+        if (nd.type != SHOWDOWN && !detail) continue;
+        std::string line = nd.type != SHOWDOWN ? "folded " : showdownLine(*this, nd) ? "bet " : "checked ";
         line += cardsStr(spec.flop, 3) + cardsStr(dealer.live + 4 * n, 2);
         for (int p = 0; p < n; p++) line += " " + ((nd.alive >> p & 1) ? cardsStr(dealer.live + 4 * p, 4) : std::string("-"));
-        line += " " + cardsStr(it.stub, it.nstub) + "\n";
+        line += " " + cardsStr(it.stub, it.nstub);
+        if (detail) {
+            line += " #";
+            for (int p = 0; p < n; p++) line += " " + std::to_string((nd.alive >> p & 1) && nd.type == SHOWDOWN ? 1 : 0) + ":" + std::to_string(it.rank[p]) + ":" + std::to_string(it.bjs[p].total());
+            if (nd.type == SHOWDOWN) {
+                // "@" and then, for the players at showdown in hit/stand order, the two blackjack cards.
+                Card board[5] = {spec.flop[0], spec.flop[1], spec.flop[2], dealer.live[4 * n], dealer.live[4 * n + 1]};
+                Triples tri;
+                makeTriples(board, 5, tri);
+                int order[MAX_PLAYERS];
+                const int m = bjOrder(nd.alive, n, spec.bjButtonFirst, order);
+                line += " @";
+                for (int k = 0; k < m; k++) {
+                    BJState b;
+                    int idx[2];
+                    splitHand(dealer.live + 4 * order[k], tri, b, idx);
+                    line += " " + std::to_string(order[k]) + ":" + cardStr((Card)idx[0]) + cardStr((Card)idx[1]);
+                }
+            }
+        }
+        line += "\n";
         fputs(line.c_str(), out);
         written++;
     }
@@ -1140,7 +1160,8 @@ bool Engine::save(const Strategy& st, const std::string& path, SolveFormat forma
     h.raiseSize = spec.tree.raiseSize;
     for (int i = 0; i < 3; i++) h.flop[i] = spec.flop[i];
     // The spare byte, 0 in every older file: bits 0-1 the pineapple discard rule, bits 2-3 the side game.
-    h.flop[3] = (uint8_t)((spec.game == PINEAPPLE ? spec.pineMode : 0) | ((spec.side.on() ? spec.side.kind : 0) << 2));
+    h.flop[3] = (uint8_t)((spec.game == PINEAPPLE ? spec.pineMode : 0) | ((spec.side.on() ? spec.side.kind : 0) << 2) |
+                          ((spec.side.on() && spec.side.kind == SIDE_SQUID ? spec.side.scoring : 0) << 4));  // bits 4-5: squid scoring
     h.iterations = st.iterations;
     h.entries = entries;
     h.rows = rows;
@@ -1201,13 +1222,14 @@ bool Engine::loadSpec(const std::string& path, SolveSpec& spec) {
     bool known = false;
     for (const char* m : SOLVE_MAGICS) known = known || memcmp(h.magic, m, 8) == 0;
     if (!ok || !known) return false;
-    if (h.game < 0 || h.game > (int)DRAMAHA || (h.flop[3] & 3) > PINE_PRE || (h.flop[3] >> 2) > SIDE_SQUID) return false;
+    if (h.game < 0 || h.game > (int)DRAMAHA || (h.flop[3] & 3) > PINE_PRE || ((h.flop[3] >> 2) & 3) > SIDE_SQUID || (h.flop[3] >> 4) > SQUID_DOUBLING) return false;
     spec.game = (Game)h.game;
     spec.pineMode = h.flop[3] & 3;
     spec.tree.players = h.players;
     spec.bjButtonFirst = (h.bjButtonFirst & 1) != 0;
     spec.side = SideGame();
-    spec.side.kind = h.flop[3] >> 2;
+    spec.side.kind = (h.flop[3] >> 2) & 3;
+    spec.side.scoring = h.flop[3] >> 4;
     if (spec.side.kind != SIDE_NONE) {
         for (int i = 0; i < SIDE_MAX_PLAYERS; i++) spec.side.won[i] = (h.bjButtonFirst >> (1 + 3 * i)) & 7;
         spec.side.val = ((h.bjButtonFirst >> 19) & 0x1FF) / 4.0;

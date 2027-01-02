@@ -147,6 +147,61 @@ const std::vector<float>& holdemPreflopValue(int opponents) {
     return cache[K] = v;
 }
 
+// Pineapple with the discard before the flop: what a kept pair is worth against opponents who were
+// dealt three cards and kept their best two.  Those opponents are stronger than random two-card hands,
+// which moves the order of the weak keeps (two small suited cards against one big card with a small one).
+// Starts from the hold'em table and runs two rounds: opponents throw by the last table, the new table
+// is every kind of pair dealt out against them.
+const std::vector<float>& pinePreflopValue(int opponents) {
+    static std::mutex mu;
+    static std::map<int, std::vector<float>> cache;
+    const int K = opponents < 1 ? 1 : opponents > 8 ? 8 : opponents;
+    const std::vector<float>& base = holdemPreflopValue(K);
+    std::lock_guard<std::mutex> g(mu);
+    auto it = cache.find(K);
+    if (it != cache.end()) return it->second;
+    std::vector<float> v = base;
+    for (int pass = 0; pass < 2; pass++) {
+        double cls[13][13][2];
+        for (int hi = 0; hi < 13; hi++)
+            for (int lo = 0; lo <= hi; lo++)
+                for (int sflag = 0; sflag < 2; sflag++) {
+                    cls[hi][lo][sflag] = 0;
+                    if (sflag == 1 && hi == lo) continue;
+                    const Card a = (Card)(hi * 4), b = (Card)(lo * 4 + (sflag ? 0 : 1));
+                    Card deck[50];
+                    int m = 0;
+                    for (int c = 0; c < 52; c++) if (c != a && c != b) deck[m++] = (Card)c;
+                    Rng rng(0xA11CEULL + (uint64_t)(hi * 13 + lo) * 2 + (uint64_t)sflag + (uint64_t)K * 1000 + (uint64_t)pass * 100000);
+                    const int samples = 12000;
+                    double sum = 0;
+                    for (int n = 0; n < samples; n++) {
+                        dealFront(deck, 50, 3 * K + 5, rng);
+                        const Card* board = deck + 3 * K;
+                        const uint16_t mine = holdemRank(a, b, board, 5);
+                        int ties = 1;
+                        bool lost = false;
+                        for (int o = 0; o < K && !lost; o++) {
+                            const Card x = deck[3 * o], y = deck[3 * o + 1], z = deck[3 * o + 2];
+                            const float vxy = v[(size_t)pairId(std::min(x, y), std::max(x, y))], vxz = v[(size_t)pairId(std::min(x, z), std::max(x, z))],
+                                        vyz = v[(size_t)pairId(std::min(y, z), std::max(y, z))];
+                            const uint16_t r = vxy >= vxz && vxy >= vyz ? holdemRank(x, y, board, 5) : vxz >= vyz ? holdemRank(x, z, board, 5) : holdemRank(y, z, board, 5);
+                            if (r > mine) lost = true;
+                            else if (r == mine) ties++;
+                        }
+                        if (!lost) sum += 1.0 / ties;
+                    }
+                    cls[hi][lo][sflag] = sum / samples;
+                }
+        for (int a = 0; a < 52; a++)
+            for (int b = a + 1; b < 52; b++) {
+                const int hi = std::max(rankOf(a), rankOf(b)), lo = std::min(rankOf(a), rankOf(b));
+                v[(size_t)pairId(a, b)] = (float)cls[hi][lo][suitOf(a) == suitOf(b) ? 1 : 0];
+            }
+    }
+    return cache[K] = v;
+}
+
 void PineAbs::build(const Card* f, int m, int opponents, int threads) {
     initEval();
     mode = m;
@@ -216,16 +271,55 @@ void PineAbs::build(const Card* f, int m, int opponents, int threads) {
         for (const Rec& h : hands)
             for (int k = 0; k < 3; k++) keepValue[(size_t)h.idx * 3 + k] = cnt[h.pid[k]] ? (float)(sum[h.pid[k]] / cnt[h.pid[k]]) : 0.f;
     } else if (mode == PINE_PRE) {
-        const std::vector<float>& v = holdemPreflopValue(K);
+        const std::vector<float>& v = pinePreflopValue(K);
         for (const Rec& h : hands)
             for (int k = 0; k < 3; k++) keepValue[(size_t)h.idx * 3 + k] = v[h.pid[k]];
     }
-    if (mode != PINE_LAZY)
+    auto pickThrown = [&]() {
         for (const Rec& h : hands) {
             const float* v = &keepValue[(size_t)h.idx * 3];
             // Ties go to throwing the lowest card.
             thrown[h.idx] = (uint8_t)(v[0] >= v[1] && v[0] >= v[2] ? 0 : v[1] >= v[2] ? 1 : 2);
         }
+    };
+    if (mode != PINE_LAZY) pickThrown();
+    if (mode == PINE_FLOP) {
+        // Opponents are not random two-card hands: they were dealt three cards and kept their best two.
+        // Against them a weak made hand wins less often and a draw to a big hand keeps its value, so the
+        // first pass keeps too many small pairs and big unconnected cards.  Two more passes measure every
+        // pair against the hands people hold after the last pass's discards.
+        for (int pass = 0; pass < PINE_RULE_PASSES; pass++) {
+            std::vector<double> sum(1326, 0.0);
+            std::vector<uint32_t> cnt(1326, 0);
+            std::mutex mu2;
+            parallelFor(L, threads, [&](int ti) {
+                std::vector<uint16_t> r(1326);
+                std::vector<uint32_t> hist(7463);
+                std::vector<float> pct(7463);
+                std::vector<double> ls(1326, 0.0);
+                std::vector<uint32_t> lc(1326, 0);
+                for (int ri = ti + 1; ri < L; ri++) {
+                    Card board[5] = {flop[0], flop[1], flop[2], live[ti], live[ri]};
+                    const uint64_t dead = (1ULL << live[ti]) | (1ULL << live[ri]);
+                    rankPairs(board, 5, dead, r.data());
+                    std::fill(hist.begin(), hist.end(), 0);
+                    uint32_t total = 0;
+                    for (const Rec& h : hands) {
+                        if (h.mask & dead) continue;
+                        hist[r[h.pid[thrown[h.idx]]]]++;
+                        total++;
+                    }
+                    pctFromHist(hist.data(), total, pct.data());
+                    for (int pid = 0; pid < 1326; pid++) if (r[pid]) { ls[pid] += powK(pct[r[pid]], K); lc[pid]++; }
+                }
+                std::lock_guard<std::mutex> g(mu2);
+                for (int pid = 0; pid < 1326; pid++) { sum[pid] += ls[pid]; cnt[pid] += lc[pid]; }
+            });
+            for (const Rec& h : hands)
+                for (int k = 0; k < 3; k++) keepValue[(size_t)h.idx * 3 + k] = cnt[h.pid[k]] ? (float)(sum[h.pid[k]] / cnt[h.pid[k]]) : 0.f;
+            pickThrown();
+        }
+    }
 
     auto handRank = [&](const Rec& h, const uint16_t* r) -> uint16_t {
         const int t = thrown[h.idx];

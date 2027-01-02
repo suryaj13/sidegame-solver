@@ -52,6 +52,8 @@ const char* pineModeText(int mode);  // a few words for printing
 // board cards to come, per two-card combination (pairId).  Sampled once per table size and kept
 // (4,000 deals per starting-hand class, fixed seeds).  The rule for PINE_PRE keeps the best pair.
 const std::vector<float>& holdemPreflopValue(int opponents);
+const std::vector<float>& pinePreflopValue(int opponents);  // kept pair against opponents who kept their best two of three
+const int PINE_RULE_PASSES = 2;  // rounds of "measure against the hands people keep" after the first discard rule
 
 struct PineAbs {
     static const int PRIMARY = 12;

@@ -430,7 +430,7 @@ static void writeCsvRow(FILE* f, const Preflop& g, const Preflop::Stats& s, cons
         std::string won;
         for (int i = 0; i < sp.n; i++) won += (i ? " " : "") + std::to_string(sp.side.won[i]);
         fprintf(f, "%s,%d,%g,%s,%g,%s,%s,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.4f,%llu\n", tag.c_str(), sp.n, sp.stack,
-                sp.side.on() ? (sp.side.kind == SIDE_NIT ? "nit" : "squid") : "none", sp.side.on() ? sp.side.val : 0.0, won.c_str(), seatNames(sp.n, q),
+                sp.side.on() ? (sp.side.kind == SIDE_NIT ? "nit" : sp.side.scoring == SQUID_RISING ? "squid-rising" : sp.side.scoring == SQUID_DOUBLING ? "squid-doubling" : "squid") : "none", sp.side.on() ? sp.side.val : 0.0, won.c_str(), seatNames(sp.n, q),
                 sp.side.won[q], s.ev[q], s.vpip[q], s.pfr[q], s.limp[q], fiFold, fiLimp, fiRaise, s.scoop[q], s.foldedOut, s.avgPot, worstGain,
                 (unsigned long long)iters);
     }

@@ -104,18 +104,132 @@ void dramahaSimulateDraw(const DramahaAbs& da, const Card* hand, int players, co
     }
 }
 
+
+// ---- rule studies ----------------------------------------------------------------------------
+// A study deals many random hands on one flop and, for each, deals every choice out twice with
+// different cards.  The first set picks the choice that did best; the second set measures how much
+// better that choice is than the rule's.  Picking and measuring on the same deals would make the rule
+// look worse than it is (the "best" of several noisy numbers is partly luck), so the two are kept apart.
+struct StudyRow {
+    std::string hand, rule, best;
+    double loss;   // measured on the second set: share of the pot the rule gives up to the first set's pick
+    double noise;  // 1.96 standard errors of one choice on the second set
+};
+
+static void studyReport(const char* what, std::vector<StudyRow>& rows, int agree, double t0, const Args& a) {
+    const int n = (int)rows.size();
+    double sum = 0, sumSq = 0;
+    int big = 0, clear = 0;
+    for (const StudyRow& r : rows) {
+        sum += r.loss;
+        sumSq += r.loss * r.loss;
+        if (r.loss > 0.01) big++;
+        if (r.loss > 0.01 && r.loss > 2 * r.noise) clear++;
+    }
+    const double mean = sum / n, sd = std::sqrt(std::max(0.0, sumSq / n - mean * mean)), ci = 1.96 * sd / std::sqrt((double)n);
+    printf("\n  hands dealt                                         %d\n", n);
+    printf("  the rule's %s is the best one dealt out          %.1f%%\n", what, 100.0 * agree / n);
+    printf("  pot given up by following the rule, on average      %.2f%% of the pot  (+/- %.2f)\n", 100 * mean, 100 * ci);
+    printf("  hands where the rule gives up more than 1%%          %.1f%%   (clearly more than noise: %.1f%%)\n", 100.0 * big / n, 100.0 * clear / n);
+    std::sort(rows.begin(), rows.end(), [](const StudyRow& x, const StudyRow& y) { return x.loss > y.loss; });
+    const int show = std::min(n, (int)a.integer("worst", 8));
+    printf("\n  the %d hands where the rule did worst:\n", show);
+    printf("  %-14s %-22s %-22s %s\n", "hand", "the rule", "better dealt out", "pot given up");
+    for (int i = 0; i < show; i++)
+        printf("  %-14s %-22s %-22s %5.1f%%  +/- %.1f\n", rows[(size_t)i].hand.c_str(), rows[(size_t)i].rule.c_str(), rows[(size_t)i].best.c_str(),
+               100 * rows[(size_t)i].loss, 100 * rows[(size_t)i].noise);
+    const std::string csv = a.str("csv", "");
+    if (!csv.empty()) {
+        FILE* f = fopen(csv.c_str(), "w");
+        if (f) {
+            fprintf(f, "hand,rule,best_dealt_out,pot_given_up,noise\n");
+            for (const StudyRow& r : rows) fprintf(f, "%s,%s,%s,%.5f,%.5f\n", r.hand.c_str(), r.rule.c_str(), r.best.c_str(), r.loss, r.noise);
+            fclose(f);
+            printf("\n  every hand written to %s\n", csv.c_str());
+        }
+    }
+    printf("\nHow to read it: every hand is dealt out twice. The first deals pick the choice that did best; the second deals\n"
+           "measure how much better that pick is than the rule's, so luck in the picking does not count against the rule.\n"
+           "Everyone goes to showdown and opponents follow the rule; there is no betting.\n  (%.1fs)\n", nowSec() - t0);
+}
+
+// Random hand of `k` cards that misses the flop.
+static void studyHand(Rng& rng, const Card* flop, bool useFlop, Card* h, int k) {
+    uint64_t used = 0;
+    if (useFlop) for (int i = 0; i < 3; i++) used |= 1ULL << flop[i];
+    for (int i = 0; i < k;) {
+        const int c = (int)(rng.next() % 52);
+        if (used >> c & 1) continue;
+        used |= 1ULL << c;
+        h[i++] = (Card)c;
+    }
+    sortCards(h, k);
+}
+static int drawStudy(const Args& a, const Card* flop, int players, int threads) {
+    const int hands = (int)a.integer("study", 300);
+    const uint64_t iters = (uint64_t)a.num("iters", 6000);
+    const int top = std::max(2, std::min(31, (int)a.integer("top", 8)));
+    const double t0 = nowSec();
+    printf("dramaha draw rule study: %d players, flop %s, %d random hands, %llu deals x 2 per hand, the rule's top %d plays and standing pat\n", players,
+           cardsStr(flop, 3).c_str(), hands, (unsigned long long)iters, top);
+    fflush(stdout);
+    DramahaAbs da;
+    da.build(flop, players - 1, threads);
+    Rng rng((uint64_t)a.integer("seed", 1) * 7919 + 5);
+    std::vector<StudyRow> rows;
+    int agree = 0;
+    for (int hnum = 0; hnum < hands; hnum++) {
+        Card h[5];
+        studyHand(rng, flop, true, h, 5);
+        DrawOption opt[32];
+        int rb = 0;
+        const int n = da.options(h, opt, &rb, true);
+        const int ruleMask = da.choose(h);
+        std::vector<int> order((size_t)n);
+        for (int i = 0; i < n; i++) order[(size_t)i] = i;
+        std::sort(order.begin(), order.end(), [&](int x, int y) { return opt[x].value() > opt[y].value(); });
+        std::vector<int> masks;
+        for (int i = 0; i < std::min(n, top); i++) masks.push_back(opt[order[(size_t)i]].keepMask);
+        auto add = [&](int m) { if (std::find(masks.begin(), masks.end(), m) == masks.end()) masks.push_back(m); };
+        add(ruleMask);
+        add(31);
+        const int nm = (int)masks.size();
+        std::vector<double> t1((size_t)nm), t2((size_t)nm), se((size_t)nm), om((size_t)nm), dr((size_t)nm);
+        dramahaSimulateDraw(da, h, players, masks.data(), nm, iters, 1000003ULL + 2 * (uint64_t)hnum, threads, t1.data(), se.data(), om.data(), dr.data());
+        dramahaSimulateDraw(da, h, players, masks.data(), nm, iters, 1000004ULL + 2 * (uint64_t)hnum, threads, t2.data(), se.data(), om.data(), dr.data());
+        int pick = 0, ruleK = 0;
+        for (int k = 0; k < nm; k++) { if (t1[(size_t)k] > t1[(size_t)pick]) pick = k; if (masks[(size_t)k] == ruleMask) ruleK = k; }
+        if (pick == ruleK) agree++;
+        auto keepStr = [&](int mask) {
+            std::string k;
+            for (int i = 0; i < 5; i++) if (mask >> i & 1) k += cardStr(h[i]);
+            return k.empty() ? std::string("draw five") : mask == 31 ? std::string("stand pat") : "keep " + k;
+        };
+        rows.push_back({cardsStr(h, 5), keepStr(ruleMask), pick == ruleK ? "-" : keepStr(masks[(size_t)pick]), t2[(size_t)pick] - t2[(size_t)ruleK], 1.96 * se[(size_t)ruleK]});
+    }
+    studyReport("play", rows, agree, t0, a);
+    return 0;
+}
+
 int cmdDraw(const Args& a) {
     Card flop[3];
     std::vector<Card> hand;
-    if (!flopFromArgs(a, flop) || !parseCards(a.str("hand", ""), hand) || hand.size() != 5) {
+    const bool study = a.has("study");
+    const bool haveFlop = flopFromArgs(a, flop);
+    if (!haveFlop || (!study && (!parseCards(a.str("hand", ""), hand) || hand.size() != 5))) {
         printf("sgs draw - dramaha: which cards to keep\n\n"
-               "  sgs draw --flop Th9h2c --hand AhAdKh7s2c [--players 3] [--iters 40000] [--top 6]\n\n"
+               "  sgs draw --flop Th9h2c --hand AhAdKh7s2c [--players 3] [--iters 40000] [--top 6]\n"
+               "  sgs draw --flop Th9h2c --study 300 [--players 3] [--iters 6000] [--top 8] [--worst 8] [--csv file]\n\n"
                "Prints the draw rule's numbers for every way to play the hand and deals the best of them out\n"
-               "against opponents who draw by the same rule.\n");
+               "against opponents who draw by the same rule.  --study: how good the rule is over many random hands.\n");
         return 1;
     }
     const int players = (int)a.integer("players", 3);
     if (players < 2 || players > MAX_DRAMAHA_PLAYERS) { printf("--players must be 2 to %d\n", MAX_DRAMAHA_PLAYERS); return 1; }
+    if (study) {
+        if (flop[0] == flop[1] || flop[0] == flop[2] || flop[1] == flop[2]) { printf("the flop needs three different cards\n"); return 1; }
+        return drawStudy(a, flop, players, threadArg(a));
+    }
     uint64_t seen = 0;
     for (int i = 0; i < 3; i++) seen |= 1ULL << flop[i];
     if (__builtin_popcountll(seen) != 3) { printf("the flop needs three different cards\n"); return 1; }
@@ -188,7 +302,7 @@ int cmdDraw(const Args& a) {
 // rule.  PINE_FLOP: `flop` is the flop.  PINE_PRE: no flop yet; all five board cards are dealt.
 void pineSimulateDiscard(const PineAbs* pa, int mode, const Card* flop, const Card* hand, int players, uint64_t iters, uint64_t seed, int threads,
                          double* total, double* se) {
-    const std::vector<float>* pre = mode == PINE_PRE ? &holdemPreflopValue(players - 1) : nullptr;
+    const std::vector<float>* pre = mode == PINE_PRE ? &pinePreflopValue(players - 1) : nullptr;
     std::vector<std::vector<Tally>> acc((size_t)threads, std::vector<Tally>(3));
     uint64_t used = 0;
     for (int i = 0; i < 3; i++) used |= 1ULL << hand[i];
@@ -237,16 +351,59 @@ void pineSimulateDiscard(const PineAbs* pa, int mode, const Card* flop, const Ca
     }
 }
 
+static int discardStudy(const Args& a, int mode, const Card* flop, int players, int threads) {
+    const int hands = (int)a.integer("study", 2000);
+    const uint64_t iters = (uint64_t)a.num("iters", 20000);
+    const double t0 = nowSec();
+    if (mode == PINE_FLOP) printf("pineapple discard rule study (%s): %d players, flop %s, %d random hands, %llu deals x 2 per hand\n", pineModeText(mode), players, cardsStr(flop, 3).c_str(), hands, (unsigned long long)iters);
+    else printf("pineapple discard rule study (%s): %d players, %d random hands, %llu deals x 2 per hand\n", pineModeText(mode), players, hands, (unsigned long long)iters);
+    fflush(stdout);
+    PineAbs pa;
+    const std::vector<float>* pre = nullptr;
+    if (mode == PINE_FLOP) pa.build(flop, mode, players - 1, threads);
+    else pre = &pinePreflopValue(players - 1);
+    Rng rng((uint64_t)a.integer("seed", 1) * 7919 + 3);
+    std::vector<StudyRow> rows;
+    int agree = 0;
+    for (int hnum = 0; hnum < hands; hnum++) {
+        Card h[3];
+        studyHand(rng, flop, mode == PINE_FLOP, h, 3);
+        int rule;
+        if (mode == PINE_FLOP) rule = pa.thrown[handIndex3(h[0], h[1], h[2])];
+        else {
+            const float v0 = (*pre)[(size_t)pairId(h[1], h[2])], v1 = (*pre)[(size_t)pairId(h[0], h[2])], v2 = (*pre)[(size_t)pairId(h[0], h[1])];
+            rule = v0 >= v1 && v0 >= v2 ? 0 : v1 >= v2 ? 1 : 2;
+        }
+        double t1[3], t2[3], se[3];
+        pineSimulateDiscard(mode == PINE_FLOP ? &pa : nullptr, mode, flop, h, players, iters, 1000003ULL + 2 * (uint64_t)hnum, threads, t1, se);
+        pineSimulateDiscard(mode == PINE_FLOP ? &pa : nullptr, mode, flop, h, players, iters, 1000004ULL + 2 * (uint64_t)hnum, threads, t2, se);
+        int pick = 0;
+        for (int k = 1; k < 3; k++) if (t1[k] > t1[pick]) pick = k;
+        if (pick == rule) agree++;
+        rows.push_back({cardsStr(h, 3), "throw " + cardStr(h[rule]), pick == rule ? "-" : "throw " + cardStr(h[pick]), t2[pick] - t2[rule], 1.96 * se[rule]});
+    }
+    studyReport("discard", rows, agree, t0, a);
+    return 0;
+}
+
 int cmdDiscard(const Args& a) {
     int mode = PINE_FLOP;
     std::vector<Card> hand;
     Card flop[3] = {0, 0, 0};
     const bool modeOk = parsePineMode(a.str("discard", "flop"), mode);
     const bool haveFlop = flopFromArgs(a, flop);
+    const bool study = a.has("study");
+    if (study && modeOk && mode != PINE_LAZY && (mode != PINE_FLOP || haveFlop)) {
+        const int sp = (int)a.integer("players", 3);
+        if (sp < 2 || sp > 9) { printf("--players must be 2 to 9\n"); return 1; }
+        if (mode == PINE_FLOP && (flop[0] == flop[1] || flop[0] == flop[2] || flop[1] == flop[2])) { printf("the flop needs three different cards\n"); return 1; }
+        return discardStudy(a, mode, flop, sp, threadArg(a));
+    }
     if (!modeOk || !parseCards(a.str("hand", ""), hand) || hand.size() != 3 || (mode == PINE_FLOP && !haveFlop)) {
         printf("sgs discard - pineapple: which card to throw away\n\n"
                "  sgs discard --flop Th9h2c --hand AhKh7s [--players 3] [--iters 200000]     thrown after the flop betting (crazy pineapple)\n"
-               "  sgs discard --discard pre --hand AhKh7s [--players 3]                      thrown before the flop\n\n"
+               "  sgs discard --discard pre --hand AhKh7s [--players 3]                      thrown before the flop\n"
+               "  sgs discard --flop Th9h2c --study 2000 [--iters 20000] [--worst 8] [--csv file]   how good the rule is over many random hands\n\n"
                "Prints the discard rule's number for each of the three cards and deals each choice out against\n"
                "opponents who discard by the same rule.  (--discard lazy has nothing to throw.)\n");
         return 1;
@@ -276,7 +433,7 @@ int cmdDiscard(const Args& a) {
         rule = pa.thrown[idx];
     } else {
         printf("pineapple (%s), %d players, hand %s\n", pineModeText(mode), players, cardsStr(hand.data(), 3).c_str());
-        const std::vector<float>& pre = holdemPreflopValue(players - 1);
+        const std::vector<float>& pre = pinePreflopValue(players - 1);
         v[0] = pre[(size_t)pairId(hand[1], hand[2])];
         v[1] = pre[(size_t)pairId(hand[0], hand[2])];
         v[2] = pre[(size_t)pairId(hand[0], hand[1])];
@@ -302,12 +459,13 @@ int cmdDiscard(const Args& a) {
     }
     if (mode == PINE_FLOP)
         printf("\nWhat the numbers are:\n"
-               "  rule: the kept pair's chance of beating %d random two-card hand%s by the river, averaged over every turn and river.\n"
+               "  rule: the kept pair's chance of beating %d opponent%s by the river, each holding the best two of three cards,\n"
+               "    averaged over every turn and river.\n"
                "    The solver's betting has everyone throw the card with the highest number.\n",
                players - 1, players == 2 ? "" : "s");
     else
         printf("\nWhat the numbers are:\n"
-               "  rule: the kept pair's share of the pot as a hold'em starting hand against %d random hand%s (4,000 deals per kind of hand).\n",
+               "  rule: the kept pair's share of the pot as a starting hand against %d opponent%s who kept the best two of three (12,000 deals per kind of hand).\n",
                players - 1, players == 2 ? "" : "s");
     printf("  dealt out: your share of the pot over %llu deals against %d random three-card hand%s that discard by the same rule,\n"
            "    everyone going to showdown. No betting and no folding.\n",
@@ -327,10 +485,11 @@ int cmdSide(const Args& a) {
         if (!err.empty()) printf("%s\n\n", err.c_str());
         printf("sgs side - what a pot is worth in the nit game or the squid game\n\n"
                "  sgs side --nit 3 --players 6 [--won 0,0,1,0,0,0]\n"
-               "  sgs side --squid 2 --players 5 [--won 2,0,1,0,0]\n\n"
+               "  sgs side --squid 2 --players 5 [--won 2,0,1,0,0] [--squid-scoring flat|rising|doubling]\n\n"
                "--nit X: everyone starts with a nit chip, scooping a pot clears it, the last player holding one pays X antes\n"
                "  to every other player.  --squid X: every scooped pot earns a squid, and when one player has none that player\n"
                "  pays every other player X antes per squid held.  --won: pots each seat has scooped so far this round.\n"
+               "  --squid-scoring rising: a stack of k squids is worth 1 + 2 + ... + k (progressive squid); doubling: 1, 3, 7, 15, ...\n"
                "Add the same options to `sgs solve` or `sgs advise` to solve the betting with the side game on.\n");
         return 1;
     }

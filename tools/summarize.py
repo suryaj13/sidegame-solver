@@ -171,6 +171,18 @@ def bombpots(rows, o):
                              pct(a(lambda r: float(r["last_bet_small"]) + float(r["last_bet_pot"]))), pct(a(lambda r: float(r["vs_pot_bet_fold"]))),
                              " / ".join("%+.2f" % a(lambda r, i=i: float(r["result_by_seat"].split()[i])) for i in range(3))])
         o.append(table(["Game", "State", "First to act bets", "Button bets when checked to", "Next seat folds to a pot bet", "Result: first / middle / button"], body))
+        body = []
+        for g in games:
+            for name, text in (("squid3-fresh", "nobody has one"), ("squid3-first-has-1", "first to act has 1"), ("squid3-button-has-1", "button has 1"), ("squid3-button-has-3", "button has 3")):
+                rs = [r for r in rows if r["game"] == g and r["flop"] == "Th9h2c" and r["tag"].endswith(name)]
+                if not rs:
+                    continue
+                r = rs[0]
+                body.append([names.get(g, g), text, pct(float(r["first_bet_small"]) + float(r["first_bet_pot"])), pct(float(r["last_bet_small"]) + float(r["last_bet_pot"])),
+                             pct(r["vs_pot_bet_fold"]), " / ".join("%+.2f" % float(x) for x in r["result_by_seat"].split())])
+        if body:
+            o.append("### Squid game at 3 antes, by who already holds squids (T♥9♥2♣ only)\n")
+            o.append(table(["Game", "State", "First to act bets", "Button bets when checked to", "Next seat folds to a pot bet", "Result: first / middle / button"], body))
 
 
 def main():
